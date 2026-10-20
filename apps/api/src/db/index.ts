@@ -21,7 +21,7 @@ pool.on('error', (err) => {
   console.error('[PostgreSQL Pool Error]: Unexpected error on idle client', err);
 });
 
-export async function query<T = any>(text: string, params?: any[]): Promise<pkg.QueryResult<T>> {
+export async function query<T extends pkg.QueryResultRow = any>(text: string, params?: any[]): Promise<pkg.QueryResult<T>> {
   const start = Date.now();
   const res = await pool.query<T>(text, params);
   const duration = Date.now() - start;
