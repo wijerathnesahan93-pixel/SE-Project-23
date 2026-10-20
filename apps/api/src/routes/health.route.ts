@@ -1,0 +1,28 @@
+import { Router, Request, Response } from 'express';
+import { query } from '../db/index';
+import { APIResponse } from '@lpf/shared';
+
+export const healthRouter = Router();
+
+healthRouter.get('/health', async (req: Request, res: Response<APIResponse>): Promise<void> => {
+  let dbStatus = 'disconnected';
+  try {
+    const dbRes = await query('SELECT NOW() as current_time');
+    if (dbRes.rows.length > 0) {
+      dbStatus = 'connected';
+    }
+  } catch (err: any) {
+    dbStatus = `error: ${err.message}`;
+  }
+
+  res.json({
+    success: true,
+    data: {
+      status: 'healthy',
+      platform: 'LPF IntelliLearn API',
+      database: dbStatus,
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+    },
+  });
+});
