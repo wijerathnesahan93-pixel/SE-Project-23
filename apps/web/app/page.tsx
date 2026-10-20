@@ -34,6 +34,28 @@ export default function HomePage() {
           Centralized Learning and Academic Management Platform
         </p>
 
+        <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'center', gap: '12px' }}>
+          <Link
+            href="/login"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: '#7655C9',
+              color: '#ffffff',
+              padding: '12px 28px',
+              borderRadius: '12px',
+              fontWeight: 700,
+              fontSize: '14px',
+              textDecoration: 'none',
+              boxShadow: '0 6px 16px rgba(118, 85, 201, 0.28)',
+            }}
+          >
+            <span>Sign In to Your Account</span>
+            <span>→</span>
+          </Link>
+        </div>
+
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginTop: '16px', padding: '6px 14px', borderRadius: '20px', background: '#fff', border: '1px solid #eae7f0', fontSize: '12px' }}>
           {loading ? (
             <span style={{ color: '#777386' }}>Connecting to backend...</span>
