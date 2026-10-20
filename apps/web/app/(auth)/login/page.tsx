@@ -205,44 +205,6 @@ export default function LoginPage() {
               <span>{loading ? 'Signing In...' : 'Log In'}</span>
             </button>
           </form>
-
-          {/* Quick Demo Autofill Helpers (for Evaluation / Testing) */}
-          <div style={{ marginTop: '32px', paddingTop: '20px', borderTop: '1px solid #f0edf5', textAlign: 'center' }}>
-            <span style={{ fontSize: '11px', color: '#9691a5', textTransform: 'uppercase', letterSpacing: '0.8px', fontWeight: 700 }}>
-              Quick Demo Fill (Evaluations)
-            </span>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginTop: '12px' }}>
-              <button
-                type="button"
-                onClick={() => fillCredentials('admin@lpf.lk', 'Admin@123')}
-                style={{ padding: '6px 4px', borderRadius: '8px', border: '1px solid #eae7f0', background: '#F7F6FA', fontSize: '11px', fontWeight: 600, color: '#7655C9', cursor: 'pointer' }}
-              >
-                Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => fillCredentials('teacher@lpf.lk', 'Teacher@123')}
-                style={{ padding: '6px 4px', borderRadius: '8px', border: '1px solid #eae7f0', background: '#F7F6FA', fontSize: '11px', fontWeight: 600, color: '#6673CC', cursor: 'pointer' }}
-              >
-                Teacher
-              </button>
-              <button
-                type="button"
-                onClick={() => fillCredentials('student@lpf.lk', 'Student@123')}
-                style={{ padding: '6px 4px', borderRadius: '8px', border: '1px solid #eae7f0', background: '#F7F6FA', fontSize: '11px', fontWeight: 600, color: '#7655C9', cursor: 'pointer' }}
-              >
-                Student
-              </button>
-              <button
-                type="button"
-                onClick={() => fillCredentials('parent@lpf.lk', 'Parent@123')}
-                style={{ padding: '6px 4px', borderRadius: '8px', border: '1px solid #eae7f0', background: '#F7F6FA', fontSize: '11px', fontWeight: 600, color: '#25855A', cursor: 'pointer' }}
-              >
-                Parent
-              </button>
-            </div>
-          </div>
-
         </div>
       </main>
     </div>

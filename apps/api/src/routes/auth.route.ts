@@ -1,61 +1,15 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { USER_ROLES, UserRole, APIResponse, User } from '@lpf/shared';
+import crypto from 'crypto';
+import { UserRole, APIResponse } from '@lpf/shared';
+import { query } from '../db/index';
 import { requireAuth, AuthenticatedUser } from '../middleware/auth.middleware';
 
 export const authRouter = Router();
 
 const JWT_SECRET = process.env.JWT_SECRET || 'lpf_super_secret_jwt_key_2026_change_in_production';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
-
-// In-memory seed accounts (backed by PostgreSQL in full persistence)
-interface StoredUser extends User {
-  passwordHash: string;
-}
-
-const DEMO_USERS: StoredUser[] = [
-  {
-    id: 'usr_admin_01',
-    email: 'admin@lpf.lk',
-    firstName: 'Admin',
-    lastName: 'User',
-    role: USER_ROLES.ADMIN,
-    isActive: true,
-    passwordHash: bcrypt.hashSync('Admin@123', 10),
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'usr_teacher_01',
-    email: 'teacher@lpf.lk',
-    firstName: 'Kamal',
-    lastName: 'Perera',
-    role: USER_ROLES.TEACHER,
-    isActive: true,
-    passwordHash: bcrypt.hashSync('Teacher@123', 10),
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'usr_student_01',
-    email: 'student@lpf.lk',
-    firstName: 'Sahan',
-    lastName: 'Navoda',
-    role: USER_ROLES.STUDENT,
-    isActive: true,
-    passwordHash: bcrypt.hashSync('Student@123', 10),
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'usr_parent_01',
-    email: 'parent@lpf.lk',
-    firstName: 'Sunil',
-    lastName: 'Navoda',
-    role: USER_ROLES.PARENT,
-    isActive: true,
-    passwordHash: bcrypt.hashSync('Parent@123', 10),
-    createdAt: new Date().toISOString(),
-  },
-];
 
 // POST /api/v1/auth/login (US-001, US-004, US-005)
 authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Promise<void> => {
@@ -67,16 +21,23 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Please provide both email and password.',
+          message: 'Please provide both email address and password.',
         },
       });
       return;
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
-    const user = DEMO_USERS.find((u) => u.email.toLowerCase() === cleanEmail);
 
-    if (!user) {
+    // Query live PostgreSQL database table 'users'
+    const userRes = await query(
+      `SELECT id, email, password_hash, first_name, last_name, role, is_active 
+       FROM users 
+       WHERE LOWER(email) = $1`,
+      [cleanEmail]
+    );
+
+    if (userRes.rowCount === 0) {
       res.status(401).json({
         success: false,
         error: {
@@ -87,7 +48,9 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
       return;
     }
 
-    if (!user.isActive) {
+    const user = userRes.rows[0];
+
+    if (!user.is_active) {
       res.status(403).json({
         success: false,
         error: {
@@ -98,7 +61,8 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
       return;
     }
 
-    const isMatch = bcrypt.compareSync(String(password), user.passwordHash);
+    // Verify hashed password
+    const isMatch = bcrypt.compareSync(String(password), user.password_hash);
     if (!isMatch) {
       res.status(401).json({
         success: false,
@@ -114,12 +78,30 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
     const payload: AuthenticatedUser = {
       id: user.id,
       email: user.email,
-      role: user.role,
-      firstName: user.firstName,
-      lastName: user.lastName,
+      role: user.role as UserRole,
+      firstName: user.first_name,
+      lastName: user.last_name,
     };
 
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
+
+    // Record session in user_sessions (US-002, US-004)
+    const sessionId = `sess_${crypto.randomUUID()}`;
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    await query(
+      `INSERT INTO user_sessions (id, user_id, token_hash, ip_address, user_agent, is_revoked, expires_at)
+       VALUES ($1, $2, $3, $4, $5, FALSE, $6)`,
+      [
+        sessionId,
+        user.id,
+        tokenHash,
+        req.ip || '127.0.0.1',
+        req.headers['user-agent'] || 'Unknown Browser',
+        expiresAt,
+      ]
+    );
 
     res.json({
       success: true,
@@ -128,10 +110,46 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
         user: {
           id: user.id,
           email: user.email,
-          firstName: user.firstName,
-          lastName: user.lastName,
+          firstName: user.first_name,
+          lastName: user.last_name,
           role: user.role,
         },
+      },
+    });
+  } catch (error: any) {
+    console.error('[Auth Login Error]:', error);
+    res.status(500).json({
+      success: false,
+      error: {
+        code: 'SERVER_ERROR',
+        message: 'An error occurred during authentication.',
+        details: error.message,
+      },
+    });
+  }
+});
+
+// POST /api/v1/auth/logout (US-002: Terminates authenticated session and revokes token)
+authRouter.post('/logout', requireAuth, async (req: Request, res: Response<APIResponse>): Promise<void> => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.split(' ')[1];
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+      // Revoke session in user_sessions
+      await query(
+        `UPDATE user_sessions 
+         SET is_revoked = TRUE 
+         WHERE token_hash = $1`,
+        [tokenHash]
+      );
+    }
+
+    res.json({
+      success: true,
+      data: {
+        message: 'Signed out successfully. Session terminated.',
       },
     });
   } catch (error: any) {
@@ -139,8 +157,7 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
       success: false,
       error: {
         code: 'SERVER_ERROR',
-        message: 'An error occurred during authentication.',
-        details: error.message,
+        message: 'Failed to terminate session.',
       },
     });
   }

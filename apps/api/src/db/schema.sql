@@ -1,0 +1,438 @@
+-- ==============================================================================
+-- LPF IntelliLearn - Master Database Schema
+-- Database Name: LMS_SE_PROJECT (lms_se_project)
+-- Generated for PostgreSQL 18.x
+-- Total Tables: 33 Normalized Tables
+-- Strictly Aligned with 99 User Stories (US-001 to US-099)
+-- ==============================================================================
+
+-- ------------------------------------------------------------------------------
+-- 1. Identity, Authentication & Security
+-- ------------------------------------------------------------------------------
+
+-- Users (US-001, US-002, US-004, US-008, US-009, US-010, US-011)
+CREATE TABLE IF NOT EXISTS users (
+    id VARCHAR(36) PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'TEACHER', 'STUDENT', 'PARENT')),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- User Sessions (US-002, US-004: Token revocation & session tracking on logout)
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    ip_address VARCHAR(45),
+    user_agent TEXT,
+    is_revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Password Reset Tokens (US-003: Forgotten password recovery OTP/token)
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    used_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Security Audit Logs (US-095: Audit logs of security and administrative activities)
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    action VARCHAR(100) NOT NULL,
+    entity VARCHAR(100) NOT NULL,
+    entity_id VARCHAR(36),
+    ip_address VARCHAR(45),
+    details JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ------------------------------------------------------------------------------
+-- 2. Institute & Parent-Student Relationships
+-- ------------------------------------------------------------------------------
+
+-- Parent-Student Links (US-012, US-013, US-079, US-085)
+CREATE TABLE IF NOT EXISTS parent_student_links (
+    id VARCHAR(36) PRIMARY KEY,
+    parent_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_parent_student UNIQUE (parent_id, student_id)
+);
+
+-- Institute Settings & Branding (US-021, US-087)
+CREATE TABLE IF NOT EXISTS institute_settings (
+    id VARCHAR(36) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    logo_url TEXT,
+    address TEXT,
+    telephone VARCHAR(50),
+    email VARCHAR(255),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ------------------------------------------------------------------------------
+-- 3. Academic Structure & Enrollments
+-- ------------------------------------------------------------------------------
+
+-- Academic Years (US-019, US-060, US-086)
+CREATE TABLE IF NOT EXISTS academic_years (
+    id VARCHAR(36) PRIMARY KEY,
+    year_name VARCHAR(50) NOT NULL UNIQUE,
+    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Academic Terms (US-020, US-060, US-086)
+CREATE TABLE IF NOT EXISTS academic_terms (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_year_term UNIQUE (academic_year_id, name)
+);
+
+-- Academic Levels (US-014: Custom academy level names, e.g. "Grade 10", "A/L Section")
+CREATE TABLE IF NOT EXISTS academic_levels (
+    id VARCHAR(36) PRIMARY KEY,
+    custom_name VARCHAR(100) NOT NULL UNIQUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Academic Groups (US-014, US-015: Custom academy group names, e.g. "10-A", "Bio-1")
+CREATE TABLE IF NOT EXISTS academic_groups (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_level_id VARCHAR(36) NOT NULL REFERENCES academic_levels(id) ON DELETE CASCADE,
+    custom_name VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_level_group UNIQUE (academic_level_id, custom_name)
+);
+
+-- Student Group Assignments (US-015, US-023)
+CREATE TABLE IF NOT EXISTS student_group_assignments (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id)
+);
+
+-- Subjects (US-016)
+CREATE TABLE IF NOT EXISTS subjects (
+    id VARCHAR(36) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    code VARCHAR(50) NOT NULL UNIQUE,
+    description TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Subject Enrollments (US-017, US-024, US-080)
+CREATE TABLE IF NOT EXISTS subject_enrollments (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_student_subject_year UNIQUE (student_id, subject_id, academic_year_id)
+);
+
+-- Teacher Assignments (US-018, US-027)
+CREATE TABLE IF NOT EXISTS teacher_assignments (
+    id VARCHAR(36) PRIMARY KEY,
+    teacher_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_teacher_subject_group UNIQUE (teacher_id, subject_id, academic_group_id, academic_year_id)
+);
+
+-- ------------------------------------------------------------------------------
+-- 4. Learning Materials Library (Subject -> Topic -> Subtopic -> Files)
+-- ------------------------------------------------------------------------------
+
+-- Topics (US-025, US-028, US-030: Auto-created by text input)
+CREATE TABLE IF NOT EXISTS topics (
+    id VARCHAR(36) PRIMARY KEY,
+    subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    name VARCHAR(200) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_subject_topic UNIQUE (subject_id, name)
+);
+
+-- Subtopics (US-025, US-028, US-030: Auto-created by text input)
+CREATE TABLE IF NOT EXISTS subtopics (
+    id VARCHAR(36) PRIMARY KEY,
+    topic_id VARCHAR(36) NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+    name VARCHAR(200) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_topic_subtopic UNIQUE (topic_id, name)
+);
+
+-- Learning Materials Containers (US-028, US-031)
+CREATE TABLE IF NOT EXISTS learning_materials (
+    id VARCHAR(36) PRIMARY KEY,
+    subtopic_id VARCHAR(36) NOT NULL REFERENCES subtopics(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    created_by VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Learning Material Files (US-029: Max 50MB/file, up to 20 files per batch, US-032, US-033)
+CREATE TABLE IF NOT EXISTS learning_material_files (
+    id VARCHAR(36) PRIMARY KEY,
+    material_id VARCHAR(36) NOT NULL REFERENCES learning_materials(id) ON DELETE CASCADE,
+    file_name VARCHAR(255) NOT NULL,
+    file_url TEXT NOT NULL,
+    file_size_bytes BIGINT NOT NULL CHECK (file_size_bytes <= 52428800), -- 50MB Limit
+    mime_type VARCHAR(100) NOT NULL,
+    storage_key VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ------------------------------------------------------------------------------
+-- 5. Assignments, Questions, Submissions & Marking (One Unified Module)
+-- ------------------------------------------------------------------------------
+
+-- Assignments (US-034: One module for MCQ & Essay, US-035, US-036, US-045)
+CREATE TABLE IF NOT EXISTS assignments (
+    id VARCHAR(36) PRIMARY KEY,
+    subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    topic_id VARCHAR(36) NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    instructions TEXT NOT NULL,
+    assignment_type VARCHAR(20) NOT NULL CHECK (assignment_type IN ('MCQ', 'ESSAY')),
+    deadline TIMESTAMP WITH TIME ZONE NOT NULL,
+    max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
+    is_published BOOLEAN NOT NULL DEFAULT FALSE,
+    published_at TIMESTAMP WITH TIME ZONE,
+    created_by VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- MCQ Questions (US-037, US-038: 4 Options, 1 Answer, Topic tag, lives inside assignment)
+CREATE TABLE IF NOT EXISTS mcq_questions (
+    id VARCHAR(36) PRIMARY KEY,
+    assignment_id VARCHAR(36) NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+    topic_id VARCHAR(36) NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+    question_text TEXT NOT NULL,
+    option_a TEXT NOT NULL,
+    option_b TEXT NOT NULL,
+    option_c TEXT NOT NULL,
+    option_d TEXT NOT NULL,
+    correct_option CHAR(1) NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D')),
+    sort_order INT NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Submissions Root (US-040, US-046, US-047, US-051)
+CREATE TABLE IF NOT EXISTS submissions (
+    id VARCHAR(36) PRIMARY KEY,
+    assignment_id VARCHAR(36) NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('IN_PROGRESS', 'SUBMITTED', 'GRADED')),
+    current_attempt_number INT NOT NULL DEFAULT 1,
+    final_score NUMERIC(5, 2),
+    final_percentage NUMERIC(5, 2),
+    final_feedback TEXT,
+    graded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    graded_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_assignment_student UNIQUE (assignment_id, student_id)
+);
+
+-- Submission Versions / Attempts (US-046, US-050: Attempt history & resubmissions)
+CREATE TABLE IF NOT EXISTS submission_versions (
+    id VARCHAR(36) PRIMARY KEY,
+    submission_id VARCHAR(36) NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    attempt_number INT NOT NULL,
+    submitted_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    awarded_mark NUMERIC(5, 2),
+    percentage NUMERIC(5, 2),
+    teacher_feedback TEXT,
+    graded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    graded_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT uq_submission_attempt UNIQUE (submission_id, attempt_number)
+);
+
+-- Submission Uploaded Files (US-046, US-048: Multi-file support for Essay submissions)
+CREATE TABLE IF NOT EXISTS submission_files (
+    id VARCHAR(36) PRIMARY KEY,
+    submission_version_id VARCHAR(36) NOT NULL REFERENCES submission_versions(id) ON DELETE CASCADE,
+    file_name VARCHAR(255) NOT NULL,
+    file_url TEXT NOT NULL,
+    file_size_bytes BIGINT NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    storage_key VARCHAR(255),
+    uploaded_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- MCQ Submission Answers (US-040, US-041: Auto-marking evaluation)
+CREATE TABLE IF NOT EXISTS mcq_submission_answers (
+    id VARCHAR(36) PRIMARY KEY,
+    submission_id VARCHAR(36) NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    question_id VARCHAR(36) NOT NULL REFERENCES mcq_questions(id) ON DELETE CASCADE,
+    selected_option CHAR(1) NOT NULL CHECK (selected_option IN ('A', 'B', 'C', 'D')),
+    is_correct BOOLEAN NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_submission_question UNIQUE (submission_id, question_id)
+);
+
+-- ------------------------------------------------------------------------------
+-- 6. Physical Examinations & Term Academic Reports
+-- ------------------------------------------------------------------------------
+
+-- Physical Term Examination Marks (US-060, US-061: External pen-and-paper exam marks)
+CREATE TABLE IF NOT EXISTS physical_exam_marks (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
+    subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    awarded_mark NUMERIC(5, 2) NOT NULL,
+    max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
+    recorded_by VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_term_subject_student_exam UNIQUE (academic_term_id, subject_id, student_id)
+);
+
+-- Term Academic Reports (US-086, US-087, US-088, US-089, US-090)
+CREATE TABLE IF NOT EXISTS term_reports (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'GENERATED' CHECK (status IN ('GENERATED', 'RELEASED')),
+    pdf_file_url TEXT,
+    report_data_json JSONB NOT NULL,
+    generated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    released_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT uq_student_term_report UNIQUE (student_id, academic_term_id)
+);
+
+-- ------------------------------------------------------------------------------
+-- 7. Attendance & External RFID Ingestion
+-- ------------------------------------------------------------------------------
+
+-- Attendance Student Mappings (US-075: Maps RFID Card UID to LPF Student ID)
+CREATE TABLE IF NOT EXISTS attendance_student_mappings (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider VARCHAR(100) NOT NULL DEFAULT 'COMMERCIAL_RFID',
+    external_student_id VARCHAR(100),
+    rfid_card_uid VARCHAR(100) NOT NULL UNIQUE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Attendance Records (US-075, US-076, US-077, US-078)
+CREATE TABLE IF NOT EXISTS attendance_records (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date DATE NOT NULL,
+    status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'ABSENT')),
+    source VARCHAR(20) NOT NULL DEFAULT 'RFID' CHECK (source IN ('RFID', 'MANUAL')),
+    external_event_id VARCHAR(100) UNIQUE, -- Idempotency: prevents duplicate webhook inserts
+    raw_payload JSONB,
+    recorded_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_student_date UNIQUE (student_id, date)
+);
+
+-- Attendance Integration Logs (US-075: Webhook retry, event audit & failure logging)
+CREATE TABLE IF NOT EXISTS attendance_integration_logs (
+    id VARCHAR(36) PRIMARY KEY,
+    provider VARCHAR(100) NOT NULL,
+    event_type VARCHAR(100),
+    status VARCHAR(20) NOT NULL CHECK (status IN ('SUCCESS', 'FAILED', 'DUPLICATE')),
+    error_message TEXT,
+    payload JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ------------------------------------------------------------------------------
+-- 8. Student AI Learning Assistant (Scoped Strictly to Student)
+-- ------------------------------------------------------------------------------
+
+-- AI Chat Conversations / Threads (US-068: Preserves conversation history per thread)
+CREATE TABLE IF NOT EXISTS ai_chat_conversations (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subject_id VARCHAR(36) REFERENCES subjects(id) ON DELETE SET NULL,
+    title VARCHAR(255) NOT NULL DEFAULT 'New Study Session',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- AI Chat Messages (US-062, US-063, US-066, US-068, US-069)
+CREATE TABLE IF NOT EXISTS ai_chat_messages (
+    id VARCHAR(36) PRIMARY KEY,
+    conversation_id VARCHAR(36) NOT NULL REFERENCES ai_chat_conversations(id) ON DELETE CASCADE,
+    sender VARCHAR(20) NOT NULL CHECK (sender IN ('student', 'assistant')),
+    content TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ------------------------------------------------------------------------------
+-- 9. Notifications (Bell & Dropdown Popover)
+-- ------------------------------------------------------------------------------
+
+-- Notifications Master (US-091, US-092, US-093, US-094)
+CREATE TABLE IF NOT EXISTS notifications (
+    id VARCHAR(36) PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    type VARCHAR(30) NOT NULL CHECK (type IN ('ASSIGNMENT', 'RESULT', 'ATTENDANCE', 'REPORT', 'ANNOUNCEMENT')),
+    link_url TEXT,
+    created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Notification Recipients (Per-user delivery & read status tracking)
+CREATE TABLE IF NOT EXISTS notification_recipients (
+    id VARCHAR(36) PRIMARY KEY,
+    notification_id VARCHAR(36) NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+    user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_notification_user UNIQUE (notification_id, user_id)
+);
+
+-- ------------------------------------------------------------------------------
+-- 10. Performance Indexes for Speed & Scalability
+-- ------------------------------------------------------------------------------
+
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_parent_student_parent ON parent_student_links(parent_id);
+CREATE INDEX IF NOT EXISTS idx_parent_student_student ON parent_student_links(student_id);
+CREATE INDEX IF NOT EXISTS idx_topics_subject ON topics(subject_id);
+CREATE INDEX IF NOT EXISTS idx_subtopics_topic ON subtopics(topic_id);
+CREATE INDEX IF NOT EXISTS idx_assignments_subject_group ON assignments(subject_id, academic_group_id);
+CREATE INDEX IF NOT EXISTS idx_mcq_questions_assignment ON mcq_questions(assignment_id);
+CREATE INDEX IF NOT EXISTS idx_submissions_assignment_student ON submissions(assignment_id, student_id);
+CREATE INDEX IF NOT EXISTS idx_mcq_answers_submission ON mcq_submission_answers(submission_id);
+CREATE INDEX IF NOT EXISTS idx_physical_marks_term_student ON physical_exam_marks(academic_term_id, student_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON attendance_records(student_id, date);
+CREATE INDEX IF NOT EXISTS idx_ai_messages_conversation ON ai_chat_messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_notif_recipients_user ON notification_recipients(user_id, is_read);

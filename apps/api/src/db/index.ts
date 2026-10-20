@@ -11,7 +11,7 @@ export const pool = new Pool({
   port: parseInt(process.env.DB_PORT || '5432', 10),
   user: process.env.DB_USER || 'postgres',
   password: process.env.DB_PASSWORD || 'postgres',
-  database: process.env.DB_NAME || 'lpf_intellilearn',
+  database: process.env.DB_NAME || 'lms_se_project',
   max: 20,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,
