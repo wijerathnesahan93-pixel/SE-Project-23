@@ -183,14 +183,17 @@ export interface AttendanceRecord {
   id: string;
   studentId: string;
   date: string;
-  status: 'PRESENT' | 'ABSENT';
+  status: 'PRESENT' | 'ABSENT' | 'LATE';
   source: 'RFID' | 'MANUAL';
+  readerId?: string;
+  tapTime?: string;
 }
 
 export interface AttendanceSummary {
   studentId: string;
   presentDays: number;
   absentDays: number;
+  lateDays?: number;
   totalDays: number;
   percentage: number;
 }
@@ -219,6 +222,7 @@ export interface NotificationItem {
   message: string;
   type: 'ASSIGNMENT' | 'RESULT' | 'ATTENDANCE' | 'REPORT' | 'ANNOUNCEMENT';
   isRead: boolean;
+  linkUrl?: string;
   createdAt: string;
 }
 
@@ -229,6 +233,56 @@ export interface AIAssistantMessage {
   content: string;
   subjectId?: string;
   createdAt: string;
+}
+
+export interface RFIDTapPayload {
+  cardUid: string;
+  readerId?: string;
+  timestamp?: string;
+}
+
+export interface RFIDTapResult {
+  studentId: string;
+  studentName: string;
+  date: string;
+  time: string;
+  status: 'PRESENT' | 'ABSENT' | 'LATE';
+  source: 'RFID';
+  alreadyMarked: boolean;
+}
+
+export interface AIPracticeQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface AIChatRequest {
+  message: string;
+  subjectId?: string;
+  sessionId?: string;
+  language?: 'en' | 'si' | 'singlish' | 'auto';
+}
+
+export interface AIChatResponse {
+  reply: string;
+  detectedLanguage: 'en' | 'si' | 'singlish';
+  materialsReferenced?: string[];
+  practiceQuestions?: AIPracticeQuestion[];
+  isLockedOut?: boolean;
+  lockoutReason?: string;
+}
+
+export interface ParentChildOverview {
+  student: User;
+  academicGroupName?: string;
+  attendance: AttendanceSummary;
+  recentAttendanceLogs: AttendanceRecord[];
+  topicPerformance: TopicPerformanceResult[];
+  physicalExamMarks: PhysicalExamMark[];
+  termReports: TermAcademicReport[];
 }
 
 export interface APIResponse<T = unknown> {
