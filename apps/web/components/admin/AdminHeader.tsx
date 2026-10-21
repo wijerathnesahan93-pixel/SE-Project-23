@@ -1,0 +1,87 @@
+'use client';
+
+import React from 'react';
+import { Search, Bell, ChevronDown, Menu } from 'lucide-react';
+import { AdminUserProfile } from './types';
+import { DEFAULT_ADMIN_USER } from './data';
+
+interface AdminHeaderProps {
+  user?: AdminUserProfile;
+  academicPeriodText?: string;
+  onOpenMobileMenu?: () => void;
+  onSearchChange?: (query: string) => void;
+}
+
+export const AdminHeader: React.FC<AdminHeaderProps> = ({
+  user = DEFAULT_ADMIN_USER,
+  academicPeriodText = '2026 - Term 2',
+  onOpenMobileMenu,
+  onSearchChange,
+}) => {
+  return (
+    <header className="sticky top-0 z-30 h-[72px] bg-white border-b border-[#EAE7F0] px-4 md:px-8 flex items-center justify-between gap-4">
+      {/* Left: Mobile Drawer Trigger + Breadcrumb */}
+      <div className="flex items-center gap-3 min-w-0">
+        {onOpenMobileMenu && (
+          <button
+            onClick={onOpenMobileMenu}
+            className="lg:hidden p-2 rounded-xl border border-[#EAE7F0] text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] transition-colors"
+            aria-label="Open navigation menu"
+          >
+            <Menu size={18} />
+          </button>
+        )}
+
+        <div className="flex items-center text-xs whitespace-nowrap">
+          <span className="text-[#777386] font-medium hidden sm:inline">
+            Administrator Portal
+          </span>
+          <span className="text-[#777386]/50 mx-2 hidden sm:inline">/</span>
+          <span className="font-bold text-[#24212D]">Admin Dashboard</span>
+        </div>
+      </div>
+
+      {/* Right: Search + Active Period + Notifications + Profile Pill */}
+      <div className="flex items-center gap-3 shrink-0">
+        {/* Search Input */}
+        <div className="hidden md:flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl w-56 lg:w-64 transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+          <Search size={15} className="text-[#777386] shrink-0" />
+          <input
+            type="text"
+            placeholder="Search users, groups, terms..."
+            onChange={(e) => onSearchChange?.(e.target.value)}
+            className="w-full bg-transparent border-none outline-none text-xs text-[#24212D] placeholder-[#777386]"
+          />
+        </div>
+
+        {/* Academic Period Pill */}
+        <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 bg-white border border-[#EAE7F0] rounded-full text-xs font-semibold text-[#24212D] shadow-sm">
+          <span className="w-2 h-2 rounded-full bg-[#25855A] shrink-0" />
+          <span>{academicPeriodText}</span>
+        </div>
+
+        {/* Notification Bell */}
+        <button
+          className="relative w-9 h-9 rounded-xl border border-[#EAE7F0] bg-white text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] flex items-center justify-center transition-colors"
+          aria-label="Notifications"
+        >
+          <Bell size={17} />
+          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#D95364] ring-2 ring-white" />
+        </button>
+
+        {/* User Profile Pill */}
+        <div className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 bg-white border border-[#EAE7F0] rounded-full hover:bg-[#F7F6FA] cursor-pointer transition-colors shadow-sm">
+          <div className="w-7 h-7 rounded-full bg-[#7655C9] text-white flex items-center justify-center font-bold text-[11px] shrink-0">
+            {user.initials}
+          </div>
+          <span className="text-xs font-semibold text-[#24212D] hidden sm:inline">
+            {user.fullName} ({user.portalRole})
+          </span>
+          <ChevronDown size={14} className="text-[#777386] hidden sm:inline" />
+        </div>
+      </div>
+    </header>
+  );
+};
+
+export default AdminHeader;

@@ -1,0 +1,176 @@
+'use client';
+
+import React from 'react';
+import Link from 'next/link';
+import {
+  LayoutDashboard,
+  Users,
+  Link as LinkIcon,
+  Layers,
+  BookOpen,
+  Calendar,
+  Building2,
+  Bell,
+  LogOut,
+  X,
+} from 'lucide-react';
+import { AdminUserProfile, NavMenuItem } from './types';
+import { ADMIN_NAV_ITEMS, DEFAULT_ADMIN_USER } from './data';
+
+interface AdminSidebarProps {
+  user?: AdminUserProfile;
+  navItems?: NavMenuItem[];
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+  onLogout?: () => void;
+}
+
+export const AdminSidebar: React.FC<AdminSidebarProps> = ({
+  user = DEFAULT_ADMIN_USER,
+  navItems = ADMIN_NAV_ITEMS,
+  mobileOpen = false,
+  onCloseMobile,
+  onLogout,
+}) => {
+  const getNavIcon = (iconName: string) => {
+    const iconProps = { size: 18, className: 'shrink-0' };
+    switch (iconName) {
+      case 'LayoutDashboard':
+        return <LayoutDashboard {...iconProps} />;
+      case 'Users':
+        return <Users {...iconProps} />;
+      case 'Link':
+        return <LinkIcon {...iconProps} />;
+      case 'Layers':
+        return <Layers {...iconProps} />;
+      case 'BookOpen':
+        return <BookOpen {...iconProps} />;
+      case 'Calendar':
+        return <Calendar {...iconProps} />;
+      case 'Building2':
+        return <Building2 {...iconProps} />;
+      case 'Bell':
+        return <Bell {...iconProps} />;
+      default:
+        return <LayoutDashboard {...iconProps} />;
+    }
+  };
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-white justify-between">
+      {/* Top Brand & Menu Section */}
+      <div className="flex flex-col">
+        {/* Brand Lockup */}
+        <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#7655C9] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
+              LPF
+            </div>
+            <div className="flex flex-col leading-tight">
+              <span className="font-bold text-sm text-[#24212D] tracking-tight">
+                LPF IntelliLearn
+              </span>
+              <span className="text-[11px] text-[#777386]">
+                Administrator Portal
+              </span>
+            </div>
+          </div>
+
+          {/* Close button for mobile drawer */}
+          {onCloseMobile && (
+            <button
+              onClick={onCloseMobile}
+              className="lg:hidden p-1.5 rounded-lg text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] transition-colors"
+              aria-label="Close menu"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+
+        {/* Section Label */}
+        <div className="px-5 pt-5 pb-2">
+          <span className="text-[10px] font-bold tracking-wider text-[#777386] uppercase">
+            Administrator Menu
+          </span>
+        </div>
+
+        {/* Navigation Items */}
+        <nav className="flex flex-col gap-1 px-3">
+          {navItems.map((item) => {
+            const isActive = item.isActive;
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                onClick={onCloseMobile}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-colors ${
+                  isActive
+                    ? 'bg-[#F0EBFA] text-[#7655C9] font-semibold border border-[#7655C9]/15'
+                    : 'text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D]'
+                }`}
+              >
+                <span className={isActive ? 'text-[#7655C9]' : 'text-[#777386]'}>
+                  {getNavIcon(item.iconName)}
+                </span>
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Bottom User Profile Section */}
+      <div className="p-4 border-t border-[#EAE7F0]">
+        <div className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-[#F7F6FA]/50 border border-[#EAE7F0]/60">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#7655C9] text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-sm">
+              {user.initials}
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-semibold text-[#24212D] truncate">
+                {user.fullName}
+              </span>
+              <span className="text-[10px] text-[#777386] truncate">
+                {user.roleTitle}
+              </span>
+            </div>
+          </div>
+
+          <button
+            onClick={onLogout}
+            title="Log out"
+            className="p-1.5 text-[#777386] hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0"
+            aria-label="Log out"
+          >
+            <LogOut size={16} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop Fixed Sidebar (240px) */}
+      <aside className="hidden lg:block fixed top-0 left-0 bottom-0 w-[240px] border-r border-[#EAE7F0] z-40 bg-white">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Backdrop & Drawer */}
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-[#24212D]/40 backdrop-blur-sm transition-opacity"
+            onClick={onCloseMobile}
+          />
+          <div className="relative w-[260px] max-w-[85vw] h-full shadow-2xl z-50">
+            {sidebarContent}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+export default AdminSidebar;
