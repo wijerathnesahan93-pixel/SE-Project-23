@@ -53,22 +53,7 @@ export default function LoginPage() {
 
       // Smart role-based redirection
       setTimeout(() => {
-        switch (user.role) {
-          case 'ADMIN':
-            router.push('/admin');
-            break;
-          case 'TEACHER':
-            router.push('/teacher');
-            break;
-          case 'STUDENT':
-            router.push('/student');
-            break;
-          case 'PARENT':
-            router.push('/parent');
-            break;
-          default:
-            router.push('/');
-        }
+        router.push('/admin')
       }, 600);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to connect to the authentication server.');
