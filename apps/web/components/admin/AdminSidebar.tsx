@@ -20,6 +20,7 @@ import { ADMIN_NAV_ITEMS, DEFAULT_ADMIN_USER } from './data';
 interface AdminSidebarProps {
   user?: AdminUserProfile;
   navItems?: NavMenuItem[];
+  activeRoute?: string;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
   onLogout?: () => void;
@@ -28,6 +29,7 @@ interface AdminSidebarProps {
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   user = DEFAULT_ADMIN_USER,
   navItems = ADMIN_NAV_ITEMS,
+  activeRoute,
   mobileOpen = false,
   onCloseMobile,
   onLogout,
@@ -101,7 +103,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {/* Navigation Items */}
         <nav className="flex flex-col gap-1 px-3">
           {navItems.map((item) => {
-            const isActive = item.isActive;
+            const isActive = activeRoute ? item.href === activeRoute : item.isActive;
             return (
               <Link
                 key={item.id}

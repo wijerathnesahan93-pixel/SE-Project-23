@@ -7,6 +7,7 @@ import { DEFAULT_ADMIN_USER } from './data';
 
 interface AdminHeaderProps {
   user?: AdminUserProfile;
+  breadcrumbCurrent?: string;
   academicPeriodText?: string;
   onOpenMobileMenu?: () => void;
   onSearchChange?: (query: string) => void;
@@ -14,6 +15,7 @@ interface AdminHeaderProps {
 
 export const AdminHeader: React.FC<AdminHeaderProps> = ({
   user = DEFAULT_ADMIN_USER,
+  breadcrumbCurrent = 'Admin Dashboard',
   academicPeriodText = '2026 - Term 2',
   onOpenMobileMenu,
   onSearchChange,
@@ -37,7 +39,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
             Administrator Portal
           </span>
           <span className="text-[#777386]/40 mx-2 hidden sm:inline">/</span>
-          <span className="font-bold text-[#24212D]">Admin Dashboard</span>
+          <span className="font-bold text-[#24212D]">{breadcrumbCurrent}</span>
         </div>
       </div>
 
