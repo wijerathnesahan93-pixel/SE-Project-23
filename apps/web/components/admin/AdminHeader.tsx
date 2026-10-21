@@ -19,7 +19,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   onSearchChange,
 }) => {
   return (
-    <header className="sticky top-0 z-30 h-[72px] bg-white border-b border-[#EAE7F0] px-4 md:px-8 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-[72px] bg-white border-b border-[#EAE7F0] px-6 sm:px-8 flex items-center justify-between gap-4">
       {/* Left: Mobile Drawer Trigger + Breadcrumb */}
       <div className="flex items-center gap-3 min-w-0">
         {onOpenMobileMenu && (
@@ -36,15 +36,15 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           <span className="text-[#777386] font-medium hidden sm:inline">
             Administrator Portal
           </span>
-          <span className="text-[#777386]/50 mx-2 hidden sm:inline">/</span>
+          <span className="text-[#777386]/40 mx-2 hidden sm:inline">/</span>
           <span className="font-bold text-[#24212D]">Admin Dashboard</span>
         </div>
       </div>
 
       {/* Right: Search + Active Period + Notifications + Profile Pill */}
-      <div className="flex items-center gap-3 shrink-0">
-        {/* Search Input */}
-        <div className="hidden md:flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl w-56 lg:w-64 transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+      <div className="flex items-center gap-3.5 shrink-0">
+        {/* Search Input Box */}
+        <div className="hidden md:flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl w-60 lg:w-72 transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
           <Search size={15} className="text-[#777386] shrink-0" />
           <input
             type="text"
@@ -55,14 +55,14 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
         </div>
 
         {/* Academic Period Pill */}
-        <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 bg-white border border-[#EAE7F0] rounded-full text-xs font-semibold text-[#24212D] shadow-sm">
+        <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 bg-white border border-[#EAE7F0] rounded-full text-xs font-semibold text-[#24212D] shadow-2xs">
           <span className="w-2 h-2 rounded-full bg-[#25855A] shrink-0" />
           <span>{academicPeriodText}</span>
         </div>
 
         {/* Notification Bell */}
         <button
-          className="relative w-9 h-9 rounded-xl border border-[#EAE7F0] bg-white text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] flex items-center justify-center transition-colors"
+          className="relative w-9 h-9 rounded-xl border border-[#EAE7F0] bg-white text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] flex items-center justify-center transition-colors shadow-2xs"
           aria-label="Notifications"
         >
           <Bell size={17} />
@@ -70,7 +70,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
         </button>
 
         {/* User Profile Pill */}
-        <div className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 bg-white border border-[#EAE7F0] rounded-full hover:bg-[#F7F6FA] cursor-pointer transition-colors shadow-sm">
+        <div className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 bg-white border border-[#EAE7F0] rounded-full hover:bg-[#F7F6FA] cursor-pointer transition-colors shadow-2xs">
           <div className="w-7 h-7 rounded-full bg-[#7655C9] text-white flex items-center justify-center font-bold text-[11px] shrink-0">
             {user.initials}
           </div>

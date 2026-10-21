@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Users, School, Layers, UserCheck } from 'lucide-react';
+import { User, Layers, CheckSquare, BookOpen } from 'lucide-react';
 import { KpiStat } from './types';
 import { DEFAULT_KPI_STATS } from './data';
 
@@ -16,32 +16,32 @@ export const KpiStatsGrid: React.FC<KpiStatsGridProps> = ({
     switch (type) {
       case 'students':
         return (
-          <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
-            <Users size={18} />
+          <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+            <User size={19} className="stroke-[1.75]" />
           </div>
         );
       case 'teachers':
         return (
-          <div className="w-9 h-9 rounded-xl bg-[#FFF3E4] text-[#C88724] flex items-center justify-center shrink-0">
-            <School size={18} />
+          <div className="w-10 h-10 rounded-xl bg-[#FFF5E6] text-[#C88724] flex items-center justify-center shrink-0">
+            <CheckSquare size={19} className="stroke-[1.75]" />
           </div>
         );
       case 'parents':
         return (
-          <div className="w-9 h-9 rounded-xl bg-[#EAF5EE] text-[#25855A] flex items-center justify-center shrink-0">
-            <UserCheck size={18} />
+          <div className="w-10 h-10 rounded-xl bg-[#EAF5EE] text-[#25855A] flex items-center justify-center shrink-0">
+            <User size={19} className="stroke-[1.75]" />
           </div>
         );
       case 'groups':
         return (
-          <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
-            <Layers size={18} />
+          <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+            <BookOpen size={19} className="stroke-[1.75]" />
           </div>
         );
       default:
         return (
-          <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
-            <Users size={18} />
+          <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+            <Layers size={19} className="stroke-[1.75]" />
           </div>
         );
     }
@@ -61,46 +61,37 @@ export const KpiStatsGrid: React.FC<KpiStatsGridProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4">
       {stats.map((stat) => (
         <div
           key={stat.id}
-          className="bg-white rounded-2xl border border-[#EAE7F0] p-5 flex flex-col justify-between gap-3 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
+          className="bg-white rounded-2xl border border-[#EAE7F0] p-4 sm:p-4.5 flex items-center justify-between gap-2.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
         >
-          {/* Header Row: Icon + Label on left, Badge on right */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {renderIcon(stat.iconType)}
-              <span className="text-xs md:text-sm font-semibold text-[#777386] truncate">
+          {/* Left: Icon + (Label & Metric Stack) */}
+          <div className="flex items-center gap-3 min-w-0">
+            {renderIcon(stat.iconType)}
+            <div className="flex flex-col min-w-0">
+              <span className="text-[11px] text-[#777386] font-medium leading-tight mb-1 whitespace-nowrap">
                 {stat.label}
               </span>
+              <span
+                className={`text-2xl font-extrabold tracking-tight leading-none ${
+                  stat.iconType === 'groups' ? 'text-[#7655C9]' : 'text-[#24212D]'
+                }`}
+              >
+                {stat.value}
+              </span>
             </div>
-            <span
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${getBadgeClass(
-                stat.badgeType
-              )}`}
-            >
-              {stat.badgeText}
-            </span>
           </div>
 
-          {/* Metric Value */}
-          <div className="mt-1">
-            <span
-              className={`text-2xl md:text-3xl font-extrabold tracking-tight ${
-                stat.iconType === 'groups' ? 'text-[#7655C9]' : 'text-[#24212D]'
-              }`}
-            >
-              {stat.value}
-            </span>
-          </div>
-
-          {/* Subtext */}
-          {stat.subtext && (
-            <p className="text-[11px] text-[#777386] truncate">
-              {stat.subtext}
-            </p>
-          )}
+          {/* Right: Badge Pill */}
+          <span
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${getBadgeClass(
+              stat.badgeType
+            )}`}
+          >
+            {stat.badgeText}
+          </span>
         </div>
       ))}
     </div>
