@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Plus } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { AdminHeader } from '@/components/admin/AdminHeader';
@@ -27,12 +27,12 @@ import {
 } from '@/components/admin/classes';
 import { fetchAPI } from '@/lib/api';
 
+const LOCAL_STORAGE_KEY = 'lms_classes_cohorts_v1';
+
 export default function AdminClassesPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cohorts, setCohorts] = useState<ClassCohort[]>(INITIAL_CLASS_COHORTS);
-  const [selectedCohortId, setSelectedCohortId] = useState<string>(
-    INITIAL_CLASS_COHORTS[0]?.id || ''
-  );
+  const [selectedCohortId, setSelectedCohortId] = useState<string>('');
 
   // System students fetched from Users module (role = STUDENT)
   const [systemStudents, setSystemStudents] = useState<EnrolledStudent[]>([]);
@@ -57,8 +57,53 @@ export default function AdminClassesPage() {
   const [editingTerm, setEditingTerm] = useState<AcademicTermItem | null>(null);
   const [isEditTermOpen, setIsEditTermOpen] = useState(false);
 
-  // Fetch registered students from user management API on mount
+  // Helper to persist cohorts to both React state and localStorage
+  const updateCohortsState = useCallback((newCohorts: ClassCohort[]) => {
+    setCohorts(newCohorts);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newCohorts));
+      } catch (err) {
+        console.warn('localStorage save error:', err);
+      }
+    }
+  }, []);
+
+  // Hydrate on mount: from localStorage first, then sync with PostgreSQL API
   useEffect(() => {
+    // 1. Immediately hydrate from localStorage to prevent data loss on refresh
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setCohorts(parsed);
+            setSelectedCohortId((prev) => prev || parsed[0]?.id || '');
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to parse cached cohorts:', err);
+      }
+    }
+
+    // 2. Fetch fresh classes from PostgreSQL database API
+    async function loadFromDB() {
+      try {
+        const res = await fetchAPI<{ cohorts: ClassCohort[] }>('/admin/classes');
+        if (res.success && Array.isArray(res.data?.cohorts) && res.data.cohorts.length > 0) {
+          updateCohortsState(res.data.cohorts);
+          setSelectedCohortId((prev) => {
+            const exists = res.data?.cohorts.some((c) => c.id === prev);
+            return exists ? prev : res.data?.cohorts[0]?.id || '';
+          });
+        }
+      } catch (err) {
+        console.warn('Could not sync with /admin/classes API:', err);
+      }
+    }
+
+    // 3. Load registered students for Enrol student modal
     async function loadRegisteredStudents() {
       try {
         const res = await fetchAPI<{ users: any[] }>('/admin/users?role=STUDENT');
@@ -83,21 +128,24 @@ export default function AdminClassesPage() {
         console.warn('Could not load registered students from API:', err);
       }
     }
+
+    loadFromDB();
     loadRegisteredStudents();
-  }, []);
+  }, [updateCohortsState]);
 
   // Active selected cohort (null when list is empty or nothing selected)
-  const selectedCohort = cohorts.find((c) => c.id === selectedCohortId) ?? null;
+  const selectedCohort = cohorts.find((c) => c.id === selectedCohortId) ?? cohorts[0] ?? null;
 
-  // Handler: Create New Class Cohort
-  const handleCreateClass = (payload: CreateClassPayload) => {
+  // Handler: Create New Class Cohort (DB + LocalStorage)
+  const handleCreateClass = async (payload: CreateClassPayload) => {
     const nextIndex = cohorts.length + 1;
     const badgeColors: ClassCohort['badgeColor'][] = ['purple', 'amber', 'indigo', 'green', 'blue'];
     const badgeText = `C${nextIndex}`;
     const badgeColor = badgeColors[(nextIndex - 1) % badgeColors.length] ?? 'purple';
 
+    const tempId = `cls-${Date.now()}`;
     const newCohort: ClassCohort = {
-      id: `cls-${Date.now()}`,
+      id: tempId,
       classCode: payload.classCode,
       name: payload.name,
       stream: payload.stream,
@@ -110,48 +158,86 @@ export default function AdminClassesPage() {
       students: [],
     };
 
-    setCohorts((prev) => [...prev, newCohort]);
-    setSelectedCohortId(newCohort.id);
-  };
+    const nextList = [...cohorts, newCohort];
+    updateCohortsState(nextList);
+    setSelectedCohortId(tempId);
 
-  // Handler: Edit Class Cohort
-  const handleEditClass = (id: string, payload: CreateClassPayload) => {
-    setCohorts((prev) =>
-      prev.map((c) => {
-        if (c.id === id) {
-          return {
-            ...c,
-            name: payload.name,
-            classCode: payload.classCode,
-            stream: payload.stream,
-            levelName: payload.levelName || c.levelName,
-          };
-        }
-        return c;
-      })
-    );
-    setEditingCohort(null);
-  };
-
-  // Handler: Delete Class Cohort
-  const handleDeleteClass = (id: string) => {
-    setCohorts((prev) => {
-      const remaining = prev.filter((c) => c.id !== id);
-      if (selectedCohortId === id) {
-        setSelectedCohortId(remaining[0]?.id || '');
+    // Sync to PostgreSQL DB API in background
+    try {
+      const res = await fetchAPI<{ id: string; badgeText: string; badgeColor: any }>('/admin/classes', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (res.success && res.data?.id) {
+        // Update temporary ID with real DB ID
+        const realId = res.data.id;
+        const finalized = nextList.map((c) =>
+          c.id === tempId ? { ...c, id: realId, badgeText: res.data?.badgeText || c.badgeText } : c
+        );
+        updateCohortsState(finalized);
+        setSelectedCohortId(realId);
       }
-      return remaining;
-    });
-    setDeletingCohort(null);
+    } catch (err) {
+      console.warn('Background sync for create class failed:', err);
+    }
   };
 
-  // Handler: Add Term to Current Class
-  const handleAddTerm = (payload: AddTermPayload) => {
+  // Handler: Edit Class Cohort (DB + LocalStorage)
+  const handleEditClass = async (id: string, payload: CreateClassPayload) => {
+    const nextList = cohorts.map((c) => {
+      if (c.id === id) {
+        return {
+          ...c,
+          name: payload.name,
+          classCode: payload.classCode,
+          stream: payload.stream,
+          levelName: payload.levelName || c.levelName,
+        };
+      }
+      return c;
+    });
+
+    updateCohortsState(nextList);
+    setEditingCohort(null);
+
+    // Sync to PostgreSQL API
+    try {
+      await fetchAPI(`/admin/classes/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      console.warn('Background sync for edit class failed:', err);
+    }
+  };
+
+  // Handler: Delete Class Cohort (DB + LocalStorage)
+  const handleDeleteClass = async (id: string) => {
+    const nextList = cohorts.filter((c) => c.id !== id);
+    if (selectedCohortId === id) {
+      setSelectedCohortId(nextList[0]?.id || '');
+    }
+    updateCohortsState(nextList);
+    setDeletingCohort(null);
+
+    // Sync to PostgreSQL API
+    try {
+      await fetchAPI(`/admin/classes/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      console.warn('Background sync for delete class failed:', err);
+    }
+  };
+
+  // Handler: Add Term to Current Class (DB + LocalStorage)
+  const handleAddTerm = async (payload: AddTermPayload) => {
     if (!selectedCohort) return;
 
     const nextTermNum = selectedCohort.terms.length + 1;
+    const termId = `term-${Date.now()}`;
     const newTerm: AcademicTermItem = {
-      id: `term-${Date.now()}`,
+      id: termId,
       termNumber: nextTermNum,
       termName: payload.termName,
       cycleCode: payload.cycleCode,
@@ -161,68 +247,75 @@ export default function AdminClassesPage() {
       isCurrentSession: payload.isCurrentSession,
     };
 
-    setCohorts((prev) =>
-      prev.map((c) => {
-        if (c.id === selectedCohort.id) {
-          // If this term is current session, reset other terms' current session
-          const updatedTerms = payload.isCurrentSession
-            ? c.terms.map((t) => ({ ...t, isCurrentSession: false }))
-            : [...c.terms];
-          return {
-            ...c,
-            terms: [...updatedTerms, newTerm],
-            termsSummary: `Term 1, ${nextTermNum}`,
-          };
-        }
-        return c;
-      })
-    );
+    const nextList = cohorts.map((c) => {
+      if (c.id === selectedCohort.id) {
+        const updatedTerms = payload.isCurrentSession
+          ? c.terms.map((t) => ({ ...t, isCurrentSession: false }))
+          : [...c.terms];
+        return {
+          ...c,
+          terms: [...updatedTerms, newTerm],
+          termsSummary: `Term 1, ${nextTermNum}`,
+        };
+      }
+      return c;
+    });
+
+    updateCohortsState(nextList);
+
+    // Sync to PostgreSQL API
+    try {
+      await fetchAPI(`/admin/classes/${selectedCohort.id}/terms`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      console.warn('Background sync for add term failed:', err);
+    }
   };
 
-  // Handler: Edit Term
+  // Handler: Edit Term (LocalStorage)
   const handleUpdateTerm = (updated: AcademicTermItem) => {
     if (!selectedCohort) return;
-    setCohorts((prev) =>
-      prev.map((c) => {
-        if (c.id === selectedCohort.id) {
-          return {
-            ...c,
-            terms: c.terms.map((t) => (t.id === updated.id ? updated : t)),
-          };
-        }
-        return c;
-      })
-    );
+    const nextList = cohorts.map((c) => {
+      if (c.id === selectedCohort.id) {
+        return {
+          ...c,
+          terms: c.terms.map((t) => (t.id === updated.id ? updated : t)),
+        };
+      }
+      return c;
+    });
+    updateCohortsState(nextList);
   };
 
   // Handler: Close Term
   const handleCloseTerm = (termId: string) => {
     if (!selectedCohort) return;
-    setCohorts((prev) =>
-      prev.map((c) => {
-        if (c.id === selectedCohort.id) {
-          return {
-            ...c,
-            terms: c.terms.map((t) => {
-              if (t.id === termId) {
-                return {
-                  ...t,
-                  status: 'completed',
-                  isCurrentSession: false,
-                  cycleCode: 'Session Closed',
-                };
-              }
-              return t;
-            }),
-          };
-        }
-        return c;
-      })
-    );
+    const nextList = cohorts.map((c) => {
+      if (c.id === selectedCohort.id) {
+        return {
+          ...c,
+          terms: c.terms.map((t) => {
+            if (t.id === termId) {
+              return {
+                ...t,
+                status: 'completed' as const,
+                isCurrentSession: false,
+                cycleCode: 'Session Closed',
+              };
+            }
+            return t;
+          }),
+        };
+      }
+      return c;
+    });
+    updateCohortsState(nextList);
   };
 
-  // Handler: Enrol Student
-  const handleEnrolStudent = (payload: EnrolStudentPayload) => {
+  // Handler: Enrol Student (DB + LocalStorage)
+  const handleEnrolStudent = async (payload: EnrolStudentPayload) => {
     if (!selectedCohort) return;
 
     const colorOptions: ('purple' | 'indigo' | 'pink' | 'blue')[] = [
@@ -246,52 +339,73 @@ export default function AdminClassesPage() {
       avatarBg: randomColor,
     };
 
-    setCohorts((prev) =>
-      prev.map((c) => {
-        if (c.id === selectedCohort.id) {
-          return {
-            ...c,
-            enrolledCount: c.enrolledCount + 1,
-            students: [newStudent, ...c.students],
-          };
-        }
-        return c;
-      })
-    );
+    const nextList = cohorts.map((c) => {
+      if (c.id === selectedCohort.id) {
+        return {
+          ...c,
+          enrolledCount: c.enrolledCount + 1,
+          students: [newStudent, ...c.students],
+        };
+      }
+      return c;
+    });
+
+    updateCohortsState(nextList);
+
+    // Sync to PostgreSQL API
+    try {
+      await fetchAPI(`/admin/classes/${selectedCohort.id}/enrol`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      console.warn('Background sync for enrol student failed:', err);
+    }
   };
 
   // Handler: Edit Student
   const handleUpdateStudent = (updated: EnrolledStudent) => {
     if (!selectedCohort) return;
-    setCohorts((prev) =>
-      prev.map((c) => {
-        if (c.id === selectedCohort.id) {
-          return {
-            ...c,
-            students: c.students.map((s) => (s.id === updated.id ? updated : s)),
-          };
-        }
-        return c;
-      })
-    );
+    const nextList = cohorts.map((c) => {
+      if (c.id === selectedCohort.id) {
+        return {
+          ...c,
+          students: c.students.map((s) => (s.id === updated.id ? updated : s)),
+        };
+      }
+      return c;
+    });
+    updateCohortsState(nextList);
   };
 
-  // Handler: Unmap Student
-  const handleConfirmUnmap = () => {
+  // Handler: Unmap Student (DB + LocalStorage)
+  const handleConfirmUnmap = async () => {
     if (!selectedCohort || !unmappingStudent) return;
-    setCohorts((prev) =>
-      prev.map((c) => {
-        if (c.id === selectedCohort.id) {
-          return {
-            ...c,
-            enrolledCount: Math.max(0, c.enrolledCount - 1),
-            students: c.students.filter((s) => s.id !== unmappingStudent.id),
-          };
-        }
-        return c;
-      })
-    );
+    const studentToRemove = unmappingStudent;
+    const targetCohortId = selectedCohort.id;
+
+    const nextList = cohorts.map((c) => {
+      if (c.id === targetCohortId) {
+        return {
+          ...c,
+          enrolledCount: Math.max(0, c.enrolledCount - 1),
+          students: c.students.filter((s) => s.id !== studentToRemove.id),
+        };
+      }
+      return c;
+    });
+
+    updateCohortsState(nextList);
     setUnmappingStudent(null);
+
+    // Sync to PostgreSQL API
+    try {
+      await fetchAPI(`/admin/classes/${targetCohortId}/unmap/${studentToRemove.id}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      console.warn('Background sync for unmap student failed:', err);
+    }
   };
 
   return (

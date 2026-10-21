@@ -561,3 +561,291 @@ adminRouter.delete('/users/:id', async (req: Request, res: Response, next: NextF
     next(err);
   }
 });
+
+// ============================================================================
+// 7. GET /api/v1/admin/classes
+// Fetch all class cohorts with academic terms and enrolled student rosters
+// ============================================================================
+adminRouter.get('/classes', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const groupsRes = await query(`
+      SELECT 
+        g.id,
+        g.custom_name as name,
+        COALESCE(g.class_code, 'LPF-CLS-' || SUBSTRING(g.id, 5, 2)) as class_code,
+        COALESCE(g.stream, 'Physical Science') as stream,
+        COALESCE(l.custom_name, 'Senior Secondary') as level_name,
+        COALESCE(g.badge_color, 'purple') as badge_color,
+        g.created_at
+      FROM academic_groups g
+      LEFT JOIN academic_levels l ON l.id = g.academic_level_id
+      ORDER BY g.created_at ASC
+    `);
+
+    const groups = groupsRes.rows;
+
+    const cohorts = await Promise.all(
+      groups.map(async (grp, idx) => {
+        // Fetch terms for this class cohort
+        const termsRes = await query(`
+          SELECT 
+            id,
+            name as term_name,
+            COALESCE(cycle_code, 'Cycle Code: ' || COALESCE($1, 'CLS') || '-T' || ROW_NUMBER() OVER()) as cycle_code,
+            TO_CHAR(start_date, 'DD Mon YYYY') || ' - ' || TO_CHAR(end_date, 'DD Mon YYYY') as date_range,
+            COALESCE(date_note, 'Term Opening to Vacation') as date_note,
+            COALESCE(status, 'in-progress') as status,
+            COALESCE(is_current_session, false) as is_current_session,
+            ROW_NUMBER() OVER() as term_number
+          FROM academic_terms
+          WHERE academic_group_id = $2
+          ORDER BY start_date ASC
+        `, [grp.class_code, grp.id]);
+
+        // Fetch enrolled students
+        const studentsRes = await query(`
+          SELECT 
+            u.id,
+            u.first_name,
+            u.last_name,
+            u.email,
+            COALESCE(m.rfid_card_uid, '') as rfid_uid,
+            CASE WHEN sga.is_active THEN 'enrolled' ELSE 'inactive' END as status
+          FROM student_group_assignments sga
+          JOIN users u ON u.id = sga.student_id
+          LEFT JOIN attendance_student_mappings m ON m.student_id = u.id AND m.is_active = true
+          WHERE sga.academic_group_id = $1
+          ORDER BY sga.created_at DESC
+        `, [grp.id]);
+
+        const colors = ['purple', 'indigo', 'pink', 'blue'];
+        const students = studentsRes.rows.map((s, sIdx) => ({
+          id: s.id,
+          userCode: `LPF-ST-${s.id.replace(/[^0-9]/g, '').slice(-4) || String(1000 + sIdx)}`,
+          firstName: s.first_name,
+          lastName: s.last_name,
+          email: s.email,
+          rfidUid: s.rfid_uid,
+          status: s.status,
+          initials: `${s.first_name?.[0] || ''}${s.last_name?.[0] || ''}`.toUpperCase(),
+          avatarBg: colors[sIdx % colors.length] || 'purple',
+        }));
+
+        const terms = termsRes.rows.map((t) => ({
+          id: t.id,
+          termNumber: Number(t.term_number),
+          termName: t.term_name,
+          cycleCode: t.cycle_code,
+          dateRange: t.date_range,
+          dateNote: t.date_note,
+          status: t.status,
+          isCurrentSession: t.is_current_session,
+        }));
+
+        return {
+          id: grp.id,
+          classCode: grp.class_code,
+          name: grp.name,
+          stream: grp.stream,
+          levelName: grp.level_name,
+          enrolledCount: students.length,
+          termsSummary: terms.length > 0 ? `Term ${terms.map((_t, i) => i + 1).join(', ')}` : 'No Terms Yet',
+          badgeText: `C${idx + 1}`,
+          badgeColor: grp.badge_color || (idx % 2 === 0 ? 'purple' : 'amber'),
+          terms,
+          students,
+        };
+      })
+    );
+
+    res.json({
+      success: true,
+      data: {
+        cohorts,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 8. POST /api/v1/admin/classes
+// Create a new class cohort
+// ============================================================================
+adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { name, classCode, stream, levelName } = req.body;
+    if (!name || !classCode) {
+      res.status(400).json({ success: false, error: { message: 'Class name and code are required.' } });
+      return;
+    }
+
+    const lvlName = levelName || 'Senior Secondary';
+    let levelId = 'lvl_sec';
+    const lvlCheck = await query(`SELECT id FROM academic_levels WHERE custom_name = $1`, [lvlName]);
+    if (lvlCheck.rows.length > 0) {
+      levelId = lvlCheck.rows[0].id;
+    } else {
+      levelId = `lvl_${Date.now()}`;
+      await query(`INSERT INTO academic_levels (id, custom_name) VALUES ($1, $2)`, [levelId, lvlName]);
+    }
+
+    const groupId = `grp_${Date.now()}`;
+    const badgeColors = ['purple', 'amber', 'indigo', 'green', 'blue'];
+    const countRes = await query(`SELECT COUNT(*)::int as count FROM academic_groups`);
+    const nextIdx = (countRes.rows[0]?.count || 0) + 1;
+    const badgeColor = badgeColors[(nextIdx - 1) % badgeColors.length] || 'purple';
+
+    await query(`
+      INSERT INTO academic_groups (id, academic_level_id, custom_name, class_code, stream, badge_color)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [groupId, levelId, name, classCode.toUpperCase(), stream || 'Physical Science', badgeColor]);
+
+    res.status(201).json({
+      success: true,
+      data: {
+        id: groupId,
+        classCode: classCode.toUpperCase(),
+        name,
+        stream: stream || 'Physical Science',
+        levelName: lvlName,
+        enrolledCount: 0,
+        termsSummary: 'No Terms Yet',
+        badgeText: `C${nextIdx}`,
+        badgeColor,
+        terms: [],
+        students: [],
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 9. PUT /api/v1/admin/classes/:id
+// Update an existing class cohort
+// ============================================================================
+adminRouter.put('/classes/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { name, classCode, stream } = req.body;
+
+    await query(`
+      UPDATE academic_groups 
+      SET custom_name = COALESCE($1, custom_name),
+          class_code = COALESCE($2, class_code),
+          stream = COALESCE($3, stream)
+      WHERE id = $4
+    `, [name, classCode, stream, id]);
+
+    res.json({ success: true, message: 'Class cohort updated successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 10. DELETE /api/v1/admin/classes/:id
+// Delete a class cohort permanently
+// ============================================================================
+adminRouter.delete('/classes/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await query(`DELETE FROM academic_groups WHERE id = $1`, [id]);
+    res.json({ success: true, message: 'Class cohort deleted successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 11. POST /api/v1/admin/classes/:id/terms
+// Add an academic term to a class cohort
+// ============================================================================
+adminRouter.post('/classes/:id/terms', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { termName, cycleCode, startDate, endDate, dateNote, status, isCurrentSession } = req.body;
+
+    const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
+    const yearId = yrRes.rows[0]?.id || 'ay_2026';
+
+    const termId = `term_${Date.now()}`;
+    await query(`
+      INSERT INTO academic_terms (id, academic_year_id, academic_group_id, name, start_date, end_date, cycle_code, date_note, status, is_current_session)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `, [termId, yearId, id, termName, startDate, endDate, cycleCode, dateNote || 'Term Opening to Vacation', status || 'in-progress', !!isCurrentSession]);
+
+    res.status(201).json({ success: true, message: 'Term added successfully.', data: { id: termId } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 12. POST /api/v1/admin/classes/:id/enrol
+// Enrol a student into a class cohort
+// ============================================================================
+adminRouter.post('/classes/:id/enrol', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { firstName, lastName, email, rfidUid } = req.body;
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    let studentId = '';
+    const userCheck = await query(`SELECT id FROM users WHERE LOWER(email) = $1`, [cleanEmail]);
+    if (userCheck.rows.length > 0) {
+      studentId = userCheck.rows[0].id;
+    } else {
+      studentId = `usr_stu_${Date.now()}`;
+      const passwordHash = await bcrypt.hash('LPF@Student2026', 10);
+      await query(`
+        INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
+        VALUES ($1, $2, $3, $4, $5, 'STUDENT', true)
+      `, [studentId, firstName, lastName, cleanEmail, passwordHash]);
+    }
+
+    if (rfidUid && rfidUid.trim()) {
+      const rfidTrim = rfidUid.trim();
+      await query(`
+        INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
+        VALUES ($1, $2, 'COMMERCIAL_RFID', $3, true)
+        ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id
+      `, [`rfid_${Date.now()}`, studentId, rfidTrim]);
+    }
+
+    const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
+    const yearId = yrRes.rows[0]?.id || 'ay_2026';
+    const sgaId = `sga_${Date.now()}`;
+
+    await query(`
+      INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
+      VALUES ($1, $2, $3, $4, true)
+      ON CONFLICT (student_id, academic_group_id, academic_year_id) DO UPDATE SET is_active = true
+    `, [sgaId, studentId, id, yearId]);
+
+    res.status(201).json({ success: true, message: 'Student enrolled successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 13. DELETE /api/v1/admin/classes/:id/unmap/:studentId
+// Unmap a student from a class cohort
+// ============================================================================
+adminRouter.delete('/classes/:id/unmap/:studentId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id, studentId } = req.params;
+    await query(`
+      DELETE FROM student_group_assignments 
+      WHERE academic_group_id = $1 AND student_id = $2
+    `, [id, studentId]);
+
+    res.json({ success: true, message: 'Student unmapped from class successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
