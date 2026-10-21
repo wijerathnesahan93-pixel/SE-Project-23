@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Layers } from 'lucide-react';
 import { AttendanceGroupRow } from './types';
 import { DEFAULT_ATTENDANCE_GROUPS } from './data';
 
@@ -14,7 +14,7 @@ interface AttendanceTableProps {
 
 export const AttendanceTable: React.FC<AttendanceTableProps> = ({
   groups = DEFAULT_ATTENDANCE_GROUPS,
-  totalGroupsCount = 12,
+  totalGroupsCount = 0,
   onViewDetails,
   onManageGroups,
 }) => {
@@ -38,55 +38,73 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
             </tr>
           </thead>
           <tbody>
-            {groups.map((group) => (
-              <tr
-                key={group.id}
-                className="group border border-[#F0EDF5] rounded-xl bg-white hover:bg-[#FAF9FD] transition-colors shadow-2xs"
-              >
-                {/* Academic Group Name + Faculty Stream */}
-                <td className="py-3.5 px-4 rounded-l-xl border-y border-l border-[#F0EDF5]">
-                  <div className="font-bold text-[13.5px] text-[#24212D]">
-                    {group.groupName}
+            {groups.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="py-12 text-center">
+                  <div className="flex flex-col items-center justify-center gap-2">
+                    <div className="w-12 h-12 rounded-2xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center mb-1">
+                      <Layers size={22} className="stroke-[1.75]" />
+                    </div>
+                    <p className="font-bold text-sm text-[#24212D]">
+                      No academic groups configured yet
+                    </p>
+                    <p className="text-xs text-[#777386] max-w-sm">
+                      Once academic levels, streams, and groups are configured in the system, student turnouts and attendance averages will be displayed here automatically.
+                    </p>
                   </div>
-                  <div className="text-xs text-[#777386] mt-0.5">
-                    {group.facultySubtitle}
-                  </div>
-                </td>
-
-                {/* Students Count */}
-                <td className="py-3.5 px-4 border-y border-[#F0EDF5] text-[13px] font-bold text-[#24212D] whitespace-nowrap">
-                  {group.studentCount} Students
-                </td>
-
-                {/* Turnout Percentage */}
-                <td className="py-3.5 px-4 border-y border-[#F0EDF5] text-[13px] font-bold text-[#218358] whitespace-nowrap">
-                  {group.turnoutText}
-                </td>
-
-                {/* Term Average Status Pill */}
-                <td className="py-3.5 px-4 border-y border-[#F0EDF5] whitespace-nowrap">
-                  <span
-                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${
-                      group.termAverageStatus === 'eligible'
-                        ? 'bg-[#EAF6EF] text-[#218358]'
-                        : 'bg-[#FFF3E4] text-[#C88724]'
-                    }`}
-                  >
-                    {group.termAverageText}
-                  </span>
-                </td>
-
-                {/* Action Button */}
-                <td className="py-3.5 px-4 rounded-r-xl border-y border-r border-[#F0EDF5] text-center whitespace-nowrap">
-                  <button
-                    onClick={() => onViewDetails?.(group)}
-                    className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[#F0EBFA] text-[#7655C9] text-xs font-bold hover:bg-[#E5DBF5] transition-colors"
-                  >
-                    Details
-                  </button>
                 </td>
               </tr>
-            ))}
+            ) : (
+              groups.map((group) => (
+                <tr
+                  key={group.id}
+                  className="group border border-[#F0EDF5] rounded-xl bg-white hover:bg-[#FAF9FD] transition-colors shadow-2xs"
+                >
+                  {/* Academic Group Name + Faculty Stream */}
+                  <td className="py-3.5 px-4 rounded-l-xl border-y border-l border-[#F0EDF5]">
+                    <div className="font-bold text-[13.5px] text-[#24212D]">
+                      {group.groupName}
+                    </div>
+                    <div className="text-xs text-[#777386] mt-0.5">
+                      {group.facultySubtitle}
+                    </div>
+                  </td>
+
+                  {/* Students Count */}
+                  <td className="py-3.5 px-4 border-y border-[#F0EDF5] text-[13px] font-bold text-[#24212D] whitespace-nowrap">
+                    {group.studentCount} Students
+                  </td>
+
+                  {/* Turnout Percentage */}
+                  <td className="py-3.5 px-4 border-y border-[#F0EDF5] text-[13px] font-bold text-[#218358] whitespace-nowrap">
+                    {group.turnoutText}
+                  </td>
+
+                  {/* Term Average Status Pill */}
+                  <td className="py-3.5 px-4 border-y border-[#F0EDF5] whitespace-nowrap">
+                    <span
+                      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${
+                        group.termAverageStatus === 'eligible'
+                          ? 'bg-[#EAF6EF] text-[#218358]'
+                          : 'bg-[#FFF3E4] text-[#C88724]'
+                      }`}
+                    >
+                      {group.termAverageText}
+                    </span>
+                  </td>
+
+                  {/* Action Button */}
+                  <td className="py-3.5 px-4 rounded-r-xl border-y border-r border-[#F0EDF5] text-center whitespace-nowrap">
+                    <button
+                      onClick={() => onViewDetails?.(group)}
+                      className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[#F0EBFA] text-[#7655C9] text-xs font-bold hover:bg-[#E5DBF5] transition-colors"
+                    >
+                      Details
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

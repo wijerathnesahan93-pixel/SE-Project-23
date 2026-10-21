@@ -1,82 +1,43 @@
 import { KpiStat, AttendanceGroupRow, NavMenuItem, AdminUserProfile } from './types';
 
+// Fresh initial state with ZERO demo data
 export const DEFAULT_KPI_STATS: KpiStat[] = [
   {
     id: 'kpi-students',
     label: 'Students',
-    value: 428,
-    badgeText: '100% Active',
-    badgeType: 'success',
+    value: 0,
+    badgeText: '0 Active',
+    badgeType: 'brand',
     iconType: 'students',
   },
   {
     id: 'kpi-teachers',
     label: 'Teachers',
-    value: 24,
-    badgeText: 'All Allocated',
+    value: 0,
+    badgeText: '0 Allocated',
     badgeType: 'warning',
     iconType: 'teachers',
   },
   {
     id: 'kpi-parents',
     label: 'Parents',
-    value: 382,
-    badgeText: '96.5% Linked',
-    badgeType: 'success',
+    value: 0,
+    badgeText: '0% Linked',
+    badgeType: 'brand',
     iconType: 'parents',
   },
   {
     id: 'kpi-groups',
     label: 'Academic Levels and Groups',
-    value: '12 Groups',
-    badgeText: 'Configured',
+    value: '0 Groups',
+    badgeText: 'Not Configured',
     badgeType: 'brand',
     iconType: 'groups',
   },
 ];
 
-export const DEFAULT_ATTENDANCE_GROUPS: AttendanceGroupRow[] = [
-  {
-    id: 'grp-1',
-    groupName: '2026 A/L Combined Stream',
-    facultySubtitle: 'Physical Science Faculty',
-    studentCount: 42,
-    turnoutText: '39 (92.8%)',
-    turnoutPercentage: 92.8,
-    termAverageText: '91.4% (Eligible)',
-    termAverageStatus: 'eligible',
-  },
-  {
-    id: 'grp-2',
-    groupName: '2026 A/L Revision Batch',
-    facultySubtitle: 'Combined Maths Revision',
-    studentCount: 58,
-    turnoutText: '55 (94.8%)',
-    turnoutPercentage: 94.8,
-    termAverageText: '86.2% (2 At-Risk)',
-    termAverageStatus: 'at-risk',
-  },
-  {
-    id: 'grp-3',
-    groupName: '2027 A/L Physical Science Stream',
-    facultySubtitle: 'Junior Intake Stream',
-    studentCount: 48,
-    turnoutText: '46 (95.8%)',
-    turnoutPercentage: 95.8,
-    termAverageText: '93.0% (Eligible)',
-    termAverageStatus: 'eligible',
-  },
-  {
-    id: 'grp-4',
-    groupName: '2027 A/L Bio Science Stream',
-    facultySubtitle: 'Biology and Chemistry Stream',
-    studentCount: 45,
-    turnoutText: '42 (93.3%)',
-    turnoutPercentage: 93.3,
-    termAverageText: '89.8% (Eligible)',
-    termAverageStatus: 'eligible',
-  },
-];
+// Empty attendance groups list ready for real system records
+export const DEFAULT_ATTENDANCE_GROUPS: AttendanceGroupRow[] = [];
 
 export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
   {
