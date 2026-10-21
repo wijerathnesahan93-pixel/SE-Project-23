@@ -60,22 +60,16 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
     iconName: 'Link',
   },
   {
-    id: 'academic-levels-groups',
-    label: 'Academic Levels and Groups',
-    href: '/admin/levels-groups',
-    iconName: 'Layers',
+    id: 'classes-enrolments',
+    label: 'Classes, Terms & Enrolments',
+    href: '/admin/classes',
+    iconName: 'GraduationCap',
   },
   {
     id: 'subjects-assignments',
     label: 'Subjects and Assignments',
     href: '/admin/subjects-assignments',
     iconName: 'BookOpen',
-  },
-  {
-    id: 'classes-terms',
-    label: 'Classes and Terms',
-    href: '/admin/classes-terms',
-    iconName: 'Calendar',
   },
   {
     id: 'institute-profile',

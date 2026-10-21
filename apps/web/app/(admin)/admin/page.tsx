@@ -72,7 +72,8 @@ export default function AdminDashboardPage() {
             const studentCount = Number(d.stats.students?.count || 0);
             const teacherCount = Number(d.stats.teachers?.count || 0);
             const parentCount = Number(d.stats.parents?.count || 0);
-            const groupsCount = Number(d.stats.groups?.count || 0);
+            const rawGroups = d.stats.groups?.count;
+            const groupsCount = typeof rawGroups === 'number' ? rawGroups : parseInt(String(rawGroups || '0'), 10) || 0;
 
             setKpiStats([
               {
@@ -200,7 +201,7 @@ export default function AdminDashboardPage() {
               console.log('Viewing details for:', group.groupName);
             }}
             onManageGroups={() => {
-              console.log('Navigating to Module 04');
+              router.push('/admin/classes');
             }}
           />
         </main>

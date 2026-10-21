@@ -11,6 +11,7 @@ import {
   Calendar,
   Building2,
   Bell,
+  GraduationCap,
   LogOut,
   X,
 } from 'lucide-react';
@@ -52,6 +53,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         return <BookOpen {...iconProps} />;
       case 'Calendar':
         return <Calendar {...iconProps} />;
+      case 'ClassesEnrolments':
+      case 'GraduationCap':
+        return <GraduationCap {...iconProps} />;
       case 'Building2':
         return <Building2 {...iconProps} />;
       case 'Bell':
