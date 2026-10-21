@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { fetchAPI } from '../../../lib/api';
-import { AlertCircle, CheckCircle2, Sparkles, BookOpen, GraduationCap, Award } from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -78,48 +78,45 @@ export default function LoginPage() {
 
   return (
     <>
-      {/* Scoped CSS Keyframe Animations for Smooth 60fps Motion Graphics */}
+      {/* 60fps Smooth CSS Keyframe Animations for Floating Clouds (No Scrollbars) */}
       <style dangerouslySetInnerHTML={{ __html: `
         html, body {
-          margin: 0;
-          padding: 0;
-          height: 100%;
+          margin: 0 !important;
+          padding: 0 !important;
+          height: 100vh !important;
+          max-height: 100vh !important;
           overflow: hidden !important;
+          width: 100% !important;
         }
 
-        @keyframes orbFloat1 {
-          0%, 100% { transform: translate(0px, 0px) scale(1); }
-          50% { transform: translate(35px, -45px) scale(1.15); }
+        /* Seamless horizontal cloud drift animations */
+        @keyframes driftCloud1 {
+          0% { transform: translateX(-140%) translateY(0px); }
+          50% { transform: translateX(20%) translateY(-10px); }
+          100% { transform: translateX(180%) translateY(0px); }
         }
 
-        @keyframes orbFloat2 {
-          0%, 100% { transform: translate(0px, 0px) scale(1); }
-          50% { transform: translate(-40px, 35px) scale(1.2); }
+        @keyframes driftCloud2 {
+          0% { transform: translateX(-150%) translateY(0px); }
+          50% { transform: translateX(10%) translateY(12px); }
+          100% { transform: translateX(170%) translateY(0px); }
         }
 
-        @keyframes orbFloat3 {
-          0%, 100% { transform: translate(0px, 0px) scale(1); opacity: 0.45; }
-          50% { transform: translate(25px, 30px) scale(0.9); opacity: 0.75; }
+        @keyframes driftCloud3 {
+          0% { transform: translateX(-160%) translateY(0px); }
+          50% { transform: translateX(30%) translateY(-8px); }
+          100% { transform: translateX(160%) translateY(0px); }
         }
 
-        @keyframes slowRotate {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
+        @keyframes driftCloud4 {
+          0% { transform: translateX(-130%) translateY(0px); }
+          50% { transform: translateX(15%) translateY(14px); }
+          100% { transform: translateX(180%) translateY(0px); }
         }
 
-        @keyframes floatGentle {
-          0%, 100% { transform: translateY(0px) rotate(0deg); }
-          50% { transform: translateY(-12px) rotate(3deg); }
-        }
-
-        @keyframes floatOpposite {
-          0%, 100% { transform: translateY(0px) rotate(0deg); }
-          50% { transform: translateY(10px) rotate(-3deg); }
-        }
-
-        @keyframes pulseGlow {
-          0%, 100% { opacity: 0.35; transform: scale(1); }
-          50% { opacity: 0.65; transform: scale(1.05); }
+        @keyframes gentleBob {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-8px); }
         }
       `}} />
 
@@ -128,19 +125,17 @@ export default function LoginPage() {
           height: '100vh',
           maxHeight: '100vh',
           width: '100%',
-          maxWidth: '100vw',
           background: '#ffffff',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: 'clamp(16px, 2.5vh, 32px) clamp(24px, 4vw, 56px)',
+          padding: 'clamp(16px, 2.8vh, 32px) clamp(24px, 4vw, 56px)',
           boxSizing: 'border-box',
           overflow: 'hidden',
           fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-          position: 'relative',
         }}
       >
-        {/* Main 1440x900 Split Container (Figma Dimension Match) */}
+        {/* 1440x900 Centered Split Grid (Figma Match) */}
         <div
           style={{
             width: '100%',
@@ -155,7 +150,7 @@ export default function LoginPage() {
           }}
         >
           {/* ========================================================================= */}
-          {/* Left Column: Motion Graphic Animated Purple Canvas                       */}
+          {/* Left Column: Purple Sky with Floating Clouds Animation (NO UNWANTED TEXT) */}
           {/* ========================================================================= */}
           <div
             style={{
@@ -164,229 +159,128 @@ export default function LoginPage() {
               borderRadius: '28px',
               position: 'relative',
               overflow: 'hidden',
-              background: 'linear-gradient(145deg, #612372 0%, #4a1558 50%, #2f0b38 100%)',
+              background: 'linear-gradient(165deg, #612372 0%, #521c61 40%, #3e124a 100%)',
               boxShadow: '0 20px 48px rgba(97, 35, 114, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08)',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              padding: 'clamp(28px, 4vh, 48px)',
-              boxSizing: 'border-box',
             }}
           >
-            {/* Animated Ambient Light Orbs (Mesh Gradient Animation) */}
+            {/* Ambient Purple Twilight Sky Glow */}
             <div
               style={{
                 position: 'absolute',
-                top: '-15%',
-                left: '-15%',
-                width: '420px',
-                height: '420px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, #9d3cb5 0%, rgba(157, 60, 181, 0) 70%)',
-                filter: 'blur(50px)',
-                opacity: 0.6,
-                animation: 'orbFloat1 14s ease-in-out infinite',
-                pointerEvents: 'none',
-              }}
-            />
-
-            <div
-              style={{
-                position: 'absolute',
-                bottom: '-20%',
-                right: '-15%',
-                width: '480px',
-                height: '480px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, #b148cc 0%, rgba(177, 72, 204, 0) 70%)',
-                filter: 'blur(60px)',
-                opacity: 0.45,
-                animation: 'orbFloat2 18s ease-in-out infinite',
-                pointerEvents: 'none',
-              }}
-            />
-
-            <div
-              style={{
-                position: 'absolute',
-                top: '40%',
-                left: '30%',
-                width: '320px',
-                height: '320px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, #7e2b94 0%, rgba(126, 43, 148, 0) 70%)',
-                filter: 'blur(45px)',
-                opacity: 0.5,
-                animation: 'orbFloat3 12s ease-in-out infinite',
-                pointerEvents: 'none',
-              }}
-            />
-
-            {/* Rotating Geometric Astrolabe / Orbit Graphic */}
-            <div
-              style={{
-                position: 'absolute',
-                top: '50%',
-                left: '50%',
-                width: '540px',
-                height: '540px',
-                marginTop: '-270px',
-                marginLeft: '-270px',
-                borderRadius: '50%',
-                border: '1px dashed rgba(255, 255, 255, 0.12)',
-                animation: 'slowRotate 75s linear infinite',
-                pointerEvents: 'none',
-              }}
-            >
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '15px',
-                  left: '50%',
-                  width: '8px',
-                  height: '8px',
-                  borderRadius: '50%',
-                  background: '#ffffff',
-                  boxShadow: '0 0 14px #ffffff',
-                }}
-              />
-            </div>
-
-            <div
-              style={{
-                position: 'absolute',
-                top: '50%',
-                left: '50%',
+                top: '10%',
+                left: '20%',
                 width: '380px',
                 height: '380px',
-                marginTop: '-190px',
-                marginLeft: '-190px',
                 borderRadius: '50%',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-                animation: 'slowRotate 50s linear infinite reverse',
+                background: 'radial-gradient(circle, rgba(162, 68, 186, 0.45) 0%, rgba(97, 35, 114, 0) 70%)',
+                filter: 'blur(50px)',
                 pointerEvents: 'none',
               }}
             />
 
-            {/* Top Brand Tag inside Purple Canvas */}
+            {/* Floating Cloud 1 (Upper foreground cloud, drifting smoothly) */}
             <div
               style={{
-                position: 'relative',
-                zIndex: 2,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '6px 14px',
-                borderRadius: '30px',
-                background: 'rgba(255, 255, 255, 0.12)',
-                backdropFilter: 'blur(10px)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
-                width: 'fit-content',
+                position: 'absolute',
+                top: '12%',
+                left: '0%',
+                width: '280px',
+                animation: 'driftCloud1 32s linear infinite',
+                opacity: 0.85,
+                pointerEvents: 'none',
               }}
             >
-              <Sparkles size={14} color="#f0d5fa" />
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#f0d5fa', letterSpacing: '0.4px' }}>
-                LPF IntelliLearn Platform
-              </span>
+              <svg viewBox="0 0 120 60" fill="none" style={{ width: '100%', height: 'auto', filter: 'drop-shadow(0 8px 16px rgba(45, 10, 56, 0.25))' }}>
+                <path
+                  d="M25 45h65c8 0 14-6 14-14s-6-14-13-14c-1-7-7-13-15-13-6 0-11 3-14 8-3-4-8-7-14-7-9 0-16 7-17 16-1 0-3 0-4 0-9 0-16 7-16 16s7 18 14 18z"
+                  fill="#ffffff"
+                  fillOpacity="0.88"
+                />
+              </svg>
             </div>
 
-            {/* Center Floating Glassmorphic Academic Highlights */}
+            {/* Floating Cloud 2 (Mid-level fluffy cloud) */}
             <div
               style={{
-                position: 'relative',
-                zIndex: 2,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '16px',
-                margin: 'auto 0',
+                position: 'absolute',
+                top: '36%',
+                left: '0%',
+                width: '340px',
+                animation: 'driftCloud2 44s linear infinite -14s',
+                opacity: 0.65,
+                pointerEvents: 'none',
               }}
             >
-              {/* Floating Feature Card 1 */}
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.08)',
-                  backdropFilter: 'blur(14px)',
-                  border: '1px solid rgba(255, 255, 255, 0.16)',
-                  borderRadius: '18px',
-                  padding: '18px 20px',
-                  color: '#ffffff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '16px',
-                  boxShadow: '0 12px 30px rgba(0, 0, 0, 0.15)',
-                  animation: 'floatGentle 6s ease-in-out infinite',
-                  maxWidth: '360px',
-                }}
-              >
-                <div
-                  style={{
-                    width: '42px',
-                    height: '42px',
-                    borderRadius: '12px',
-                    background: 'rgba(255, 255, 255, 0.16)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <GraduationCap size={22} color="#ffffff" />
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '14px', letterSpacing: '-0.2px' }}>Centralized Academics</div>
-                  <div style={{ fontSize: '11.5px', opacity: 0.75, marginTop: '2px' }}>
-                    Seamless workflow for Students, Teachers & Parents
-                  </div>
-                </div>
-              </div>
-
-              {/* Floating Feature Card 2 */}
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.08)',
-                  backdropFilter: 'blur(14px)',
-                  border: '1px solid rgba(255, 255, 255, 0.16)',
-                  borderRadius: '18px',
-                  padding: '18px 20px',
-                  color: '#ffffff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '16px',
-                  boxShadow: '0 12px 30px rgba(0, 0, 0, 0.15)',
-                  animation: 'floatOpposite 7s ease-in-out infinite',
-                  maxWidth: '360px',
-                  alignSelf: 'flex-end',
-                }}
-              >
-                <div
-                  style={{
-                    width: '42px',
-                    height: '42px',
-                    borderRadius: '12px',
-                    background: 'rgba(255, 255, 255, 0.16)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <BookOpen size={20} color="#ffffff" />
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '14px', letterSpacing: '-0.2px' }}>Smart Learning Library</div>
-                  <div style={{ fontSize: '11.5px', opacity: 0.75, marginTop: '2px' }}>
-                    Subject → Topic → Subtopics → Materials
-                  </div>
-                </div>
-              </div>
+              <svg viewBox="0 0 140 70" fill="none" style={{ width: '100%', height: 'auto', filter: 'drop-shadow(0 10px 20px rgba(45, 10, 56, 0.2))' }}>
+                <path
+                  d="M30 52h75c10 0 18-7 18-16s-7-16-16-16c-1-9-9-16-18-16-7 0-14 4-17 10-4-5-10-8-17-8-11 0-20 8-21 19-2 0-3 0-5 0-11 0-20 8-20 19s9 18 21 18z"
+                  fill="#f4eaf8"
+                  fillOpacity="0.75"
+                />
+              </svg>
             </div>
 
-            {/* Bottom Motto inside Purple Canvas */}
-            <div style={{ position: 'relative', zIndex: 2 }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: '#ffffff', opacity: 0.9 }}>
-                "Education is an aid to life"
-              </div>
-              <div style={{ fontSize: '11px', color: '#f0d5fa', opacity: 0.7, marginTop: '2px' }}>
-                La Petite Fleur Academy • Est. 1992
-              </div>
+            {/* Floating Cloud 3 (Large soft background cloud) */}
+            <div
+              style={{
+                position: 'absolute',
+                top: '58%',
+                left: '0%',
+                width: '400px',
+                animation: 'driftCloud3 52s linear infinite -26s',
+                opacity: 0.5,
+                pointerEvents: 'none',
+              }}
+            >
+              <svg viewBox="0 0 150 75" fill="none" style={{ width: '100%', height: 'auto', filter: 'drop-shadow(0 6px 14px rgba(45, 10, 56, 0.15))' }}>
+                <path
+                  d="M32 58h82c11 0 20-8 20-18s-8-18-18-18c-2-10-10-18-20-18-8 0-15 4-19 11-4-6-11-9-19-9-12 0-22 9-23 21-2 0-3 0-5 0-12 0-22 9-22 21s10 20 24 20z"
+                  fill="#eedbf5"
+                  fillOpacity="0.6"
+                />
+              </svg>
+            </div>
+
+            {/* Floating Cloud 4 (Lower foreground cloud) */}
+            <div
+              style={{
+                position: 'absolute',
+                top: '78%',
+                left: '0%',
+                width: '300px',
+                animation: 'driftCloud4 36s linear infinite -8s',
+                opacity: 0.78,
+                pointerEvents: 'none',
+              }}
+            >
+              <svg viewBox="0 0 120 60" fill="none" style={{ width: '100%', height: 'auto', filter: 'drop-shadow(0 8px 16px rgba(45, 10, 56, 0.22))' }}>
+                <path
+                  d="M26 46h68c8 0 15-6 15-15s-6-15-14-15c-1-8-8-14-16-14-6 0-12 3-15 9-3-5-9-8-15-8-10 0-17 7-18 17-1 0-3 0-4 0-10 0-17 7-17 17s8 19 16 19z"
+                  fill="#ffffff"
+                  fillOpacity="0.82"
+                />
+              </svg>
+            </div>
+
+            {/* Subtle soft puff cloud drifting high altitude */}
+            <div
+              style={{
+                position: 'absolute',
+                top: '2%',
+                left: '0%',
+                width: '210px',
+                animation: 'driftCloud2 40s linear infinite -20s',
+                opacity: 0.45,
+                pointerEvents: 'none',
+              }}
+            >
+              <svg viewBox="0 0 100 50" fill="none" style={{ width: '100%', height: 'auto' }}>
+                <path
+                  d="M20 38h55c7 0 12-5 12-12s-5-12-11-12c-1-6-6-11-13-11-5 0-9 2-12 7-3-4-7-6-12-6-8 0-14 6-15 14-1 0-2 0-3 0-8 0-14 6-14 14s6 16 13 16z"
+                  fill="#f8f0fc"
+                  fillOpacity="0.55"
+                />
+              </svg>
             </div>
           </div>
 
