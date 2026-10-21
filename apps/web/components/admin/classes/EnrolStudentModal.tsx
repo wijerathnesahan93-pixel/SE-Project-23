@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, UserPlus, CreditCard } from 'lucide-react';
-import { EnrolStudentPayload } from './types';
+import React, { useState, useMemo } from 'react';
+import { X, UserPlus, CreditCard, Search, CheckCircle2, UserCheck } from 'lucide-react';
+import { EnrolStudentPayload, EnrolledStudent } from './types';
 
 interface EnrolStudentModalProps {
   isOpen: boolean;
   classCohortName: string;
+  availableStudents?: EnrolledStudent[];
+  alreadyEnrolledCodes?: string[];
   onClose: () => void;
   onSubmit: (payload: EnrolStudentPayload) => void;
 }
@@ -14,35 +16,81 @@ interface EnrolStudentModalProps {
 export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
   isOpen,
   classCohortName,
+  availableStudents = [],
+  alreadyEnrolledCodes = [],
   onClose,
   onSubmit,
 }) => {
+  // Mode: 'existing' | 'new'
+  const [mode, setMode] = useState<'existing' | 'new'>('existing');
+
+  // Existing student selection state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedStudent, setSelectedStudent] = useState<EnrolledStudent | null>(null);
+
+  // New student form state
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [userCode, setUserCode] = useState(`LPF-ST-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [userCode, setUserCode] = useState(
+    () => `LPF-ST-${Math.floor(1000 + Math.random() * 9000)}`
+  );
   const [email, setEmail] = useState('');
-  const [rfidUid, setRfidUid] = useState(`8849-${Math.floor(2000 + Math.random() * 900)}-${String.fromCharCode(65 + Math.floor(Math.random() * 26))}`);
+  const [rfidUid, setRfidUid] = useState(
+    () => `8849-${Math.floor(2000 + Math.random() * 900)}-${String.fromCharCode(65 + Math.floor(Math.random() * 26))}`
+  );
   const [error, setError] = useState('');
+
+  // Filter students who are not already enrolled in this class
+  const filteredCandidates = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return availableStudents.filter((s) => {
+      const alreadyInClass = alreadyEnrolledCodes.includes(s.userCode);
+      if (alreadyInClass) return false;
+
+      if (!q) return true;
+      const matchName = `${s.firstName} ${s.lastName}`.toLowerCase().includes(q);
+      const matchCode = s.userCode.toLowerCase().includes(q);
+      const matchEmail = s.email.toLowerCase().includes(q);
+      const matchRfid = s.rfidUid.toLowerCase().includes(q);
+      return matchName || matchCode || matchEmail || matchRfid;
+    });
+  }, [availableStudents, alreadyEnrolledCodes, searchQuery]);
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firstName.trim() || !lastName.trim() || !email.trim()) {
-      setError('Please provide student name and email.');
-      return;
-    }
-    setError('');
 
-    onSubmit({
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      userCode: userCode.trim().toUpperCase(),
-      email: email.trim().toLowerCase(),
-      rfidUid: rfidUid.trim().toUpperCase(),
-    });
+    if (mode === 'existing') {
+      if (!selectedStudent) {
+        setError('Please select a student from the list.');
+        return;
+      }
+      setError('');
+      onSubmit({
+        firstName: selectedStudent.firstName,
+        lastName: selectedStudent.lastName,
+        userCode: selectedStudent.userCode,
+        email: selectedStudent.email,
+        rfidUid: selectedStudent.rfidUid || rfidUid,
+      });
+    } else {
+      if (!firstName.trim() || !lastName.trim() || !email.trim()) {
+        setError('Please provide student name and email.');
+        return;
+      }
+      setError('');
+      onSubmit({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        userCode: userCode.trim().toUpperCase(),
+        email: email.trim().toLowerCase(),
+        rfidUid: rfidUid.trim().toUpperCase(),
+      });
+    }
 
     // Reset
+    setSelectedStudent(null);
     setFirstName('');
     setLastName('');
     setEmail('');
@@ -51,7 +99,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-xl border border-[#EAE7F0] overflow-hidden">
+      <div className="bg-white rounded-2xl w-full max-w-lg shadow-xl border border-[#EAE7F0] overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
@@ -63,7 +111,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                 Enrol Student to Class
               </h3>
               <p className="text-xs text-[#777386]">
-                Target Cohort: {classCohortName}
+                Target Cohort: <strong className="text-[#24212D]">{classCohortName}</strong>
               </p>
             </div>
           </div>
@@ -75,89 +123,213 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
           </button>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        {/* Tab Toggle: Select Existing vs Register New */}
+        <div className="flex items-center p-1.5 mx-6 mt-4 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('existing');
+              setError('');
+            }}
+            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              mode === 'existing'
+                ? 'bg-white text-[#7655C9] shadow-2xs'
+                : 'text-[#777386] hover:text-[#24212D]'
+            }`}
+          >
+            <UserCheck size={14} />
+            <span>Select Existing Student ({filteredCandidates.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('new');
+              setError('');
+            }}
+            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              mode === 'new'
+                ? 'bg-white text-[#7655C9] shadow-2xs'
+                : 'text-[#777386] hover:text-[#24212D]'
+            }`}
+          >
+            <UserPlus size={14} />
+            <span>Register & Enrol New</span>
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
           {error && (
             <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-medium">
               {error}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
-                First Name *
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Kavindi"
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
-              />
-            </div>
+          {mode === 'existing' ? (
+            /* Mode 1: Select Existing Registered Student */
+            <div className="space-y-3">
+              {/* Search Box */}
+              <div className="flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+                <Search size={15} className="text-[#777386] shrink-0" />
+                <input
+                  type="text"
+                  placeholder="Search registered students by name, code, email..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-transparent border-none outline-none text-xs text-[#24212D] placeholder-[#777386]"
+                />
+              </div>
 
-            <div>
-              <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
-                Last Name *
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Perera"
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
-              />
-            </div>
-          </div>
+              {/* Student Candidate List */}
+              <div className="border border-[#EAE7F0] rounded-xl overflow-hidden max-h-56 overflow-y-auto divide-y divide-[#F0EDF5]">
+                {filteredCandidates.map((student) => {
+                  const isChosen = selectedStudent?.id === student.id;
+                  const fullName = `${student.firstName} ${student.lastName}`;
 
-          <div>
-            <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
-              Student Email Address *
-            </label>
-            <input
-              type="email"
-              required
-              placeholder="e.g. kavindi.p@lpf.edu.lk"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
-            />
-          </div>
+                  return (
+                    <div
+                      key={student.id}
+                      onClick={() => setSelectedStudent(student)}
+                      className={`p-3 flex items-center justify-between cursor-pointer transition-colors ${
+                        isChosen
+                          ? 'bg-[#F0EBFA] border-l-4 border-l-[#7655C9]'
+                          : 'hover:bg-[#FAF9FD]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#EDE9FE] text-[#7C3AED] font-bold text-xs flex items-center justify-center shrink-0">
+                          {student.firstName[0]}
+                          {student.lastName[0]}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#24212D] truncate">
+                            {fullName}
+                          </p>
+                          <p className="text-[11px] text-[#777386] truncate">
+                            <span className="text-[#7655C9] font-medium">{student.userCode}</span> · {student.email}
+                          </p>
+                        </div>
+                      </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
-                Student ID / Code
-              </label>
-              <input
-                type="text"
-                required
-                value={userCode}
-                onChange={(e) => setUserCode(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
-              />
-            </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {student.rfidUid && (
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-gray-100 text-[#24212D] rounded-md">
+                            {student.rfidUid}
+                          </span>
+                        )}
+                        {isChosen ? (
+                          <CheckCircle2 size={18} className="text-[#7655C9]" />
+                        ) : (
+                          <div className="w-4 h-4 rounded-full border border-[#D1CADB]" />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
 
-            <div>
-              <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider flex items-center justify-between">
-                <span>RFID Card UID</span>
-                <span className="text-[10px] text-[#7655C9] lowercase font-normal flex items-center gap-1">
-                  <CreditCard size={11} /> Auto-scanned
-                </span>
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. 8849-2041-A"
-                value={rfidUid}
-                onChange={(e) => setRfidUid(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs font-bold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
-              />
+                {filteredCandidates.length === 0 && (
+                  <div className="p-6 text-center text-xs text-[#777386]">
+                    <p className="font-semibold text-[#24212D]">No available students found</p>
+                    <p className="mt-1">
+                      {availableStudents.length === 0
+                        ? 'No students registered yet in User Management. Use "Register & Enrol New" tab above.'
+                        : 'All registered students are already enrolled in this class.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {selectedStudent && (
+                <div className="p-3 bg-[#FAF9FD] border border-[#7655C9]/20 rounded-xl text-xs space-y-1">
+                  <p className="text-[#7655C9] font-bold">
+                    ✓ Selected: {selectedStudent.firstName} {selectedStudent.lastName} ({selectedStudent.userCode})
+                  </p>
+                  <p className="text-[#777386] text-[11px]">
+                    RFID Card UID: <strong className="text-[#24212D] font-mono">{selectedStudent.rfidUid || 'Will be assigned'}</strong>
+                  </p>
+                </div>
+              )}
             </div>
-          </div>
+          ) : (
+            /* Mode 2: Register New Student from Scratch */
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
+                    First Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Kavindi"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
+                    Last Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Perera"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
+                  Student Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  placeholder="e.g. kavindi.p@lpf.edu.lk"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
+                    Student ID / Code
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={userCode}
+                    onChange={(e) => setUserCode(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider flex items-center justify-between">
+                    <span>RFID Card UID</span>
+                    <span className="text-[10px] text-[#7655C9] lowercase font-normal flex items-center gap-1">
+                      <CreditCard size={11} /> Auto-scanned
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. 8849-2041-A"
+                    value={rfidUid}
+                    onChange={(e) => setRfidUid(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs font-bold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Action Footer */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EAE7F0]">
@@ -173,7 +345,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
               className="flex items-center gap-1.5 px-5 py-2.5 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-xs font-bold transition-all shadow-xs"
             >
               <UserPlus size={16} />
-              <span>Enrol to Class</span>
+              <span>{mode === 'existing' ? 'Enrol Selected Student' : 'Register & Enrol to Class'}</span>
             </button>
           </div>
         </form>

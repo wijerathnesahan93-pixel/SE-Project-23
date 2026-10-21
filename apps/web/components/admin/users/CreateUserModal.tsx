@@ -169,13 +169,27 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#24212D] mb-1">
-                Academic Allocation / Stream
+                {role === 'STUDENT'
+                  ? 'Assign Class / Cohort'
+                  : role === 'TEACHER'
+                  ? 'Subject Specialization'
+                  : role === 'PARENT'
+                  ? 'Linked Student Code'
+                  : 'Role Scope'}
               </label>
               <input
                 type="text"
                 value={allocation}
                 onChange={(e) => setAllocation(e.target.value)}
-                placeholder="e.g. 2026 A/L Combined Stream"
+                placeholder={
+                  role === 'STUDENT'
+                    ? 'e.g. 2026 Combined Maths Batch'
+                    : role === 'TEACHER'
+                    ? 'e.g. Combined Mathematics'
+                    : role === 'PARENT'
+                    ? 'e.g. LPF-ST-0284'
+                    : 'e.g. Full System Governance'
+                }
                 className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
               />
             </div>

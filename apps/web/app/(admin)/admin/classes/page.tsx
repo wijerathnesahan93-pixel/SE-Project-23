@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { AdminHeader } from '@/components/admin/AdminHeader';
@@ -17,22 +17,34 @@ import {
   ClassTermsSection,
   ClassStudentsSection,
   CreateClassModal,
+  EditClassModal,
+  DeleteClassModal,
   AddTermModal,
   EnrolStudentModal,
   EditStudentModal,
   EditTermModal,
   UnmapStudentModal,
 } from '@/components/admin/classes';
+import { fetchAPI } from '@/lib/api';
 
 export default function AdminClassesPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cohorts, setCohorts] = useState<ClassCohort[]>(INITIAL_CLASS_COHORTS);
   const [selectedCohortId, setSelectedCohortId] = useState<string>(
-    INITIAL_CLASS_COHORTS[0]?.id || 'cls-01'
+    INITIAL_CLASS_COHORTS[0]?.id || ''
   );
 
-  // Modals state
+  // System students fetched from Users module (role = STUDENT)
+  const [systemStudents, setSystemStudents] = useState<EnrolledStudent[]>([]);
+
+  // Class modals state
   const [isCreateClassOpen, setIsCreateClassOpen] = useState(false);
+  const [editingCohort, setEditingCohort] = useState<ClassCohort | null>(null);
+  const [isEditClassOpen, setIsEditClassOpen] = useState(false);
+  const [deletingCohort, setDeletingCohort] = useState<ClassCohort | null>(null);
+  const [isDeleteClassOpen, setIsDeleteClassOpen] = useState(false);
+
+  // Term and Student modals state
   const [isAddTermOpen, setIsAddTermOpen] = useState(false);
   const [isEnrolStudentOpen, setIsEnrolStudentOpen] = useState(false);
 
@@ -45,6 +57,35 @@ export default function AdminClassesPage() {
   const [editingTerm, setEditingTerm] = useState<AcademicTermItem | null>(null);
   const [isEditTermOpen, setIsEditTermOpen] = useState(false);
 
+  // Fetch registered students from user management API on mount
+  useEffect(() => {
+    async function loadRegisteredStudents() {
+      try {
+        const res = await fetchAPI<{ users: any[] }>('/admin/users?role=STUDENT');
+        if (res.success && Array.isArray(res.data?.users)) {
+          const mapped: EnrolledStudent[] = res.data.users.map((u: any) => ({
+            id: u.id,
+            userCode: u.userCode,
+            firstName: u.firstName,
+            lastName: u.lastName,
+            email: u.email,
+            rfidUid:
+              u.allocationSecondary?.replace('RFID UID: ', '') ||
+              u.rfidUid ||
+              `8849-${Math.floor(2000 + Math.random() * 900)}-${String.fromCharCode(65 + Math.floor(Math.random() * 26))}`,
+            status: u.status === 'ACTIVE' ? 'enrolled' : 'inactive',
+            initials: `${u.firstName?.[0] || ''}${u.lastName?.[0] || ''}`.toUpperCase(),
+            avatarBg: 'purple',
+          }));
+          setSystemStudents(mapped);
+        }
+      } catch (err) {
+        console.warn('Could not load registered students from API:', err);
+      }
+    }
+    loadRegisteredStudents();
+  }, []);
+
   // Active selected cohort (null when list is empty or nothing selected)
   const selectedCohort = cohorts.find((c) => c.id === selectedCohortId) ?? null;
 
@@ -55,7 +96,7 @@ export default function AdminClassesPage() {
     const badgeText = `C${nextIndex}`;
     const badgeColor = badgeColors[(nextIndex - 1) % badgeColors.length] ?? 'purple';
 
-      const newCohort: ClassCohort = {
+    const newCohort: ClassCohort = {
       id: `cls-${Date.now()}`,
       classCode: payload.classCode,
       name: payload.name,
@@ -71,6 +112,37 @@ export default function AdminClassesPage() {
 
     setCohorts((prev) => [...prev, newCohort]);
     setSelectedCohortId(newCohort.id);
+  };
+
+  // Handler: Edit Class Cohort
+  const handleEditClass = (id: string, payload: CreateClassPayload) => {
+    setCohorts((prev) =>
+      prev.map((c) => {
+        if (c.id === id) {
+          return {
+            ...c,
+            name: payload.name,
+            classCode: payload.classCode,
+            stream: payload.stream,
+            levelName: payload.levelName || c.levelName,
+          };
+        }
+        return c;
+      })
+    );
+    setEditingCohort(null);
+  };
+
+  // Handler: Delete Class Cohort
+  const handleDeleteClass = (id: string) => {
+    setCohorts((prev) => {
+      const remaining = prev.filter((c) => c.id !== id);
+      if (selectedCohortId === id) {
+        setSelectedCohortId(remaining[0]?.id || '');
+      }
+      return remaining;
+    });
+    setDeletingCohort(null);
   };
 
   // Handler: Add Term to Current Class
@@ -271,6 +343,14 @@ export default function AdminClassesPage() {
               cohorts={cohorts}
               selectedCohortId={selectedCohortId}
               onSelectCohort={(id) => setSelectedCohortId(id)}
+              onEditCohort={(cohort) => {
+                setEditingCohort(cohort);
+                setIsEditClassOpen(true);
+              }}
+              onDeleteCohort={(cohort) => {
+                setDeletingCohort(cohort);
+                setIsDeleteClassOpen(true);
+              }}
             />
 
             {/* Right: Selected Cohort Detail Pane */}
@@ -359,6 +439,26 @@ export default function AdminClassesPage() {
         onSubmit={handleCreateClass}
       />
 
+      <EditClassModal
+        isOpen={isEditClassOpen}
+        cohort={editingCohort}
+        onClose={() => {
+          setIsEditClassOpen(false);
+          setEditingCohort(null);
+        }}
+        onSubmit={handleEditClass}
+      />
+
+      <DeleteClassModal
+        isOpen={isDeleteClassOpen}
+        cohort={deletingCohort}
+        onClose={() => {
+          setIsDeleteClassOpen(false);
+          setDeletingCohort(null);
+        }}
+        onConfirm={handleDeleteClass}
+      />
+
       {selectedCohort && (
         <>
           <AddTermModal
@@ -371,6 +471,8 @@ export default function AdminClassesPage() {
           <EnrolStudentModal
             isOpen={isEnrolStudentOpen}
             classCohortName={selectedCohort.name}
+            availableStudents={systemStudents}
+            alreadyEnrolledCodes={selectedCohort.students.map((s) => s.userCode)}
             onClose={() => setIsEnrolStudentOpen(false)}
             onSubmit={handleEnrolStudent}
           />

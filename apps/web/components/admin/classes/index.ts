@@ -10,4 +10,6 @@ export * from './AddTermModal';
 export * from './EnrolStudentModal';
 export * from './EditStudentModal';
 export * from './EditTermModal';
+export * from './EditClassModal';
+export * from './DeleteClassModal';
 export * from './UnmapStudentModal';

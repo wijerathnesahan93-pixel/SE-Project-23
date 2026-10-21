@@ -8,12 +8,16 @@ interface ClassListSidebarProps {
   cohorts: ClassCohort[];
   selectedCohortId: string;
   onSelectCohort: (id: string) => void;
+  onEditCohort?: (cohort: ClassCohort) => void;
+  onDeleteCohort?: (cohort: ClassCohort) => void;
 }
 
 export const ClassListSidebar: React.FC<ClassListSidebarProps> = ({
   cohorts,
   selectedCohortId,
   onSelectCohort,
+  onEditCohort,
+  onDeleteCohort,
 }) => {
   const countDisplay = String(cohorts.length).padStart(2, '0');
 
@@ -37,6 +41,8 @@ export const ClassListSidebar: React.FC<ClassListSidebarProps> = ({
             cohort={cohort}
             isSelected={cohort.id === selectedCohortId}
             onSelect={onSelectCohort}
+            onEdit={onEditCohort}
+            onDelete={onDeleteCohort}
           />
         ))}
 
