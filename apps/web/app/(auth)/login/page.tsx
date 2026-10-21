@@ -78,17 +78,8 @@ export default function LoginPage() {
 
   return (
     <>
-      {/* 60fps Smooth CSS Keyframe Animations for Floating Clouds (No Scrollbars) */}
+      {/* 60fps Smooth CSS Keyframe Animations & Cross-Platform Responsive Styles */}
       <style dangerouslySetInnerHTML={{ __html: `
-        html, body {
-          margin: 0 !important;
-          padding: 0 !important;
-          height: 100vh !important;
-          max-height: 100vh !important;
-          overflow: hidden !important;
-          width: 100% !important;
-        }
-
         /* Seamless horizontal cloud drift animations */
         @keyframes driftCloud1 {
           0% { transform: translateX(-140%) translateY(0px); }
@@ -114,55 +105,158 @@ export default function LoginPage() {
           100% { transform: translateX(180%) translateY(0px); }
         }
 
-        @keyframes gentleBob {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-8px); }
+        /* ------------------------------------------------------------- */
+        /* DESKTOP & LAPTOP LAYOUT (1024px and wider - Figma 1440x900)   */
+        /* ------------------------------------------------------------- */
+        @media (min-width: 1024px) {
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            height: 100vh !important;
+            max-height: 100vh !important;
+            overflow: hidden !important;
+            width: 100% !important;
+            background: #ffffff !important;
+          }
+
+          .lpf-login-page {
+            height: 100vh;
+            max-height: 100vh;
+            width: 100%;
+            background: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: clamp(16px, 2.8vh, 32px) clamp(24px, 4vw, 56px);
+            box-sizing: border-box;
+            overflow: hidden;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+          }
+
+          .lpf-login-container {
+            width: 100%;
+            maxWidth: 1360px;
+            height: 100%;
+            max-height: calc(100vh - clamp(24px, 5vh, 56px));
+            display: grid;
+            grid-template-columns: minmax(420px, 1fr) minmax(460px, 1.1fr);
+            gap: clamp(32px, 5vw, 72px);
+            align-items: center;
+            box-sizing: border-box;
+          }
+
+          .lpf-desktop-sky-box {
+            display: block;
+            height: 100%;
+            width: 100%;
+            border-radius: 28px;
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(165deg, #612372 0%, #521c61 40%, #3e124a 100%);
+            box-shadow: 0 20px 48px rgba(97, 35, 114, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08);
+          }
+
+          .lpf-mobile-cloud-banner {
+            display: none !important;
+          }
+
+          .lpf-form-card {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: flex-start;
+            max-width: 430px;
+            width: 100%;
+            margin: 0 auto;
+            box-sizing: border-box;
+          }
+        }
+
+        /* ------------------------------------------------------------- */
+        /* MOBILE & TABLET LAYOUT (< 1024px - Phones & Small Tablets)     */
+        /* ------------------------------------------------------------- */
+        @media (max-width: 1023px) {
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            min-height: 100% !important;
+            height: auto !important;
+            overflow-x: hidden !important;
+            overflow-y: auto !important;
+            width: 100% !important;
+            background: #f7f5fa !important;
+          }
+
+          .lpf-login-page {
+            min-height: 100dvh;
+            width: 100%;
+            background: #f7f5fa;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: clamp(14px, 4vw, 24px) 14px;
+            box-sizing: border-box;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+          }
+
+          .lpf-login-container {
+            width: 100%;
+            max-width: 440px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            background: #ffffff;
+            border-radius: 24px;
+            box-shadow: 0 12px 36px rgba(97, 35, 114, 0.1), 0 2px 8px rgba(0, 0, 0, 0.04);
+            overflow: hidden;
+            border: 1px solid #eee8f3;
+            box-sizing: border-box;
+          }
+
+          .lpf-desktop-sky-box {
+            display: none !important;
+          }
+
+          .lpf-mobile-cloud-banner {
+            display: block !important;
+            width: 100%;
+            height: 140px;
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(165deg, #612372 0%, #521c61 40%, #3e124a 100%);
+            flex-shrink: 0;
+          }
+
+          .lpf-form-card {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            box-sizing: border-box;
+            padding: 24px 22px 28px 22px;
+          }
+        }
+
+        /* ------------------------------------------------------------- */
+        /* EXTRA SMALL SCREENS (< 380px - Compact Phones)                */
+        /* ------------------------------------------------------------- */
+        @media (max-width: 380px) {
+          .lpf-form-card {
+            padding: 18px 16px 22px 16px !important;
+          }
+          .lpf-mobile-cloud-banner {
+            height: 115px !important;
+          }
         }
       `}} />
 
-      <main
-        style={{
-          height: '100vh',
-          maxHeight: '100vh',
-          width: '100%',
-          background: '#ffffff',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 'clamp(16px, 2.8vh, 32px) clamp(24px, 4vw, 56px)',
-          boxSizing: 'border-box',
-          overflow: 'hidden',
-          fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        }}
-      >
-        {/* 1440x900 Centered Split Grid (Figma Match) */}
-        <div
-          style={{
-            width: '100%',
-            maxWidth: '1360px',
-            height: '100%',
-            maxHeight: 'calc(100vh - clamp(24px, 5vh, 56px))',
-            display: 'grid',
-            gridTemplateColumns: 'minmax(420px, 1fr) minmax(460px, 1.1fr)',
-            gap: 'clamp(32px, 5vw, 72px)',
-            alignItems: 'center',
-            boxSizing: 'border-box',
-          }}
-        >
+      <main className="lpf-login-page">
+        {/* Main Split Grid (Desktop) / Unified Card (Mobile) */}
+        <div className="lpf-login-container">
+          
           {/* ========================================================================= */}
-          {/* Left Column: Purple Sky with Floating Clouds Animation (NO UNWANTED TEXT) */}
+          {/* DESKTOP ONLY: Full Purple Sky with Floating Clouds (Figma Match)          */}
           {/* ========================================================================= */}
-          <div
-            style={{
-              height: '100%',
-              width: '100%',
-              borderRadius: '28px',
-              position: 'relative',
-              overflow: 'hidden',
-              background: 'linear-gradient(165deg, #612372 0%, #521c61 40%, #3e124a 100%)',
-              boxShadow: '0 20px 48px rgba(97, 35, 114, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08)',
-            }}
-          >
+          <div className="lpf-desktop-sky-box">
             {/* Ambient Purple Twilight Sky Glow */}
             <div
               style={{
@@ -178,7 +272,7 @@ export default function LoginPage() {
               }}
             />
 
-            {/* Floating Cloud 1 (Upper foreground cloud, drifting smoothly) */}
+            {/* Desktop Cloud 1 */}
             <div
               style={{
                 position: 'absolute',
@@ -199,7 +293,7 @@ export default function LoginPage() {
               </svg>
             </div>
 
-            {/* Floating Cloud 2 (Mid-level fluffy cloud) */}
+            {/* Desktop Cloud 2 */}
             <div
               style={{
                 position: 'absolute',
@@ -220,7 +314,7 @@ export default function LoginPage() {
               </svg>
             </div>
 
-            {/* Floating Cloud 3 (Large soft background cloud) */}
+            {/* Desktop Cloud 3 */}
             <div
               style={{
                 position: 'absolute',
@@ -241,7 +335,7 @@ export default function LoginPage() {
               </svg>
             </div>
 
-            {/* Floating Cloud 4 (Lower foreground cloud) */}
+            {/* Desktop Cloud 4 */}
             <div
               style={{
                 position: 'absolute',
@@ -261,53 +355,84 @@ export default function LoginPage() {
                 />
               </svg>
             </div>
+          </div>
 
-            {/* Subtle soft puff cloud drifting high altitude */}
+          {/* ========================================================================= */}
+          {/* MOBILE ONLY: Top Cloud Banner so Phones Also Enjoy the Purple Clouds Art  */}
+          {/* ========================================================================= */}
+          <div className="lpf-mobile-cloud-banner">
             <div
               style={{
                 position: 'absolute',
-                top: '2%',
+                top: '-20%',
+                left: '20%',
+                width: '260px',
+                height: '260px',
+                borderRadius: '50%',
+                background: 'radial-gradient(circle, rgba(162, 68, 186, 0.45) 0%, rgba(97, 35, 114, 0) 70%)',
+                filter: 'blur(35px)',
+                pointerEvents: 'none',
+              }}
+            />
+            {/* Mobile Drifting Cloud 1 */}
+            <div
+              style={{
+                position: 'absolute',
+                top: '14%',
                 left: '0%',
-                width: '210px',
-                animation: 'driftCloud2 40s linear infinite -20s',
-                opacity: 0.45,
+                width: '160px',
+                animation: 'driftCloud1 24s linear infinite',
+                opacity: 0.85,
                 pointerEvents: 'none',
               }}
             >
-              <svg viewBox="0 0 100 50" fill="none" style={{ width: '100%', height: 'auto' }}>
+              <svg viewBox="0 0 120 60" fill="none" style={{ width: '100%', height: 'auto', filter: 'drop-shadow(0 4px 10px rgba(45, 10, 56, 0.2))' }}>
                 <path
-                  d="M20 38h55c7 0 12-5 12-12s-5-12-11-12c-1-6-6-11-13-11-5 0-9 2-12 7-3-4-7-6-12-6-8 0-14 6-15 14-1 0-2 0-3 0-8 0-14 6-14 14s6 16 13 16z"
-                  fill="#f8f0fc"
-                  fillOpacity="0.55"
+                  d="M25 45h65c8 0 14-6 14-14s-6-14-13-14c-1-7-7-13-15-13-6 0-11 3-14 8-3-4-8-7-14-7-9 0-16 7-17 16-1 0-3 0-4 0-9 0-16 7-16 16s7 18 14 18z"
+                  fill="#ffffff"
+                  fillOpacity="0.88"
+                />
+              </svg>
+            </div>
+            {/* Mobile Drifting Cloud 2 */}
+            <div
+              style={{
+                position: 'absolute',
+                top: '46%',
+                left: '0%',
+                width: '210px',
+                animation: 'driftCloud2 32s linear infinite -10s',
+                opacity: 0.65,
+                pointerEvents: 'none',
+              }}
+            >
+              <svg viewBox="0 0 140 70" fill="none" style={{ width: '100%', height: 'auto' }}>
+                <path
+                  d="M30 52h75c10 0 18-7 18-16s-7-16-16-16c-1-9-9-16-18-16-7 0-14 4-17 10-4-5-10-8-17-8-11 0-20 8-21 19-2 0-3 0-5 0-11 0-20 8-20 19s9 18 21 18z"
+                  fill="#f4eaf8"
+                  fillOpacity="0.75"
                 />
               </svg>
             </div>
           </div>
 
           {/* ========================================================================= */}
-          {/* Right Column: Exact Figma Form (No Scrollbar, Fits Viewport)             */}
+          {/* Form Section: Desktop Column 2 / Mobile Card Content                     */}
           {/* ========================================================================= */}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              alignItems: 'flex-start',
-              maxWidth: '430px',
-              width: '100%',
-              margin: '0 auto',
-              boxSizing: 'border-box',
-            }}
-          >
+          <div className="lpf-form-card">
             {/* LPF Academy Crest Logo */}
-            <div style={{ marginBottom: 'clamp(14px, 2.5vh, 24px)', alignSelf: 'center' }}>
+            <div style={{ marginBottom: 'clamp(12px, 2.2vh, 22px)', alignSelf: 'center' }}>
               <Image
                 src="/logo.jpg"
                 alt="LPF Academy Logo"
-                width={150}
-                height={110}
+                width={140}
+                height={100}
                 priority
-                style={{ objectFit: 'contain', width: 'auto', height: 'clamp(85px, 12vh, 110px)' }}
+                style={{
+                  objectFit: 'contain',
+                  width: 'auto',
+                  height: 'clamp(70px, 10vh, 105px)',
+                }}
               />
             </div>
 
@@ -315,7 +440,7 @@ export default function LoginPage() {
             <h1
               style={{
                 margin: '0 0 4px 0',
-                fontSize: 'clamp(21px, 2.8vh, 25px)',
+                fontSize: 'clamp(20px, 2.6vh, 25px)',
                 fontWeight: 700,
                 color: '#111111',
                 letterSpacing: '-0.3px',
@@ -328,8 +453,8 @@ export default function LoginPage() {
             {/* Subtitle */}
             <h2
               style={{
-                margin: '0 0 clamp(16px, 2.5vh, 24px) 0',
-                fontSize: 'clamp(17px, 2.2vh, 19px)',
+                margin: '0 0 clamp(14px, 2.2vh, 22px) 0',
+                fontSize: 'clamp(15px, 2vh, 18px)',
                 fontWeight: 500,
                 color: '#8E8E93',
                 letterSpacing: '-0.2px',
@@ -408,16 +533,16 @@ export default function LoginPage() {
                 required
                 style={{
                   width: '100%',
-                  height: '44px',
+                  height: '46px',
                   padding: '0 16px',
                   borderRadius: '12px',
                   border: 'none',
                   background: '#D9D9D9',
-                  fontSize: '14px',
+                  fontSize: '15px',
                   color: '#1C1C1E',
                   boxSizing: 'border-box',
                   outline: 'none',
-                  marginBottom: 'clamp(14px, 2vh, 18px)',
+                  marginBottom: 'clamp(12px, 1.8vh, 16px)',
                   transition: 'box-shadow 0.2s ease',
                 }}
                 onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px #612372')}
@@ -446,12 +571,12 @@ export default function LoginPage() {
                 required
                 style={{
                   width: '100%',
-                  height: '44px',
+                  height: '46px',
                   padding: '0 16px',
                   borderRadius: '12px',
                   border: 'none',
                   background: '#D9D9D9',
-                  fontSize: '14px',
+                  fontSize: '15px',
                   color: '#1C1C1E',
                   boxSizing: 'border-box',
                   outline: 'none',
@@ -463,7 +588,7 @@ export default function LoginPage() {
               />
 
               {/* Forget Password */}
-              <div style={{ marginBottom: 'clamp(16px, 2.5vh, 22px)' }}>
+              <div style={{ marginBottom: 'clamp(14px, 2.2vh, 20px)' }}>
                 <Link
                   href="#"
                   onClick={(e) => {
@@ -475,6 +600,8 @@ export default function LoginPage() {
                     fontWeight: 500,
                     color: '#612372',
                     textDecoration: 'none',
+                    display: 'inline-block',
+                    padding: '2px 0',
                   }}
                 >
                   Forget Password
@@ -487,7 +614,7 @@ export default function LoginPage() {
                 disabled={loading || Boolean(successRole)}
                 style={{
                   width: '100%',
-                  height: '46px',
+                  height: '48px',
                   borderRadius: '12px',
                   border: 'none',
                   background: '#612372',
@@ -510,7 +637,7 @@ export default function LoginPage() {
             {/* Footer Copyright */}
             <footer
               style={{
-                marginTop: 'clamp(20px, 3.5vh, 36px)',
+                marginTop: 'clamp(18px, 3vh, 32px)',
                 fontSize: '11.5px',
                 color: '#8E8E93',
                 textAlign: 'left',
