@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { healthRouter } from './routes/health.route';
 import { authRouter } from './routes/auth.route';
+import { adminRouter } from './routes/admin.route';
 import { errorHandler } from './middleware/error.middleware';
 
 dotenv.config({ path: '../../.env' });
@@ -24,6 +25,7 @@ app.use(express.urlencoded({ extended: true }));
 // Routes
 app.use(API_PREFIX, healthRouter);
 app.use(`${API_PREFIX}/auth`, authRouter);
+app.use(`${API_PREFIX}/admin`, adminRouter);
 
 // Centralized Error Handling
 app.use(errorHandler);
