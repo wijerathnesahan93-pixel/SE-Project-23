@@ -61,7 +61,7 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
   },
   {
     id: 'classes-enrolments',
-    label: 'Classes, Terms & Enrolments',
+    label: 'Classes, Terms and Enrolments',
     href: '/admin/classes',
     iconName: 'GraduationCap',
   },
@@ -78,10 +78,10 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
     iconName: 'Building2',
   },
   {
-    id: 'attendance-reports',
-    label: 'Attendance, Reports and Notifications',
-    href: '/admin/reports',
-    iconName: 'Bell',
+    id: 'class-attendance',
+    label: 'Class Attendance',
+    href: '/admin/attendance',
+    iconName: 'CheckSquare',
   },
 ];
 

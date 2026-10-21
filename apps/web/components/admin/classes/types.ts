@@ -1,0 +1,64 @@
+export type TermStatus = 'completed' | 'in-progress' | 'upcoming';
+export type StudentEnrollmentStatus = 'enrolled' | 'inactive';
+
+export interface AcademicTermItem {
+  id: string;
+  termNumber?: number; // 1, 2, 3
+  termName: string; // e.g. "Term 1 (First Term)"
+  cycleCode: string; // e.g. "Cycle Code: 2026-T1" or "Currently in Session"
+  dateRange: string; // e.g. "05 Jan 2026 - 10 Apr 2026"
+  dateNote?: string; // e.g. "Term Opening to Vacation"
+  status: TermStatus;
+  isCurrentSession?: boolean;
+}
+
+export interface EnrolledStudent {
+  id: string;
+  userCode: string; // e.g. "LPF-ST-0284"
+  firstName: string;
+  lastName: string;
+  email: string;
+  rfidUid: string; // e.g. "8849-2041-A"
+  status: StudentEnrollmentStatus;
+  initials?: string;
+  avatarBg?: string; // e.g. 'purple', 'indigo', 'pink', 'blue'
+}
+
+export interface ClassCohort {
+  id: string;
+  classCode: string; // e.g. "LPF-CLS-01"
+  name: string; // e.g. "2026 Combined Maths Batch"
+  stream: string; // e.g. "Physical Science"
+  levelName?: string; // e.g. "Senior Secondary"
+  enrolledCount: number;
+  termsSummary: string; // e.g. "Term 1, 2"
+  badgeText: string; // e.g. "C1", "C2"
+  badgeColor: 'purple' | 'amber' | 'blue' | 'indigo' | 'green';
+  terms: AcademicTermItem[];
+  students: EnrolledStudent[];
+}
+
+export interface CreateClassPayload {
+  name: string;
+  classCode: string;
+  stream: string;
+  levelName?: string;
+}
+
+export interface AddTermPayload {
+  termName: string;
+  cycleCode: string;
+  startDate: string;
+  endDate: string;
+  dateNote?: string;
+  status: TermStatus;
+  isCurrentSession?: boolean;
+}
+
+export interface EnrolStudentPayload {
+  firstName: string;
+  lastName: string;
+  email: string;
+  userCode: string;
+  rfidUid: string;
+}

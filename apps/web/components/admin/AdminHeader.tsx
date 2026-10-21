@@ -9,6 +9,7 @@ interface AdminHeaderProps {
   user?: AdminUserProfile;
   breadcrumbCurrent?: string;
   academicPeriodText?: string;
+  searchPlaceholder?: string;
   onOpenMobileMenu?: () => void;
   onSearchChange?: (query: string) => void;
 }
@@ -17,6 +18,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   user = DEFAULT_ADMIN_USER,
   breadcrumbCurrent = 'Admin Dashboard',
   academicPeriodText = '2026 - Term 2',
+  searchPlaceholder = 'Search users, groups, terms...',
   onOpenMobileMenu,
   onSearchChange,
 }) => {
@@ -50,7 +52,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           <Search size={15} className="text-[#777386] shrink-0" />
           <input
             type="text"
-            placeholder="Search users, groups, terms..."
+            placeholder={searchPlaceholder}
             onChange={(e) => onSearchChange?.(e.target.value)}
             className="w-full bg-transparent border-none outline-none text-xs text-[#24212D] placeholder-[#777386]"
           />

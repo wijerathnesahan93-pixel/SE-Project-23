@@ -14,6 +14,7 @@ import {
   GraduationCap,
   LogOut,
   X,
+  CheckSquare,
 } from 'lucide-react';
 import { AdminUserProfile, NavMenuItem } from './types';
 import { ADMIN_NAV_ITEMS, DEFAULT_ADMIN_USER } from './data';
@@ -58,6 +59,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         return <GraduationCap {...iconProps} />;
       case 'Building2':
         return <Building2 {...iconProps} />;
+      case 'CheckSquare':
+      case 'Attendance':
+        return <CheckSquare {...iconProps} />;
       case 'Bell':
         return <Bell {...iconProps} />;
       default:
