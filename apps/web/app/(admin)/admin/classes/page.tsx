@@ -45,38 +45,27 @@ export default function AdminClassesPage() {
   const [editingTerm, setEditingTerm] = useState<AcademicTermItem | null>(null);
   const [isEditTermOpen, setIsEditTermOpen] = useState(false);
 
-  // Active selected cohort
-  const selectedCohort =
-    cohorts.find((c) => c.id === selectedCohortId) || cohorts[0];
+  // Active selected cohort (null when list is empty or nothing selected)
+  const selectedCohort = cohorts.find((c) => c.id === selectedCohortId) ?? null;
 
   // Handler: Create New Class Cohort
   const handleCreateClass = (payload: CreateClassPayload) => {
     const nextIndex = cohorts.length + 1;
+    const badgeColors: ClassCohort['badgeColor'][] = ['purple', 'amber', 'indigo', 'green', 'blue'];
     const badgeText = `C${nextIndex}`;
-    const badgeColor = nextIndex % 2 === 0 ? 'amber' : 'indigo';
+    const badgeColor = badgeColors[(nextIndex - 1) % badgeColors.length] ?? 'purple';
 
-    const newCohort: ClassCohort = {
+      const newCohort: ClassCohort = {
       id: `cls-${Date.now()}`,
       classCode: payload.classCode,
       name: payload.name,
       stream: payload.stream,
       levelName: payload.levelName || 'Senior Secondary',
       enrolledCount: 0,
-      termsSummary: 'Term 1',
+      termsSummary: 'No Terms Yet',
       badgeText,
       badgeColor,
-      terms: [
-        {
-          id: `term-${Date.now()}-1`,
-          termNumber: 1,
-          termName: 'Term 1 (First Term)',
-          cycleCode: `Cycle Code: ${payload.classCode}-T1`,
-          dateRange: '05 Jan 2026 - 10 Apr 2026',
-          dateNote: 'Term Opening to Vacation',
-          status: 'in-progress',
-          isCurrentSession: true,
-        },
-      ],
+      terms: [],
       students: [],
     };
 
@@ -324,13 +313,39 @@ export default function AdminClassesPage() {
                 />
               </section>
             ) : (
-              <div className="bg-white border border-[#EAE7F0] rounded-2xl p-12 text-center flex-1">
-                <p className="text-sm font-semibold text-[#24212D]">
-                  No class selected
-                </p>
-                <p className="text-xs text-[#777386] mt-1">
-                  Please select a class cohort from the list on the left.
-                </p>
+              <div className="bg-white border border-[#EAE7F0] rounded-2xl flex-1 flex flex-col items-center justify-center p-12 text-center shadow-2xs min-h-[420px]">
+                {/* Empty State Illustration */}
+                <div className="w-16 h-16 rounded-2xl bg-[#F0EBFA] flex items-center justify-center mb-4">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7655C9" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                  </svg>
+                </div>
+                {cohorts.length === 0 ? (
+                  <>
+                    <h3 className="text-base font-bold text-[#24212D]">No Classes Created Yet</h3>
+                    <p className="text-xs text-[#777386] mt-1.5 max-w-xs">
+                      Click <strong className="text-[#7655C9]">+ Create New Class</strong> to create your first LMS class cohort, then configure academic terms and enrol students.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreateClassOpen(true)}
+                      className="mt-5 flex items-center gap-2 px-5 py-2.5 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-sm font-bold transition-all shadow-xs"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                      Create First Class
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="text-base font-bold text-[#24212D]">No Class Selected</h3>
+                    <p className="text-xs text-[#777386] mt-1.5">
+                      Select a class cohort from the list on the left to view its terms and enrolled students.
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>
