@@ -58,12 +58,6 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           />
         </div>
 
-        {/* Academic Period Pill */}
-        <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 bg-white border border-[#EAE7F0] rounded-full text-xs font-semibold text-[#24212D] shadow-2xs">
-          <span className="w-2 h-2 rounded-full bg-[#25855A] shrink-0" />
-          <span>{academicPeriodText}</span>
-        </div>
-
         {/* Notification Bell */}
         <button
           className="relative w-9 h-9 rounded-xl border border-[#EAE7F0] bg-white text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] flex items-center justify-center transition-colors shadow-2xs"
