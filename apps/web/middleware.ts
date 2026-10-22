@@ -6,9 +6,9 @@ export function middleware(request: NextRequest) {
   const token = request.cookies.get('lpf_auth_token')?.value;
   const role = request.cookies.get('lpf_auth_role')?.value;
 
-  // 1. Protect all /admin routes against unauthenticated or non-admin access
+  // 1. Strictly protect all /admin routes: User MUST be authenticated AND have role === 'ADMIN'
   if (pathname.startsWith('/admin')) {
-    if (!token) {
+    if (!token || role !== 'ADMIN') {
       const loginUrl = new URL('/login', request.url);
       loginUrl.searchParams.set('redirect', pathname);
       return NextResponse.redirect(loginUrl);

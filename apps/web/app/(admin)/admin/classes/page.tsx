@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { AdminHeader } from '@/components/admin/AdminHeader';
-import { getStoredToken, clearAuthSession } from '@/lib/auth';
+import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
 import {
   ClassCohort,
   AcademicTermItem,
@@ -86,7 +86,9 @@ export default function AdminClassesPage() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const token = getStoredToken();
-      if (!token) {
+      const parsed = getStoredUser();
+      if (!token || parsed?.role !== 'ADMIN') {
+        clearAuthSession();
         router.replace('/login');
         return;
       }

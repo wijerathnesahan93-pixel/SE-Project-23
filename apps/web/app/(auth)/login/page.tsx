@@ -56,13 +56,28 @@ export default function LoginPage() {
       }
 
       const { user, token } = response.data;
-      saveAuthSession(token, user as any);
 
+      // At this stage, only the Administrator portal is active
+      if (user.role !== 'ADMIN') {
+        const portalNames: Record<string, string> = {
+          STUDENT: 'Student Portal',
+          TEACHER: 'Teacher Portal',
+          PARENT: 'Parent Portal',
+        };
+        const portalName = portalNames[user.role] || `${user.role} Portal`;
+        setErrorMessage(
+          `The ${portalName} is currently under active development. At this stage, only Administrators can access the management platform.`
+        );
+        setLoading(false);
+        return;
+      }
+
+      saveAuthSession(token, user as any);
       setSuccessRole(user.role);
 
       // Smart role-based redirection
       setTimeout(() => {
-        router.push('/admin')
+        router.push('/admin');
       }, 600);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to connect to the authentication server.');

@@ -35,7 +35,8 @@ export default function AdminDashboardPage() {
       const token = getStoredToken();
       const parsed = getStoredUser();
 
-      if (!token) {
+      if (!token || parsed?.role !== 'ADMIN') {
+        clearAuthSession();
         router.replace('/login');
         return;
       }
