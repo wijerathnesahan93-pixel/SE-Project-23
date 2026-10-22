@@ -1,9 +1,14 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import { USER_ROLES } from '@lpf/shared';
 import { query } from '../db/index';
+import { requireAuth, requireRole } from '../middleware/auth.middleware';
 
 export const adminRouter = Router();
+
+// Strictly enforce Authentication & Administrator Role across all admin endpoints
+adminRouter.use(requireAuth, requireRole([USER_ROLES.ADMIN]));
 
 // ============================================================================
 // 1. GET /api/v1/admin/dashboard-overview
@@ -338,9 +343,24 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    // Hash password
-    const rawPassword = password || 'Password@123';
-    const passwordHash = bcrypt.hashSync(rawPassword, 10);
+    // Validate role
+    const validRoles = ['ADMIN', 'TEACHER', 'STUDENT', 'PARENT'];
+    if (!validRoles.includes(role)) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_ROLE',
+          message: `Invalid role specified. Allowed roles: ${validRoles.join(', ')}`,
+        },
+      });
+      return;
+    }
+
+    // Hash password asynchronously with non-blocking bcrypt
+    const rawPassword = password && String(password).trim().length >= 6
+      ? String(password)
+      : `LPF@${crypto.randomBytes(4).toString('hex')}!2026`;
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
     const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
     // Insert user into PostgreSQL users table
@@ -800,7 +820,8 @@ adminRouter.post('/classes/:id/enrol', async (req: Request, res: Response, next:
       studentId = userCheck.rows[0].id;
     } else {
       studentId = `usr_stu_${Date.now()}`;
-      const passwordHash = await bcrypt.hash('LPF@Student2026', 10);
+      const tempPassword = `LPF#${crypto.randomBytes(4).toString('hex')}!2026`;
+      const passwordHash = await bcrypt.hash(tempPassword, 10);
       await query(`
         INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
         VALUES ($1, $2, $3, $4, $5, 'STUDENT', true)

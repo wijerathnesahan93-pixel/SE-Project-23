@@ -5,15 +5,24 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/a
 export async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise<APIResponse<T>> {
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
   
-  const headers = {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(options.headers || {}),
+    ...((options.headers as Record<string, string>) || {}),
   };
+
+  // Automatically attach Bearer token if present in browser storage
+  if (typeof window !== 'undefined' && !headers['Authorization']) {
+    const token = localStorage.getItem('lpf_auth_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
 
   try {
     const res = await fetch(url, {
       ...options,
       headers,
+      credentials: options.credentials || 'include',
     });
     const json: APIResponse<T> = await res.json();
     return json;
@@ -27,3 +36,4 @@ export async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): 
     };
   }
 }
+

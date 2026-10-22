@@ -15,6 +15,7 @@ import {
   AttendanceGroupRow,
 } from '../../../components/admin';
 import { fetchAPI } from '../../../lib/api';
+import { getStoredUser, getStoredToken, clearAuthSession } from '../../../lib/auth';
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -28,27 +29,29 @@ export default function AdminDashboardPage() {
   const [attendanceGroups, setAttendanceGroups] = useState<AttendanceGroupRow[]>(DEFAULT_ATTENDANCE_GROUPS);
   const [totalGroupsCount, setTotalGroupsCount] = useState<number>(0);
 
-  // Check localStorage for logged-in admin user details
+  // Check session and route protection for logged-in admin
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('lpf_auth_user');
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          const firstName = parsed.firstName || 'System';
-          const lastName = parsed.lastName || 'Administrator';
-          const initials = `${firstName[0] || 'A'}${lastName[0] || 'D'}`.toUpperCase();
-          const fullName = `${firstName} ${lastName}`.trim();
+      const token = getStoredToken();
+      const parsed = getStoredUser();
 
-          setAdminUser({
-            initials,
-            fullName,
-            roleTitle: 'System Administrator',
-            portalRole: 'Admin',
-          });
-        } catch {
-          // Keep generic admin user
-        }
+      if (!token) {
+        router.replace('/login');
+        return;
+      }
+
+      if (parsed) {
+        const firstName = parsed.firstName || 'System';
+        const lastName = parsed.lastName || 'Administrator';
+        const initials = `${firstName[0] || 'A'}${lastName[0] || 'D'}`.toUpperCase();
+        const fullName = `${firstName} ${lastName}`.trim();
+
+        setAdminUser({
+          initials,
+          fullName,
+          roleTitle: 'System Administrator',
+          portalRole: 'Admin',
+        });
       }
     }
 
@@ -143,12 +146,14 @@ export default function AdminDashboardPage() {
     loadRealMetrics();
   }, []);
 
-  const handleLogout = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('lpf_auth_token');
-      localStorage.removeItem('lpf_auth_user');
+  const handleLogout = async () => {
+    try {
+      await fetchAPI('/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on signout
     }
-    router.push('/login');
+    clearAuthSession();
+    router.replace('/login');
   };
 
   return (

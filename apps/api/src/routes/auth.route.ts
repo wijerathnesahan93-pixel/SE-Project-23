@@ -5,14 +5,20 @@ import crypto from 'crypto';
 import { UserRole, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
 import { requireAuth, AuthenticatedUser } from '../middleware/auth.middleware';
+import { loginRateLimiter } from '../middleware/rateLimit.middleware';
 
 export const authRouter = Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'lpf_super_secret_jwt_key_2026_change_in_production';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('FATAL SECURITY ERROR: JWT_SECRET environment variable is missing.');
+  }
+  return secret;
+}
 
 // POST /api/v1/auth/login (US-001, US-004, US-005)
-authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Promise<void> => {
+authRouter.post('/login', loginRateLimiter, async (req: Request, res: Response<APIResponse>): Promise<void> => {
   try {
     const { email, password } = req.body;
 
@@ -61,8 +67,8 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
       return;
     }
 
-    // Verify hashed password
-    const isMatch = bcrypt.compareSync(String(password), user.password_hash);
+    // Verify hashed password asynchronously (non-blocking)
+    const isMatch = await bcrypt.compare(String(password), user.password_hash);
     if (!isMatch) {
       res.status(401).json({
         success: false,
@@ -83,7 +89,7 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
       lastName: user.last_name,
     };
 
-    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign(payload, getJwtSecret(), { expiresIn: '7d' });
 
     // Record session in user_sessions (US-002, US-004)
     const sessionId = `sess_${crypto.randomUUID()}`;
@@ -122,8 +128,7 @@ authRouter.post('/login', async (req: Request, res: Response<APIResponse>): Prom
       success: false,
       error: {
         code: 'SERVER_ERROR',
-        message: 'An error occurred during authentication.',
-        details: error.message,
+        message: 'An error occurred during authentication. Please try again later.',
       },
     });
   }

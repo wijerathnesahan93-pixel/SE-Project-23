@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { AdminHeader } from '@/components/admin/AdminHeader';
+import { getStoredToken, clearAuthSession } from '@/lib/auth';
 import {
   ClassCohort,
   AcademicTermItem,
@@ -30,9 +32,20 @@ import { fetchAPI } from '@/lib/api';
 const LOCAL_STORAGE_KEY = 'lms_classes_cohorts_v1';
 
 export default function AdminClassesPage() {
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cohorts, setCohorts] = useState<ClassCohort[]>(INITIAL_CLASS_COHORTS);
   const [selectedCohortId, setSelectedCohortId] = useState<string>('');
+
+  const handleLogout = async () => {
+    try {
+      await fetchAPI('/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on signout
+    }
+    clearAuthSession();
+    router.replace('/login');
+  };
 
   // System students fetched from Users module (role = STUDENT)
   const [systemStudents, setSystemStudents] = useState<EnrolledStudent[]>([]);
@@ -71,6 +84,14 @@ export default function AdminClassesPage() {
 
   // Hydrate on mount: from localStorage first, then sync with PostgreSQL API
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const token = getStoredToken();
+      if (!token) {
+        router.replace('/login');
+        return;
+      }
+    }
+
     // 1. Immediately hydrate from localStorage to prevent data loss on refresh
     if (typeof window !== 'undefined') {
       try {
@@ -415,6 +436,7 @@ export default function AdminClassesPage() {
         activeRoute="/admin/classes"
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        onLogout={handleLogout}
       />
 
       {/* 2. Main Layout Area (Offset by 240px for fixed desktop sidebar) */}

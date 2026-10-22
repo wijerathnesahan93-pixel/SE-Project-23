@@ -12,7 +12,7 @@ healthRouter.get('/health', async (req: Request, res: Response<APIResponse>): Pr
       dbStatus = 'connected';
     }
   } catch (err: any) {
-    dbStatus = `error: ${err.message}`;
+    dbStatus = 'unavailable';
   }
 
   res.json({

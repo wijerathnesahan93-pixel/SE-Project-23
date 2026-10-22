@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { fetchAPI } from '../../../lib/api';
+import { saveAuthSession, getStoredUser, getStoredToken } from '../../../lib/auth';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function LoginPage() {
@@ -15,6 +16,17 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successRole, setSuccessRole] = useState('');
+
+  // Auto-redirect if already authenticated as Admin
+  React.useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const user = getStoredUser();
+      const token = getStoredToken();
+      if (token && user?.role === 'ADMIN') {
+        router.replace('/admin');
+      }
+    }
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,10 +56,7 @@ export default function LoginPage() {
       }
 
       const { user, token } = response.data;
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('lpf_auth_token', token);
-        localStorage.setItem('lpf_auth_user', JSON.stringify(user));
-      }
+      saveAuthSession(token, user as any);
 
       setSuccessRole(user.role);
 

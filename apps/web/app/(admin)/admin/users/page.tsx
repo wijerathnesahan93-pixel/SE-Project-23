@@ -19,6 +19,7 @@ import {
   UserStats,
 } from '../../../../components/admin/users';
 import { fetchAPI } from '../../../../lib/api';
+import { getStoredUser, getStoredToken, clearAuthSession } from '../../../../lib/auth';
 
 export default function UserManagementPage() {
   const router = useRouter();
@@ -87,36 +88,40 @@ export default function UserManagementPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('lpf_auth_user');
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          const firstName = parsed.firstName || 'System';
-          const lastName = parsed.lastName || 'Administrator';
-          const initials = `${firstName[0] || 'A'}${lastName[0] || 'D'}`.toUpperCase();
-          const fullName = `${firstName} ${lastName}`.trim();
+      const token = getStoredToken();
+      const parsed = getStoredUser();
 
-          setAdminUser({
-            initials,
-            fullName,
-            roleTitle: 'System Administrator',
-            portalRole: 'Admin',
-          });
-        } catch {
-          // Keep default
-        }
+      if (!token) {
+        router.replace('/login');
+        return;
+      }
+
+      if (parsed) {
+        const firstName = parsed.firstName || 'System';
+        const lastName = parsed.lastName || 'Administrator';
+        const initials = `${firstName[0] || 'A'}${lastName[0] || 'D'}`.toUpperCase();
+        const fullName = `${firstName} ${lastName}`.trim();
+
+        setAdminUser({
+          initials,
+          fullName,
+          roleTitle: 'System Administrator',
+          portalRole: 'Admin',
+        });
       }
     }
 
     loadUsers();
   }, []);
 
-  const handleLogout = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('lpf_auth_token');
-      localStorage.removeItem('lpf_auth_user');
+  const handleLogout = async () => {
+    try {
+      await fetchAPI('/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on signout
     }
-    router.push('/login');
+    clearAuthSession();
+    router.replace('/login');
   };
 
   // 2. CREATE USER (POST /api/v1/admin/users)
