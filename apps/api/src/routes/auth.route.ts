@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { UserRole, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
 import { requireAuth, AuthenticatedUser } from '../middleware/auth.middleware';
-import { loginRateLimiter } from '../middleware/rateLimit.middleware';
+import { loginRateLimiter, resetLoginAttempts } from '../middleware/rateLimit.middleware';
 
 export const authRouter = Router();
 
@@ -108,6 +108,9 @@ authRouter.post('/login', loginRateLimiter, async (req: Request, res: Response<A
         expiresAt,
       ]
     );
+
+    // Reset rate limit failure counter on successful login
+    resetLoginAttempts(req.ip || req.socket.remoteAddress || 'unknown');
 
     res.json({
       success: true,

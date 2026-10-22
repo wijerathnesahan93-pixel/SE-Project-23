@@ -52,3 +52,7 @@ export function loginRateLimiter(
   record.count += 1;
   next();
 }
+
+export function resetLoginAttempts(ip: string): void {
+  loginAttempts.delete(ip);
+}
