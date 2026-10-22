@@ -76,11 +76,12 @@ adminRouter.get('/dashboard-overview', async (req: Request, res: Response, next:
         g.id,
         l.custom_name as level_name,
         g.custom_name as group_name,
-        COUNT(DISTINCT sga.student_id)::int as student_count,
-        COUNT(DISTINCT CASE WHEN ar.status = 'PRESENT' THEN ar.student_id END)::int as present_count
+        COUNT(DISTINCT CASE WHEN u.is_active = true THEN sga.student_id END)::int as student_count,
+        COUNT(DISTINCT CASE WHEN ar.status = 'PRESENT' AND u.is_active = true THEN ar.student_id END)::int as present_count
       FROM academic_groups g
       JOIN academic_levels l ON g.academic_level_id = l.id
-      LEFT JOIN student_group_assignments sga ON sga.academic_group_id = g.id
+      LEFT JOIN student_group_assignments sga ON sga.academic_group_id = g.id AND sga.is_active = true
+      LEFT JOIN users u ON u.id = sga.student_id AND u.is_active = true
       LEFT JOIN attendance_records ar ON ar.student_id = sga.student_id AND ar.date = CURRENT_DATE
       GROUP BY g.id, l.custom_name, g.custom_name
       ORDER BY l.custom_name ASC, g.custom_name ASC;
@@ -622,7 +623,7 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
           ORDER BY start_date ASC
         `, [grp.class_code, grp.id]);
 
-        // Fetch enrolled students
+        // Fetch enrolled students (strictly active students)
         const studentsRes = await query(`
           SELECT 
             u.id,
@@ -632,9 +633,9 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
             COALESCE(m.rfid_card_uid, '') as rfid_uid,
             CASE WHEN sga.is_active THEN 'enrolled' ELSE 'inactive' END as status
           FROM student_group_assignments sga
-          JOIN users u ON u.id = sga.student_id
+          JOIN users u ON u.id = sga.student_id AND u.is_active = true
           LEFT JOIN attendance_student_mappings m ON m.student_id = u.id AND m.is_active = true
-          WHERE sga.academic_group_id = $1
+          WHERE sga.academic_group_id = $1 AND sga.is_active = true
           ORDER BY sga.created_at DESC
         `, [grp.id]);
 

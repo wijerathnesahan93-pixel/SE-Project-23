@@ -180,6 +180,10 @@ export default function UserManagementPage() {
         const updated = usersList.map((u) => (u.id === targetUser.id ? { ...u, status: newStatus } : u));
         setUsersList(updated);
         calculateStats(updated);
+        // Invalidate classes cache so classes view re-syncs immediately
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('lms_classes_cohorts_v1');
+        }
         showFeedback(
           `Account for ${targetUser.firstName} ${targetUser.lastName} is now ${newStatus === 'ACTIVE' ? 'Activated' : 'Deactivated'}.`
         );
@@ -202,6 +206,10 @@ export default function UserManagementPage() {
         const updated = usersList.filter((u) => u.id !== userId);
         setUsersList(updated);
         calculateStats(updated);
+        // Invalidate classes cache so deleted student disappears from all rosters immediately
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('lms_classes_cohorts_v1');
+        }
         showFeedback('User account permanently deleted from database.');
       } else {
         showFeedback(res.error?.message || 'Failed to delete user.', 'error');

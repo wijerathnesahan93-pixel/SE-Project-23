@@ -114,12 +114,17 @@ export default function AdminClassesPage() {
     async function loadFromDB() {
       try {
         const res = await fetchAPI<{ cohorts: ClassCohort[] }>('/admin/classes');
-        if (res.success && Array.isArray(res.data?.cohorts) && res.data.cohorts.length > 0) {
-          updateCohortsState(res.data.cohorts);
-          setSelectedCohortId((prev) => {
-            const exists = res.data?.cohorts.some((c) => c.id === prev);
-            return exists ? prev : res.data?.cohorts[0]?.id || '';
-          });
+        if (res.success && Array.isArray(res.data?.cohorts)) {
+          if (res.data.cohorts.length > 0) {
+            updateCohortsState(res.data.cohorts);
+            setSelectedCohortId((prev) => {
+              const exists = res.data?.cohorts.some((c) => c.id === prev);
+              return exists ? prev : res.data?.cohorts[0]?.id || '';
+            });
+          } else {
+            updateCohortsState([]);
+            setSelectedCohortId('');
+          }
         }
       } catch (err) {
         console.warn('Could not sync with /admin/classes API:', err);
