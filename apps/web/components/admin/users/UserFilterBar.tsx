@@ -65,9 +65,8 @@ export const UserFilterBar: React.FC<UserFilterBarProps> = ({
             onChange={(e) => onStatusChange(e.target.value)}
             className="appearance-none w-full sm:w-auto bg-white border border-[#EAE7F0] rounded-xl pl-3.5 pr-8 py-2.5 text-xs font-semibold text-[#24212D] cursor-pointer hover:bg-[#F7F6FA] focus:outline-none focus:border-[#7655C9] transition-colors"
           >
-            <option value="ALL">Status: All Statuses</option>
-            <option value="ACTIVE">Status: Active Accounts</option>
-            <option value="INACTIVE">Status: Inactive / Suspended</option>
+            <option value="ALL">Status: All Accounts</option>
+            <option value="ACTIVE">Status: Active</option>
           </select>
           <ChevronDown
             size={14}

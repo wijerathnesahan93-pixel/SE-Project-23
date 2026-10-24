@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { User, Users, ChevronLeft, ChevronRight } from 'lucide-react';
+import { User, Users, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { UserAccount, UserRoleType } from './types';
 
 interface UserTableProps {
@@ -11,6 +11,7 @@ interface UserTableProps {
   totalPages?: number;
   onPageChange?: (page: number) => void;
   onEditUser?: (user: UserAccount) => void;
+  onDeleteUser?: (user: UserAccount) => void;
   onToggleStatus?: (user: UserAccount) => void;
   onCreateClick?: () => void;
 }
@@ -22,6 +23,7 @@ export const UserTable: React.FC<UserTableProps> = ({
   totalPages = 1,
   onPageChange,
   onEditUser,
+  onDeleteUser,
   onToggleStatus,
   onCreateClick,
 }) => {
@@ -210,23 +212,19 @@ export const UserTable: React.FC<UserTableProps> = ({
                         {isSuperAdmin ? (
                           <button
                             disabled
+                            title="Primary System Administrator cannot be deleted"
                             className="px-3 py-1 rounded-lg bg-[#F7F6FA] text-[#777386]/50 text-xs font-bold cursor-not-allowed"
                           >
                             Locked
                           </button>
-                        ) : isActive ? (
-                          <button
-                            onClick={() => onToggleStatus?.(user)}
-                            className="px-3 py-1 rounded-lg bg-[#FCECEF] text-[#D95364] text-xs font-bold hover:bg-rose-100 transition-colors"
-                          >
-                            Deact
-                          </button>
                         ) : (
                           <button
-                            onClick={() => onToggleStatus?.(user)}
-                            className="px-3 py-1 rounded-lg bg-[#EAF6EF] text-[#218358] text-xs font-bold hover:bg-emerald-100 transition-colors"
+                            onClick={() => onDeleteUser?.(user)}
+                            title={`Permanently delete ${user.firstName} ${user.lastName} from database`}
+                            className="px-3 py-1 rounded-lg bg-[#FCECEF] text-[#D95364] text-xs font-bold hover:bg-rose-100 transition-colors flex items-center gap-1 cursor-pointer"
                           >
-                            Activ
+                            <Trash2 size={13} />
+                            <span>Delete</span>
                           </button>
                         )}
                       </div>

@@ -10,6 +10,7 @@ import {
   UserStatsCards,
   CreateUserModal,
   EditUserModal,
+  DeleteUserConfirmModal,
   UserAccount,
   UserStats,
 } from '@/components/admin/users';
@@ -33,11 +34,13 @@ export default function UserManagementPage() {
   // Modal dialog states
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedUserToEdit, setSelectedUserToEdit] = useState<UserAccount | null>(null);
+  const [userToDelete, setUserToDelete] = useState<UserAccount | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('ALL');
-  const [selectedStatus, setSelectedStatus] = useState('ACTIVE');
+  const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -223,20 +226,27 @@ export default function UserManagementPage() {
   // 6. DELETE USER (DELETE /api/v1/admin/users/:id)
   const handleDeleteUser = async (userId: string) => {
     try {
+      setDeleteLoading(true);
       const res = await fetchAPI<any>(`/admin/users/${userId}`, {
         method: 'DELETE',
       });
 
       if (res.success) {
+        const deletedUser = usersList.find((u) => u.id === userId);
         const updated = usersList.filter((u) => u.id !== userId);
         setUsersList(updated);
         calculateStats(updated);
-        showFeedback('User account permanently removed from PostgreSQL.');
+        setUserToDelete(null);
+        showFeedback(
+          `User account ${deletedUser ? `${deletedUser.firstName} ${deletedUser.lastName} (${deletedUser.userCode})` : ''} permanently deleted from database.`
+        );
       } else {
         showFeedback(res.error?.message || 'Failed to delete user.', 'error');
       }
     } catch (err: any) {
-      showFeedback('Error deleting user.', 'error');
+      showFeedback(err.message || 'Error deleting user.', 'error');
+    } finally {
+      setDeleteLoading(false);
     }
   };
 
@@ -343,6 +353,7 @@ export default function UserManagementPage() {
             totalPages={Math.max(1, Math.ceil(filteredUsers.length / 10))}
             onPageChange={setCurrentPage}
             onEditUser={(u) => setSelectedUserToEdit(u)}
+            onDeleteUser={(u) => setUserToDelete(u)}
             onToggleStatus={handleToggleStatus}
             onCreateClick={() => setIsCreateModalOpen(true)}
           />
@@ -366,6 +377,15 @@ export default function UserManagementPage() {
         onClose={() => setSelectedUserToEdit(null)}
         onSave={handleSaveEditUser}
         onDelete={handleDeleteUser}
+      />
+
+      {/* 8. Delete User Confirmation Modal */}
+      <DeleteUserConfirmModal
+        isOpen={userToDelete !== null}
+        user={userToDelete}
+        onClose={() => setUserToDelete(null)}
+        onConfirm={handleDeleteUser}
+        loading={deleteLoading}
       />
     </div>
   );

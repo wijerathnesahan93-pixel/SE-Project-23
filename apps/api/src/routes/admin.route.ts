@@ -612,11 +612,29 @@ adminRouter.delete('/users/:id', async (req: Request, res: Response, next: NextF
       return;
     }
 
+    const checkTarget = await query(`SELECT email, role FROM users WHERE id = $1`, [id]);
+    if (checkTarget.rows.length === 0) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'User account not found.' },
+      });
+      return;
+    }
+
+    const target = checkTarget.rows[0];
+    if (target.email === 'admin@lpf.edu' || target.email === 'admin@lpf.lk') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'PROTECTED_ACCOUNT', message: 'Primary System Administrator cannot be deleted.' },
+      });
+      return;
+    }
+
     await query(`DELETE FROM users WHERE id = $1`, [id]);
 
     res.json({
       success: true,
-      message: 'User account permanently deleted.',
+      message: 'User account permanently deleted from database.',
     });
   } catch (err) {
     next(err);
