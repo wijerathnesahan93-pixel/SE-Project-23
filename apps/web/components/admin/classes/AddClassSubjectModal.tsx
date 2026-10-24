@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { X, BookOpen, Plus, UserCheck } from 'lucide-react';
 import { ClassSubjectItem } from './types';
+import { fetchAPI } from '@/lib/api';
 
 interface TeacherOption {
   id: string;
@@ -32,10 +33,58 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
   const [error, setError] = useState('');
+  const [extraSubjects, setExtraSubjects] = useState<{ id: string; name: string; code: string; keyStage?: string; examBoard?: string }[]>([]);
+  const [isAddingCustom, setIsAddingCustom] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customCode, setCustomCode] = useState('');
+  const [customLoading, setCustomLoading] = useState(false);
+  const [customError, setCustomError] = useState('');
 
   if (!isOpen) return null;
 
-  const availableToAdd = allSubjects.filter((s) => !alreadyAssignedIds.includes(s.id));
+  const combinedSubjects = [...allSubjects, ...extraSubjects];
+  const availableToAdd = combinedSubjects.filter((s) => !alreadyAssignedIds.includes(s.id));
+
+  const handleCreateCustom = async () => {
+    if (!customName.trim() || !customCode.trim()) {
+      setCustomError('Subject name and code are required.');
+      return;
+    }
+    setCustomLoading(true);
+    setCustomError('');
+    try {
+      const res = await fetchAPI<any>('/admin/subjects', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: customName.trim(),
+          code: customCode.trim().toUpperCase(),
+          keyStage: 'KS1_KS2',
+          examBoard: 'CUSTOM',
+        }),
+      });
+
+      if (res.success && res.data) {
+        const newSbj = {
+          id: res.data.id,
+          name: res.data.name,
+          code: res.data.code,
+          keyStage: res.data.key_stage,
+          examBoard: res.data.exam_board,
+        };
+        setExtraSubjects((prev) => [...prev, newSbj]);
+        setSelectedSubjectId(newSbj.id);
+        setCustomName('');
+        setCustomCode('');
+        setIsAddingCustom(false);
+      } else {
+        setCustomError(res.error?.message || 'Failed to create subject.');
+      }
+    } catch (err: any) {
+      setCustomError(err.message || 'Error creating subject.');
+    } finally {
+      setCustomLoading(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,9 +140,62 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
 
           {/* Subject Dropdown */}
           <div>
-            <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
-              Select Cambridge Subject *
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-bold text-[#24212D] uppercase tracking-wider">
+                Select Cambridge Subject *
+              </label>
+              <button
+                type="button"
+                onClick={() => setIsAddingCustom((prev) => !prev)}
+                className="text-xs text-[#7655C9] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>{isAddingCustom ? 'Close Form' : '+ Create New Subject'}</span>
+              </button>
+            </div>
+
+            {/* Inline Custom Creator */}
+            {isAddingCustom && (
+              <div className="mb-3 p-3 bg-[#F0EBFA]/70 border border-[#D1CADF] rounded-xl flex flex-col gap-2">
+                <span className="text-[11px] font-extrabold text-[#7655C9] uppercase tracking-wider">
+                  Create & Add New Subject
+                </span>
+                {customError && <p className="text-xs text-rose-600 font-semibold">{customError}</p>}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                    placeholder="Subject Name (e.g. Robotics)"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9]"
+                  />
+                  <input
+                    type="text"
+                    value={customCode}
+                    onChange={(e) => setCustomCode(e.target.value)}
+                    placeholder="Subject Code (e.g. ROB-01)"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9] font-mono"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingCustom(false)}
+                    className="px-3 py-1 text-xs font-semibold text-[#777386] hover:bg-white rounded-lg transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateCustom}
+                    disabled={customLoading}
+                    className="px-4 py-1 bg-[#7655C9] text-white rounded-lg text-xs font-bold hover:bg-[#6543B5] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                  >
+                    {customLoading ? 'Saving...' : 'Save & Select'}
+                  </button>
+                </div>
+              </div>
+            )}
             {availableToAdd.length > 0 ? (
               <select
                 value={selectedSubjectId}

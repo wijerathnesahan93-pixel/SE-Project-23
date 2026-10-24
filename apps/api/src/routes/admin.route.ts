@@ -1298,6 +1298,42 @@ adminRouter.get('/subjects', async (req: Request, res: Response, next: NextFunct
 });
 
 // ============================================================================
+// 18b. POST /api/v1/admin/subjects
+// Create a new custom or curriculum subject
+// ============================================================================
+adminRouter.post('/subjects', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { name, code, description, keyStage, examBoard } = req.body;
+    if (!name || !code) {
+      res.status(400).json({ success: false, error: { message: 'Subject name and code are required.' } });
+      return;
+    }
+    const cleanCode = code.trim().toUpperCase();
+    const id = `sbj_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+
+    const check = await query(`SELECT id FROM subjects WHERE UPPER(code) = $1`, [cleanCode]);
+    if (check.rows.length > 0) {
+      res.status(409).json({ success: false, error: { message: `Subject code '${cleanCode}' already exists.` } });
+      return;
+    }
+
+    const result = await query(`
+      INSERT INTO subjects (id, name, code, description, key_stage, exam_board)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING *;
+    `, [id, name.trim(), cleanCode, description || null, keyStage || 'KS1_KS2', examBoard || 'CUSTOM']);
+
+    res.status(201).json({
+      success: true,
+      data: result.rows[0],
+      message: 'New subject created successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
 // 19. POST /api/v1/admin/classes/:id/subjects
 // Add a subject to a class cohort and optionally assign a teacher
 // ============================================================================

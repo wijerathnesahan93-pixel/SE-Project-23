@@ -1,5 +1,7 @@
 'use client';
 
+import { fetchAPI } from '@/lib/api';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Layers, Plus, BookOpen, Check, School } from 'lucide-react';
 import { CreateClassPayload, CambridgeStage } from './types';
@@ -60,6 +62,12 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
   const [classCode, setClassCode] = useState('');
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [error, setError] = useState('');
+  const [createdSubjects, setCreatedSubjects] = useState<SubjectOption[]>([]);
+  const [isAddingCustomSubject, setIsAddingCustomSubject] = useState(false);
+  const [customSubjectName, setCustomSubjectName] = useState('');
+  const [customSubjectCode, setCustomSubjectCode] = useState('');
+  const [customSubjectLoading, setCustomSubjectLoading] = useState(false);
+  const [customSubjectError, setCustomSubjectError] = useState('');
 
   // Update year and stream defaults when stage changes
   useEffect(() => {
@@ -75,13 +83,61 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
     setClassCode(`LPF-${shortStage}-${cleanYear || '1'}A`);
   }, [stage]);
 
+  // Combine available subjects with any newly created custom subjects
+  const allSubjs = useMemo(() => {
+    return [...availableSubjects, ...createdSubjects];
+  }, [availableSubjects, createdSubjects]);
+
   // Filter subjects matching current key stage
   const relevantSubjects = useMemo(() => {
     const targetKeyStage =
       stage === 'PRIMARY' ? 'KS1_KS2' : stage === 'LOWER_SECONDARY' ? 'KS3' : stage === 'IGCSE' ? 'KS4' : 'KS5';
-    const filtered = availableSubjects.filter((s) => s.keyStage === targetKeyStage);
-    return filtered.length > 0 ? filtered : availableSubjects;
-  }, [stage, availableSubjects]);
+    const filtered = allSubjs.filter((s) => s.keyStage === targetKeyStage);
+    return filtered.length > 0 ? filtered : allSubjs;
+  }, [stage, allSubjs]);
+
+  const handleCreateCustomSubject = async () => {
+    if (!customSubjectName.trim() || !customSubjectCode.trim()) {
+      setCustomSubjectError('Subject name and code are required.');
+      return;
+    }
+    setCustomSubjectLoading(true);
+    setCustomSubjectError('');
+    try {
+      const targetKeyStage =
+        stage === 'PRIMARY' ? 'KS1_KS2' : stage === 'LOWER_SECONDARY' ? 'KS3' : stage === 'IGCSE' ? 'KS4' : 'KS5';
+      const res = await fetchAPI<any>('/admin/subjects', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: customSubjectName.trim(),
+          code: customSubjectCode.trim().toUpperCase(),
+          keyStage: targetKeyStage,
+          examBoard: 'CUSTOM',
+        }),
+      });
+
+      if (res.success && res.data) {
+        const newSubj: SubjectOption = {
+          id: res.data.id,
+          name: res.data.name,
+          code: res.data.code,
+          keyStage: res.data.key_stage || targetKeyStage,
+          examBoard: res.data.exam_board || 'CUSTOM',
+        };
+        setCreatedSubjects((prev) => [...prev, newSubj]);
+        setSelectedSubjectIds((prev) => [...prev, newSubj.id]);
+        setCustomSubjectName('');
+        setCustomSubjectCode('');
+        setIsAddingCustomSubject(false);
+      } else {
+        setCustomSubjectError(res.error?.message || 'Failed to create subject.');
+      }
+    } catch (err: any) {
+      setCustomSubjectError(err.message || 'Error creating subject.');
+    } finally {
+      setCustomSubjectLoading(false);
+    }
+  };
 
   // Pre-select first 3-4 standard subjects for convenience
   useEffect(() => {
@@ -261,10 +317,69 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                 <BookOpen size={13} className="text-[#7655C9]" />
                 Initial Class Subjects ({selectedSubjectIds.length} Selected)
               </label>
-              <span className="text-[11px] text-[#7655C9] font-semibold">
-                Cambridge CAIE Syllabus
-              </span>
+              <button
+                type="button"
+                onClick={() => setIsAddingCustomSubject((prev) => !prev)}
+                className="text-xs text-[#7655C9] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>{isAddingCustomSubject ? 'Close Form' : '+ Create New Subject'}</span>
+              </button>
             </div>
+
+            {/* Inline Custom Subject Creator */}
+            {isAddingCustomSubject && (
+              <div className="mb-2 p-3 bg-[#F0EBFA]/70 border border-[#D1CADF] rounded-xl flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold text-[#7655C9] uppercase tracking-wider">
+                    Define New Subject for this Curriculum Stage
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingCustomSubject(false)}
+                    className="text-[#777386] hover:text-[#24212D] text-xs"
+                  >
+                    ✕
+                  </button>
+                </div>
+                {customSubjectError && (
+                  <p className="text-xs text-rose-600 font-semibold">{customSubjectError}</p>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={customSubjectName}
+                    onChange={(e) => setCustomSubjectName(e.target.value)}
+                    placeholder="Subject Name (e.g. Robotics & AI)"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9]"
+                  />
+                  <input
+                    type="text"
+                    value={customSubjectCode}
+                    onChange={(e) => setCustomSubjectCode(e.target.value)}
+                    placeholder="Subject Code (e.g. ROB-01)"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9] font-mono"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingCustomSubject(false)}
+                    className="px-3 py-1 text-xs font-semibold text-[#777386] hover:bg-white rounded-lg transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateCustomSubject}
+                    disabled={customSubjectLoading}
+                    className="px-4 py-1 bg-[#7655C9] text-white rounded-lg text-xs font-bold hover:bg-[#6543B5] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                  >
+                    {customSubjectLoading ? 'Saving...' : 'Save & Select Subject'}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="max-h-48 overflow-y-auto border border-[#EAE7F0] rounded-xl p-2 bg-[#F7F6FA] space-y-1.5">
               {relevantSubjects.length === 0 ? (
                 <p className="text-xs text-[#777386] p-3 text-center">
