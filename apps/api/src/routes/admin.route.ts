@@ -206,8 +206,11 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
           JOIN users stu ON stu.id = psl.student_id
           WHERE psl.parent_id = u.id
           LIMIT 1
-        ) as linked_child_name
+        ) as linked_child_name,
+        s_spec.name as specialization_name,
+        s_spec.code as specialization_code
       FROM users u
+      LEFT JOIN subjects s_spec ON s_spec.id = u.specialization_subject_id
       LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
       LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
       LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
@@ -278,7 +281,9 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
           allocSecondary = `RFID UID: ${u.rfid_card_uid}`;
         }
       } else if (u.role === 'TEACHER') {
-        allocPrimary = u.teacher_subjects || 'General Faculty';
+        allocPrimary = u.specialization_name
+          ? `${u.specialization_name} (${u.specialization_code || 'CAIE'})`
+          : u.teacher_subjects || 'General Faculty';
         allocSecondary = 'Assigned Academic Staff';
       } else if (u.role === 'PARENT') {
         allocPrimary = u.linked_child_name ? `Parent of ${u.linked_child_name}` : 'Guardian Profile';
@@ -377,16 +382,16 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-    // Insert user into PostgreSQL users table
+    // Insert user into PostgreSQL users table with subject specialization if teacher
     await query(
-      `INSERT INTO users (id, email, password_hash, first_name, last_name, role, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [userId, cleanEmail, passwordHash, String(firstName).trim(), String(lastName).trim(), role]
+      `INSERT INTO users (id, email, password_hash, first_name, last_name, role, specialization_subject_id, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [userId, cleanEmail, passwordHash, String(firstName).trim(), String(lastName).trim(), role, (role === 'TEACHER' && subjectId) ? subjectId : null]
     );
 
-    // If RFID UID is present in allocationSecondary or separate field, insert mapping
+    // If RFID UID is present and role === 'STUDENT', insert attendance mapping
     let rfidUid: string | undefined = undefined;
-    if (allocationSecondary && allocationSecondary.includes('RFID UID:')) {
+    if (allocationSecondary && allocationSecondary.includes('RFID UID:') && role === 'STUDENT') {
       rfidUid = allocationSecondary.replace('RFID UID:', '').trim();
     }
 
@@ -406,22 +411,12 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
       await query(`
         INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
         VALUES ($1, $2, $3, $4, TRUE)
-        ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id;
+        ON CONFLICT (student_id, academic_group_id, academic_year_id) DO NOTHING;
       `, [`sga_${Date.now()}`, userId, classId, yearId]);
-    } else if (role === 'TEACHER' && subjectId) {
-      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
-      const yearId = yrRes.rows[0]?.id || 'ay_2026';
-      const grpRes = await query(`SELECT id FROM academic_groups LIMIT 1`);
-      const defaultGrpId = grpRes.rows[0]?.id || 'grp_default';
-      await query(`
-        INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (teacher_id, subject_id, academic_group_id, academic_year_id) DO NOTHING;
-      `, [`ta_${Date.now()}`, userId, subjectId, defaultGrpId, yearId]);
     } else if (role === 'PARENT' && linkedStudentId) {
       await query(`
-        INSERT INTO parent_student_links (id, parent_id, student_id, relationship)
-        VALUES ($1, $2, $3, 'Parent / Guardian')
+        INSERT INTO parent_student_links (id, parent_id, student_id)
+        VALUES ($1, $2, $3)
         ON CONFLICT (parent_id, student_id) DO NOTHING;
       `, [`psl_${Date.now()}`, userId, linkedStudentId]);
     }

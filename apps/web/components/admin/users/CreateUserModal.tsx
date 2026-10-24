@@ -111,7 +111,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       email: email.trim().toLowerCase(),
       role,
       allocationPrimary: allocPrimary,
-      allocationSecondary: rfidUid.trim() ? `RFID UID: ${rfidUid.trim()}` : undefined,
+      allocationSecondary: (role === 'STUDENT' && rfidUid.trim()) ? `RFID UID: ${rfidUid.trim()}` : undefined,
       status: 'ACTIVE',
       password,
       classId,
@@ -352,23 +352,37 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </div>
           </div>
 
-          {/* RFID UID & Password */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#24212D] mb-1">
-                RFID UID (Smart Card)
-              </label>
-              <input
-                type="text"
-                value={rfidUid}
-                onChange={(e) => setRfidUid(e.target.value)}
-                placeholder="e.g. 8849-2041-A"
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all font-mono"
-              />
+          {/* Password & Student-Only RFID UID */}
+          {role === 'STUDENT' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#24212D] mb-1">
+                  RFID UID (Smart Card)
+                </label>
+                <input
+                  type="text"
+                  value={rfidUid}
+                  onChange={(e) => setRfidUid(e.target.value)}
+                  placeholder="e.g. 8849-2041-A"
+                  className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#24212D] mb-1">
+                  Initial Password *
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                />
+              </div>
             </div>
+          ) : (
             <div>
               <label className="block text-xs font-semibold text-[#24212D] mb-1">
-                Initial Password
+                Initial Password *
               </label>
               <input
                 type="password"
@@ -377,7 +391,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
               />
             </div>
-          </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#F0EDF5]">
