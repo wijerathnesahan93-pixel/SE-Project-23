@@ -8,6 +8,8 @@ export interface KpiStat {
   iconType: 'students' | 'teachers' | 'parents' | 'groups';
 }
 
+export type KpiStatItem = KpiStat;
+
 export interface AttendanceGroupRow {
   id: string;
   groupName: string;

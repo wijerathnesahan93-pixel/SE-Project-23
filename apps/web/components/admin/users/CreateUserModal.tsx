@@ -1,28 +1,79 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, UserPlus, KeyRound } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, UserPlus, GraduationCap, BookOpen, UserCheck, Shield } from 'lucide-react';
 import { UserRoleType, UserAccount } from './types';
+
+export interface DropdownClassOption {
+  id: string;
+  name: string;
+  classCode: string;
+  stream?: string;
+  levelName?: string;
+}
+
+export interface DropdownSubjectOption {
+  id: string;
+  name: string;
+  code: string;
+  keyStage?: string;
+  examBoard?: string;
+}
+
+export interface DropdownStudentOption {
+  id: string;
+  firstName: string;
+  lastName: string;
+  userCode?: string;
+}
 
 interface CreateUserModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreate: (user: Partial<UserAccount> & { password?: string }) => void;
+  onCreate: (user: Partial<UserAccount> & { 
+    password?: string;
+    classId?: string;
+    subjectId?: string;
+    linkedStudentId?: string;
+  }) => void;
+  classesList?: DropdownClassOption[];
+  subjectsList?: DropdownSubjectOption[];
+  studentsList?: DropdownStudentOption[];
 }
 
 export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   isOpen,
   onClose,
   onCreate,
+  classesList = [],
+  subjectsList = [],
+  studentsList = [],
 }) => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRoleType>('STUDENT');
-  const [allocation, setAllocation] = useState('');
+  
+  // Dynamic Dropdown states
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [customAllocation, setCustomAllocation] = useState('');
+
   const [rfidUid, setRfidUid] = useState('');
   const [password, setPassword] = useState('Password@123');
   const [error, setError] = useState('');
+
+  // Auto-select first item when role changes if options exist
+  useEffect(() => {
+    if (role === 'STUDENT' && classesList.length > 0 && !selectedClassId) {
+      setSelectedClassId(classesList[0].id);
+    } else if (role === 'TEACHER' && subjectsList.length > 0 && !selectedSubjectId) {
+      setSelectedSubjectId(subjectsList[0].id);
+    } else if (role === 'PARENT' && studentsList.length > 0 && !selectedStudentId) {
+      setSelectedStudentId(studentsList[0].id);
+    }
+  }, [role, classesList, subjectsList, studentsList, selectedClassId, selectedSubjectId, selectedStudentId]);
 
   if (!isOpen) return null;
 
@@ -33,13 +84,25 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       return;
     }
 
-    // Role-based default allocation if not specified
-    let allocPrimary = allocation.trim();
-    if (!allocPrimary) {
-      if (role === 'STUDENT') allocPrimary = '2026 A/L Combined Stream';
-      else if (role === 'TEACHER') allocPrimary = 'Faculty Department';
-      else if (role === 'PARENT') allocPrimary = 'Parent Relationship';
-      else allocPrimary = 'System Administrator';
+    let allocPrimary = '';
+    let classId: string | undefined = undefined;
+    let subjectId: string | undefined = undefined;
+    let linkedStudentId: string | undefined = undefined;
+
+    if (role === 'STUDENT') {
+      const cls = classesList.find((c) => c.id === selectedClassId);
+      classId = selectedClassId || undefined;
+      allocPrimary = cls ? `${cls.name} (${cls.stream || 'General'})` : customAllocation.trim() || 'General Primary/Secondary';
+    } else if (role === 'TEACHER') {
+      const sbj = subjectsList.find((s) => s.id === selectedSubjectId);
+      subjectId = selectedSubjectId || undefined;
+      allocPrimary = sbj ? `${sbj.name} (${sbj.code})` : customAllocation.trim() || 'General Faculty';
+    } else if (role === 'PARENT') {
+      const stu = studentsList.find((s) => s.id === selectedStudentId);
+      linkedStudentId = selectedStudentId || undefined;
+      allocPrimary = stu ? `Parent of ${stu.firstName} ${stu.lastName}` : customAllocation.trim() || 'Guardian Profile';
+    } else {
+      allocPrimary = 'Full System Governance';
     }
 
     onCreate({
@@ -51,13 +114,19 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       allocationSecondary: rfidUid.trim() ? `RFID UID: ${rfidUid.trim()}` : undefined,
       status: 'ACTIVE',
       password,
+      classId,
+      subjectId,
+      linkedStudentId,
     });
 
     // Reset and close
     setFirstName('');
     setLastName('');
     setEmail('');
-    setAllocation('');
+    setSelectedClassId('');
+    setSelectedSubjectId('');
+    setSelectedStudentId('');
+    setCustomAllocation('');
     setRfidUid('');
     setError('');
     onClose();
@@ -84,7 +153,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 Register New User Account
               </h3>
               <p className="text-xs text-[#777386]">
-                Add a new verified account to LPF IntelliLearn
+                Add a verified account to LPF IntelliLearn with auto-allocation
               </p>
             </div>
           </div>
@@ -145,12 +214,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="e.g. kavindi.p@lpf.edu.lk"
+              placeholder="e.g. user@lpf.edu"
               className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
             />
           </div>
 
-          {/* Role & Academic Group */}
+          {/* Role & Dynamic Allocation Dropdown */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#24212D] mb-1">
@@ -167,31 +236,119 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 <option value="ADMIN">Administrator</option>
               </select>
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-[#24212D] mb-1">
-                {role === 'STUDENT'
-                  ? 'Assign Class / Cohort'
-                  : role === 'TEACHER'
-                  ? 'Subject Specialization'
-                  : role === 'PARENT'
-                  ? 'Linked Student Code'
-                  : 'Role Scope'}
-              </label>
-              <input
-                type="text"
-                value={allocation}
-                onChange={(e) => setAllocation(e.target.value)}
-                placeholder={
-                  role === 'STUDENT'
-                    ? 'e.g. 2026 Combined Maths Batch'
-                    : role === 'TEACHER'
-                    ? 'e.g. Combined Mathematics'
-                    : role === 'PARENT'
-                    ? 'e.g. LPF-ST-0284'
-                    : 'e.g. Full System Governance'
-                }
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
-              />
+              {/* STUDENT: Class Selection Dropdown */}
+              {role === 'STUDENT' && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
+                    <GraduationCap size={13} className="text-[#7655C9]" />
+                    Assign Class / Cohort *
+                  </label>
+                  {classesList.length > 0 ? (
+                    <select
+                      value={selectedClassId}
+                      onChange={(e) => setSelectedClassId(e.target.value)}
+                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                    >
+                      <option value="">Select Created Class...</option>
+                      {classesList.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} {c.classCode ? `(${c.classCode})` : ''} - {c.stream || 'General'}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={customAllocation}
+                      onChange={(e) => setCustomAllocation(e.target.value)}
+                      placeholder="e.g. Year 10-A (Cambridge IGCSE)"
+                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* TEACHER: Subject Specialization Dropdown */}
+              {role === 'TEACHER' && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
+                    <BookOpen size={13} className="text-[#7655C9]" />
+                    Teaching Subject *
+                  </label>
+                  {subjectsList.length > 0 ? (
+                    <select
+                      value={selectedSubjectId}
+                      onChange={(e) => setSelectedSubjectId(e.target.value)}
+                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                    >
+                      <option value="">Select Cambridge Subject...</option>
+                      {subjectsList.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code} - {s.keyStage || 'CAIE'})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={customAllocation}
+                      onChange={(e) => setCustomAllocation(e.target.value)}
+                      placeholder="e.g. Cambridge IGCSE Mathematics"
+                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* PARENT: Student Selection Dropdown */}
+              {role === 'PARENT' && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
+                    <UserCheck size={13} className="text-[#7655C9]" />
+                    Link to Student *
+                  </label>
+                  {studentsList.length > 0 ? (
+                    <select
+                      value={selectedStudentId}
+                      onChange={(e) => setSelectedStudentId(e.target.value)}
+                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                    >
+                      <option value="">Select Registered Child...</option>
+                      {studentsList.map((stu) => (
+                        <option key={stu.id} value={stu.id}>
+                          {stu.firstName} {stu.lastName} {stu.userCode ? `(${stu.userCode})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={customAllocation}
+                      onChange={(e) => setCustomAllocation(e.target.value)}
+                      placeholder="e.g. LPF-ST-1001"
+                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* ADMIN: Role Scope */}
+              {role === 'ADMIN' && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
+                    <Shield size={13} className="text-[#7655C9]" />
+                    Role Scope
+                  </label>
+                  <input
+                    type="text"
+                    disabled
+                    value="Full System Governance"
+                    className="w-full px-3.5 py-2 bg-[#F0EBFA]/50 border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#7655C9] outline-none"
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -206,7 +363,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 value={rfidUid}
                 onChange={(e) => setRfidUid(e.target.value)}
                 placeholder="e.g. 8849-2041-A"
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all font-mono"
               />
             </div>
             <div>

@@ -193,7 +193,20 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
         u.created_at,
         rfid.rfid_card_uid,
         ag.custom_name as group_name,
-        al.custom_name as level_name
+        al.custom_name as level_name,
+        (
+          SELECT STRING_AGG(DISTINCT s.name, ', ')
+          FROM teacher_assignments ta
+          JOIN subjects s ON s.id = ta.subject_id
+          WHERE ta.teacher_id = u.id
+        ) as teacher_subjects,
+        (
+          SELECT CONCAT(stu.first_name, ' ', stu.last_name)
+          FROM parent_student_links psl
+          JOIN users stu ON stu.id = psl.student_id
+          WHERE psl.parent_id = u.id
+          LIMIT 1
+        ) as linked_child_name
       FROM users u
       LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
       LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
@@ -265,10 +278,10 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
           allocSecondary = `RFID UID: ${u.rfid_card_uid}`;
         }
       } else if (u.role === 'TEACHER') {
-        allocPrimary = 'Faculty Department';
+        allocPrimary = u.teacher_subjects || 'General Faculty';
         allocSecondary = 'Assigned Academic Staff';
       } else if (u.role === 'PARENT') {
-        allocPrimary = 'Guardian Profile';
+        allocPrimary = u.linked_child_name ? `Parent of ${u.linked_child_name}` : 'Guardian Profile';
         allocSecondary = 'Parent Relationship';
       } else if (u.role === 'ADMIN') {
         allocPrimary = 'Full System Governance';
@@ -316,7 +329,7 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
 // ============================================================================
 adminRouter.post('/users', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { firstName, lastName, email, role, password, allocationPrimary, allocationSecondary } = req.body;
+    const { firstName, lastName, email, role, password, allocationPrimary, allocationSecondary, classId, subjectId, linkedStudentId } = req.body;
 
     if (!firstName || !lastName || !email || !role) {
       res.status(400).json({
@@ -384,6 +397,33 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
          ON CONFLICT (rfid_card_uid) DO NOTHING`,
         [`map_${crypto.randomUUID().slice(0, 16)}`, userId, rfidUid]
       );
+    }
+
+    // Dynamic auto-linking according to role selections
+    if (role === 'STUDENT' && classId) {
+      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+      await query(`
+        INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
+        VALUES ($1, $2, $3, $4, TRUE)
+        ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id;
+      `, [`sga_${Date.now()}`, userId, classId, yearId]);
+    } else if (role === 'TEACHER' && subjectId) {
+      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+      const grpRes = await query(`SELECT id FROM academic_groups LIMIT 1`);
+      const defaultGrpId = grpRes.rows[0]?.id || 'grp_default';
+      await query(`
+        INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (teacher_id, subject_id, academic_group_id, academic_year_id) DO NOTHING;
+      `, [`ta_${Date.now()}`, userId, subjectId, defaultGrpId, yearId]);
+    } else if (role === 'PARENT' && linkedStudentId) {
+      await query(`
+        INSERT INTO parent_student_links (id, parent_id, student_id, relationship)
+        VALUES ($1, $2, $3, 'Parent / Guardian')
+        ON CONFLICT (parent_id, student_id) DO NOTHING;
+      `, [`psl_${Date.now()}`, userId, linkedStudentId]);
     }
 
     // Insert audit log
@@ -594,8 +634,10 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
         g.id,
         g.custom_name as name,
         COALESCE(g.class_code, 'LPF-CLS-' || SUBSTRING(g.id, 5, 2)) as class_code,
-        COALESCE(g.stream, 'Physical Science') as stream,
-        COALESCE(l.custom_name, 'Senior Secondary') as level_name,
+        COALESCE(g.stream, 'General Primary') as stream,
+        COALESCE(l.custom_name, 'Cambridge International') as level_name,
+        COALESCE(g.cambridge_stage, 'ADVANCED') as cambridge_stage,
+        COALESCE(g.year_group, 'Year 12') as year_group,
         COALESCE(g.badge_color, 'purple') as badge_color,
         g.created_at
       FROM academic_groups g
@@ -663,18 +705,54 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
           isCurrentSession: t.is_current_session,
         }));
 
+        // Fetch subjects allocated to this class cohort
+        const subjectsRes = await query(`
+          SELECT 
+            s.id,
+            s.name,
+            s.code,
+            s.key_stage,
+            s.exam_board,
+            s.pathway,
+            ta.id as assignment_id,
+            ta.teacher_id,
+            CONCAT(u.first_name, ' ', u.last_name) as teacher_name,
+            u.email as teacher_email
+          FROM teacher_assignments ta
+          JOIN subjects s ON s.id = ta.subject_id
+          LEFT JOIN users u ON u.id = ta.teacher_id
+          WHERE ta.academic_group_id = $1
+          ORDER BY s.name ASC;
+        `, [grp.id]);
+
+        const subjects = subjectsRes.rows.map((s) => ({
+          id: s.id,
+          name: s.name,
+          code: s.code,
+          keyStage: s.key_stage,
+          examBoard: s.exam_board,
+          pathway: s.pathway,
+          assignmentId: s.assignment_id,
+          teacherId: s.teacher_id,
+          teacherName: s.teacher_name?.trim() ? s.teacher_name : null,
+          teacherEmail: s.teacher_email || null,
+        }));
+
         return {
           id: grp.id,
           classCode: grp.class_code,
           name: grp.name,
           stream: grp.stream,
           levelName: grp.level_name,
+          cambridgeStage: grp.cambridge_stage,
+          yearGroup: grp.year_group,
           enrolledCount: students.length,
           termsSummary: terms.length > 0 ? `Term ${terms.map((_t, i) => i + 1).join(', ')}` : 'No Terms Yet',
           badgeText: `C${idx + 1}`,
           badgeColor: grp.badge_color || (idx % 2 === 0 ? 'purple' : 'amber'),
           terms,
           students,
+          subjects,
         };
       })
     );
@@ -696,14 +774,18 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
 // ============================================================================
 adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { name, classCode, stream, levelName } = req.body;
+    const { name, classCode, stream, levelName, cambridgeStage, yearGroup, selectedSubjectIds } = req.body;
     if (!name || !classCode) {
       res.status(400).json({ success: false, error: { message: 'Class name and code are required.' } });
       return;
     }
 
-    const lvlName = levelName || 'Senior Secondary';
-    let levelId = 'lvl_sec';
+    const cStage = cambridgeStage || 'ADVANCED';
+    const yGroup = yearGroup || 'Year 12';
+    const cStream = stream || (cStage === 'PRIMARY' ? 'General Foundation' : cStage === 'LOWER_SECONDARY' ? 'General Bridging' : cStage === 'IGCSE' ? 'Cambridge ICE Curriculum' : 'STEM & Physical Sciences');
+    const lvlName = levelName || (cStage === 'PRIMARY' ? 'Cambridge Primary (Years 1–6)' : cStage === 'LOWER_SECONDARY' ? 'Cambridge Lower Secondary (Years 7–9)' : cStage === 'IGCSE' ? 'Cambridge Upper Secondary / IGCSE (Years 10–11)' : 'Cambridge Advanced / Sixth Form (Years 12–13)');
+
+    let levelId = 'lvl_cam_advanced';
     const lvlCheck = await query(`SELECT id FROM academic_levels WHERE custom_name = $1`, [lvlName]);
     if (lvlCheck.rows.length > 0) {
       levelId = lvlCheck.rows[0].id;
@@ -719,9 +801,41 @@ adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunct
     const badgeColor = badgeColors[(nextIdx - 1) % badgeColors.length] || 'purple';
 
     await query(`
-      INSERT INTO academic_groups (id, academic_level_id, custom_name, class_code, stream, badge_color)
-      VALUES ($1, $2, $3, $4, $5, $6)
-    `, [groupId, levelId, name, classCode.toUpperCase(), stream || 'Physical Science', badgeColor]);
+      INSERT INTO academic_groups (id, academic_level_id, custom_name, class_code, stream, badge_color, cambridge_stage, year_group)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    `, [groupId, levelId, name, classCode.toUpperCase(), cStream, badgeColor, cStage, yGroup]);
+
+    // If initial subjects selected, map them to this group
+    const initialSubjects: any[] = [];
+    if (Array.isArray(selectedSubjectIds) && selectedSubjectIds.length > 0) {
+      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+
+      for (const subjId of selectedSubjectIds) {
+        const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await query(`
+          INSERT INTO teacher_assignments (id, subject_id, academic_group_id, academic_year_id)
+          VALUES ($1, $2, $3, $4)
+          ON CONFLICT DO NOTHING;
+        `, [assignId, subjId, groupId, yearId]);
+
+        const sInfo = await query(`SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = $1`, [subjId]);
+        if (sInfo.rows[0]) {
+          initialSubjects.push({
+            id: sInfo.rows[0].id,
+            name: sInfo.rows[0].name,
+            code: sInfo.rows[0].code,
+            keyStage: sInfo.rows[0].key_stage,
+            examBoard: sInfo.rows[0].exam_board,
+            pathway: sInfo.rows[0].pathway,
+            assignmentId: assignId,
+            teacherId: null,
+            teacherName: null,
+            teacherEmail: null,
+          });
+        }
+      }
+    }
 
     res.status(201).json({
       success: true,
@@ -729,14 +843,17 @@ adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunct
         id: groupId,
         classCode: classCode.toUpperCase(),
         name,
-        stream: stream || 'Physical Science',
+        stream: cStream,
         levelName: lvlName,
+        cambridgeStage: cStage,
+        yearGroup: yGroup,
         enrolledCount: 0,
         termsSummary: 'No Terms Yet',
         badgeText: `C${nextIdx}`,
         badgeColor,
         terms: [],
         students: [],
+        subjects: initialSubjects,
       },
     });
   } catch (err) {
@@ -1111,6 +1228,160 @@ adminRouter.delete('/parent-student-links/:parentId', async (req: Request, res: 
     `, [parentId]);
 
     res.json({ success: true, message: 'Parent relationship unlinked successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+
+// ============================================================================
+// 18. GET /api/v1/admin/subjects
+// Get all Cambridge subjects with assigned teacher counts
+// ============================================================================
+adminRouter.get('/subjects', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { keyStage } = req.query;
+    let sql = `
+      SELECT 
+        s.id,
+        s.name,
+        s.code,
+        s.description,
+        s.exam_board,
+        s.key_stage,
+        s.pathway,
+        s.assessment_model,
+        s.grading_scale,
+        s.credit_hours,
+        s.created_at,
+        COUNT(DISTINCT ta.teacher_id)::int as teacher_count
+      FROM subjects s
+      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id IS NOT NULL
+      WHERE 1=1
+    `;
+    const params: any[] = [];
+    if (keyStage && keyStage !== 'ALL') {
+      params.push(keyStage);
+      sql += ` AND s.key_stage = $${params.length}`;
+    }
+    sql += ` GROUP BY s.id ORDER BY s.key_stage ASC, s.name ASC;`;
+
+    const result = await query(sql, params);
+    res.json({
+      success: true,
+      data: {
+        subjects: result.rows,
+        total: result.rows.length,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 19. POST /api/v1/admin/classes/:id/subjects
+// Add a subject to a class cohort and optionally assign a teacher
+// ============================================================================
+adminRouter.post('/classes/:id/subjects', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id: academic_group_id } = req.params;
+    const { subjectId, teacherId } = req.body;
+
+    if (!subjectId) {
+      res.status(400).json({ success: false, error: { message: 'subjectId is required.' } });
+      return;
+    }
+
+    const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+    const yearId = yrRes.rows[0]?.id || 'ay_2026';
+    const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    await query(`
+      INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (teacher_id, subject_id, academic_group_id, academic_year_id) 
+      DO UPDATE SET teacher_id = EXCLUDED.teacher_id;
+    `, [assignId, teacherId || null, subjectId, academic_group_id, yearId]);
+
+    const sInfo = await query(`
+      SELECT 
+        s.id, s.name, s.code, s.key_stage, s.exam_board, s.pathway,
+        ta.id as assignment_id, ta.teacher_id,
+        CONCAT(u.first_name, ' ', u.last_name) as teacher_name,
+        u.email as teacher_email
+      FROM teacher_assignments ta
+      JOIN subjects s ON s.id = ta.subject_id
+      LEFT JOIN users u ON u.id = ta.teacher_id
+      WHERE ta.id = $1
+    `, [assignId]);
+
+    res.status(201).json({
+      success: true,
+      message: 'Subject added to class successfully.',
+      data: sInfo.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 20. PUT /api/v1/admin/classes/:id/subjects/:subjectId/teacher
+// Assign / reassign teacher for a subject in a class cohort
+// ============================================================================
+adminRouter.put('/classes/:id/subjects/:subjectId/teacher', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id: academic_group_id, subjectId } = req.params;
+    const { teacherId } = req.body;
+
+    // Check if record exists
+    const check = await query(`
+      SELECT id FROM teacher_assignments 
+      WHERE academic_group_id = $1 AND subject_id = $2;
+    `, [academic_group_id, subjectId]);
+
+    if (check.rows.length > 0) {
+      await query(`
+        UPDATE teacher_assignments
+        SET teacher_id = $1
+        WHERE academic_group_id = $2 AND subject_id = $3;
+      `, [teacherId || null, academic_group_id, subjectId]);
+    } else {
+      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+      await query(`
+        INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
+        VALUES ($1, $2, $3, $4, $5);
+      `, [`ta_${Date.now()}`, teacherId || null, subjectId, academic_group_id, yearId]);
+    }
+
+    res.json({
+      success: true,
+      message: 'Teacher assignment updated successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 21. DELETE /api/v1/admin/classes/:id/subjects/:subjectId
+// Remove subject from class cohort
+// ============================================================================
+adminRouter.delete('/classes/:id/subjects/:subjectId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id: academic_group_id, subjectId } = req.params;
+
+    await query(`
+      DELETE FROM teacher_assignments
+      WHERE academic_group_id = $1 AND subject_id = $2;
+    `, [academic_group_id, subjectId]);
+
+    res.json({
+      success: true,
+      message: 'Subject removed from class cohort successfully.',
+    });
   } catch (err) {
     next(err);
   }

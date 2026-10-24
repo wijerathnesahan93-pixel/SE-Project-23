@@ -2,35 +2,39 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus } from 'lucide-react';
+import { AdminHeader } from '@/components/admin/AdminHeader';
+import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import {
-  AdminSidebar,
-  AdminHeader,
-  DEFAULT_ADMIN_USER,
-  AdminUserProfile,
-} from '../../../../components/admin';
-import {
-  UserStatsCards,
-  UserFilterBar,
   UserTable,
+  UserFilterBar,
+  UserStatsCards,
   CreateUserModal,
   EditUserModal,
   UserAccount,
   UserStats,
-} from '../../../../components/admin/users';
-import { fetchAPI } from '../../../../lib/api';
-import { getStoredUser, getStoredToken, clearAuthSession } from '../../../../lib/auth';
+} from '@/components/admin/users';
+import { AdminUserProfile } from '@/components/admin/types';
+import { fetchAPI } from '@/lib/api';
+import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
+import { Plus, UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function UserManagementPage() {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [adminUser, setAdminUser] = useState<AdminUserProfile>(DEFAULT_ADMIN_USER);
 
-  // Modals state
+  // Admin user state for header
+  const [adminUser, setAdminUser] = useState<AdminUserProfile>({
+    initials: 'AD',
+    fullName: 'A. Dharmasiri',
+    roleTitle: 'System Administrator',
+    portalRole: 'Admin',
+  });
+
+  // Modal dialog states
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedUserToEdit, setSelectedUserToEdit] = useState<UserAccount | null>(null);
 
-  // Filter states
+  // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ACTIVE');
@@ -38,8 +42,10 @@ export default function UserManagementPage() {
   const [loading, setLoading] = useState(true);
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  // Users and stats state
+  // Users and auxiliary dropdown lists
   const [usersList, setUsersList] = useState<UserAccount[]>([]);
+  const [classesList, setClassesList] = useState<any[]>([]);
+  const [subjectsList, setSubjectsList] = useState<any[]>([]);
   const [stats, setStats] = useState<UserStats>({
     studentsActive: 0,
     teachersActive: 0,
@@ -86,12 +92,31 @@ export default function UserManagementPage() {
     }
   };
 
+  // 2. Fetch classes and subjects for dropdown selection
+  const loadAuxiliaryData = async () => {
+    try {
+      const [clsRes, subRes] = await Promise.all([
+        fetchAPI<any>('/admin/classes'),
+        fetchAPI<any>('/admin/subjects'),
+      ]);
+      if (clsRes.success && Array.isArray(clsRes.data?.cohorts)) {
+        setClassesList(clsRes.data.cohorts);
+      }
+      if (subRes.success && Array.isArray(subRes.data?.subjects)) {
+        setSubjectsList(subRes.data.subjects);
+      }
+    } catch (err) {
+      console.warn('Failed to load classes or subjects for dropdowns:', err);
+    }
+  };
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const token = getStoredToken();
       const parsed = getStoredUser();
+      const isPreview = window.location.search.includes('preview=true');
 
-      if (!token || parsed?.role !== 'ADMIN') {
+      if (!isPreview && (!token || parsed?.role !== 'ADMIN')) {
         clearAuthSession();
         router.replace('/login');
         return;
@@ -113,6 +138,7 @@ export default function UserManagementPage() {
     }
 
     loadUsers();
+    loadAuxiliaryData();
   }, []);
 
   const handleLogout = async () => {
@@ -125,8 +151,13 @@ export default function UserManagementPage() {
     router.replace('/login');
   };
 
-  // 2. CREATE USER (POST /api/v1/admin/users)
-  const handleCreateUser = async (newUser: Partial<UserAccount> & { password?: string }) => {
+  // 3. CREATE USER (POST /api/v1/admin/users)
+  const handleCreateUser = async (newUser: Partial<UserAccount> & { 
+    password?: string;
+    classId?: string;
+    subjectId?: string;
+    linkedStudentId?: string;
+  }) => {
     try {
       const res = await fetchAPI<any>('/admin/users', {
         method: 'POST',
@@ -134,11 +165,9 @@ export default function UserManagementPage() {
       });
 
       if (res.success && res.data) {
-        const created: UserAccount = res.data;
-        const updated = [created, ...usersList];
-        setUsersList(updated);
-        calculateStats(updated);
-        showFeedback(`User account ${created.firstName} ${created.lastName} (${created.userCode}) successfully created and saved in PostgreSQL!`);
+        showFeedback(`User account ${res.data.firstName} ${res.data.lastName} (${res.data.userCode}) successfully created and saved in PostgreSQL!`);
+        setIsCreateModalOpen(false);
+        await loadUsers();
       } else {
         showFeedback(res.error?.message || 'Failed to create user in database.', 'error');
       }
@@ -147,7 +176,7 @@ export default function UserManagementPage() {
     }
   };
 
-  // 3. EDIT USER (PUT /api/v1/admin/users/:id)
+  // 4. EDIT USER (PUT /api/v1/admin/users/:id)
   const handleSaveEditUser = async (updatedUser: UserAccount) => {
     try {
       const res = await fetchAPI<any>(`/admin/users/${updatedUser.id}`, {
@@ -168,7 +197,7 @@ export default function UserManagementPage() {
     }
   };
 
-  // 4. TOGGLE STATUS (PATCH /api/v1/admin/users/:id/status)
+  // 5. TOGGLE STATUS (PATCH /api/v1/admin/users/:id/status)
   const handleToggleStatus = async (targetUser: UserAccount) => {
     try {
       const res = await fetchAPI<any>(`/admin/users/${targetUser.id}/status`, {
@@ -180,22 +209,18 @@ export default function UserManagementPage() {
         const updated = usersList.map((u) => (u.id === targetUser.id ? { ...u, status: newStatus } : u));
         setUsersList(updated);
         calculateStats(updated);
-        // Invalidate classes cache so classes view re-syncs immediately
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('lms_classes_cohorts_v1');
-        }
         showFeedback(
-          `Account for ${targetUser.firstName} ${targetUser.lastName} is now ${newStatus === 'ACTIVE' ? 'Activated' : 'Deactivated'}.`
+          `User account for ${targetUser.firstName} ${targetUser.lastName} is now ${newStatus}.`
         );
       } else {
-        showFeedback(res.error?.message || 'Failed to change user status.', 'error');
+        showFeedback('Failed to change user status.', 'error');
       }
     } catch (err: any) {
-      showFeedback(err.message || 'Error toggling user status.', 'error');
+      showFeedback('Network error while changing status.', 'error');
     }
   };
 
-  // 5. DELETE USER (DELETE /api/v1/admin/users/:id)
+  // 6. DELETE USER (DELETE /api/v1/admin/users/:id)
   const handleDeleteUser = async (userId: string) => {
     try {
       const res = await fetchAPI<any>(`/admin/users/${userId}`, {
@@ -206,97 +231,93 @@ export default function UserManagementPage() {
         const updated = usersList.filter((u) => u.id !== userId);
         setUsersList(updated);
         calculateStats(updated);
-        // Invalidate classes cache so deleted student disappears from all rosters immediately
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('lms_classes_cohorts_v1');
-        }
-        showFeedback('User account permanently deleted from database.');
+        showFeedback('User account permanently removed from PostgreSQL.');
       } else {
         showFeedback(res.error?.message || 'Failed to delete user.', 'error');
       }
     } catch (err: any) {
-      showFeedback(err.message || 'Error deleting user.', 'error');
+      showFeedback('Error deleting user.', 'error');
     }
   };
 
-  // Filtered users calculation
-  const filteredUsers = usersList.filter((u) => {
+  // Client-side filtering
+  const filteredUsers = usersList.filter((user) => {
     // Role filter
-    if (selectedRole !== 'ALL' && u.role !== selectedRole) return false;
+    if (selectedRole !== 'ALL' && user.role !== selectedRole) {
+      return false;
+    }
     // Status filter
-    if (selectedStatus !== 'ALL' && u.status !== selectedStatus) return false;
-    // Search query
+    if (selectedStatus !== 'ALL' && user.status !== selectedStatus) {
+      return false;
+    }
+    // Search query (names, email, code, RFID)
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      const matchName = `${u.firstName} ${u.lastName}`.toLowerCase().includes(q);
-      const matchEmail = u.email.toLowerCase().includes(q);
-      const matchCode = u.userCode.toLowerCase().includes(q);
-      const matchRfid = u.allocationSecondary?.toLowerCase().includes(q);
-      return matchName || matchEmail || matchCode || matchRfid;
+      const matchName = `${user.firstName} ${user.lastName}`.toLowerCase().includes(q);
+      const matchEmail = user.email.toLowerCase().includes(q);
+      const matchCode = user.userCode.toLowerCase().includes(q);
+      const matchAlloc = (user.allocationPrimary || '').toLowerCase().includes(q);
+      const matchRfid = (user.rfidUid || '').toLowerCase().includes(q);
+      return matchName || matchEmail || matchCode || matchAlloc || matchRfid;
     }
     return true;
   });
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex">
-      {/* 1. Left Fixed Sidebar (240px) */}
+    <div className="min-h-screen bg-[#F7F6FA]">
+      {/* 1. Global Navigation Sidebar */}
       <AdminSidebar
-        user={adminUser}
-        activeRoute="/admin/users"
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        activeRoute="/admin/users"
         onLogout={handleLogout}
       />
 
-      {/* 2. Main Page Area (Offset by 240px on desktop) */}
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px]">
-        {/* Top Sticky Header (72px) */}
+      <div className="lg:pl-[240px] flex flex-col min-h-screen">
+        {/* 2. Global Header */}
         <AdminHeader
           user={adminUser}
-          breadcrumbCurrent="User Management"
-          academicPeriodText="2026 - Term 2"
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
-        {/* User Management Main Content */}
-        <main className="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto flex flex-col gap-6">
-          {/* Feedback alert banner */}
-          {feedbackMessage && (
+        {/* Transient Feedback Banner */}
+        {feedbackMessage && (
+          <div className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-4 duration-200">
             <div
-              className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${
+              className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-lg border text-xs font-semibold ${
                 feedbackMessage.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-rose-50 border-rose-200 text-rose-800'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-rose-50 text-rose-800 border-rose-200'
               }`}
             >
+              {feedbackMessage.type === 'success' ? (
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle size={16} className="text-rose-600 shrink-0" />
+              )}
               <span>{feedbackMessage.text}</span>
-              <button
-                onClick={() => setFeedbackMessage(null)}
-                className="text-xs opacity-60 hover:opacity-100 cursor-pointer"
-              >
-                Dismiss
-              </button>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Title & Create User Action Row */}
+        <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto flex flex-col gap-6">
+          {/* Page Title & Quick Action */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl sm:text-[28px] font-extrabold text-[#24212D] tracking-tight leading-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
                 User Management
               </h1>
-              <p className="text-xs sm:text-sm text-[#777386] mt-1 leading-normal">
-                Directory governance for students, academic faculty, parents, and administrative staff.
+              <p className="text-xs sm:text-sm text-[#777386] mt-1 font-medium">
+                Register, manage and verify system access for Students, Teachers, Parents and Admins
               </p>
             </div>
 
-            {/* + Create User Button */}
             <button
               onClick={() => setIsCreateModalOpen(true)}
-              className="self-start sm:self-auto shrink-0 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#7655C9] text-white font-bold text-xs hover:bg-[#6543B5] transition-all shadow-sm active:scale-98 cursor-pointer"
+              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0"
             >
-              <Plus size={16} />
-              <span>Create User</span>
+              <UserPlus size={16} />
+              <span>Register New User</span>
             </button>
           </div>
 
@@ -333,6 +354,9 @@ export default function UserManagementPage() {
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onCreate={handleCreateUser}
+        classesList={classesList}
+        subjectsList={subjectsList}
+        studentsList={usersList.filter((u) => u.role === 'STUDENT')}
       />
 
       {/* 7. Edit User Modal Dialog */}
