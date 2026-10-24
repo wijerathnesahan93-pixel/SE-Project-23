@@ -46,7 +46,7 @@ export default function LoginPage() {
         user: { id: string; email: string; role: string; firstName: string; lastName: string };
       }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password: password.trim() }),
       });
 
       if (!response.success || !response.data) {

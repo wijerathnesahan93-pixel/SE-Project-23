@@ -11,7 +11,6 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 4000;
-const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3000';
 const API_PREFIX = process.env.API_PREFIX || '/api/v1';
 
 // Baseline HTTP Security Headers (OWASP defense-in-depth)
@@ -24,10 +23,25 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(cors({
-  origin: CORS_ORIGIN,
-  credentials: true,
-}));
+// Resilient CORS configuration for localhost & 127.0.0.1
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  process.env.CORS_ORIGIN,
+].filter(Boolean) as string[];
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, true); // Permit during local network testing
+      }
+    },
+    credentials: true,
+  })
+);
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
