@@ -183,7 +183,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center font-bold">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center font-bold">
               <School size={18} />
             </div>
             <div>
@@ -231,7 +231,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                     onClick={() => setStage(stg.key as CambridgeStage)}
                     className={`flex flex-col items-start p-3 rounded-xl border text-left transition-all ${
                       isSelected
-                        ? 'border-[#7655C9] bg-[#F0EBFA]/50 ring-1 ring-[#7655C9]'
+                        ? 'border-[var(--brand-primary,#7655C9)] bg-[var(--brand-soft,#F0EBFA)]/50 ring-1 ring-[#7655C9]'
                         : 'border-[#EAE7F0] bg-white hover:border-[#D1CADF] hover:bg-[#FAF9FD]'
                     }`}
                   >
@@ -252,7 +252,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
               <select
                 value={yearGroup}
                 onChange={(e) => setYearGroup(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] outline-none transition-all"
+                className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all"
               >
                 {STAGE_YEARS[stage].map((y) => (
                   <option key={y} value={y}>
@@ -269,7 +269,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
               <select
                 value={stream}
                 onChange={(e) => setStream(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] outline-none transition-all"
+                className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all"
               >
                 {STAGE_STREAMS[stage].map((s) => (
                   <option key={s} value={s}>
@@ -292,7 +292,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Year 10-A (IGCSE)"
-                className="w-full px-3.5 py-2 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] outline-none transition-all"
+                className="w-full px-3.5 py-2 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all"
               />
             </div>
             <div>
@@ -305,7 +305,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                 value={classCode}
                 onChange={(e) => setClassCode(e.target.value)}
                 placeholder="e.g. LPF-IGCSE-10A"
-                className="w-full px-3.5 py-2 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] outline-none transition-all font-mono"
+                className="w-full px-3.5 py-2 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all font-mono"
               />
             </div>
           </div>
@@ -314,13 +314,13 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="flex items-center gap-1.5 text-xs font-bold text-[#24212D] uppercase tracking-wider">
-                <BookOpen size={13} className="text-[#7655C9]" />
+                <BookOpen size={13} className="text-[var(--brand-primary,#7655C9)]" />
                 Initial Class Subjects ({selectedSubjectIds.length} Selected)
               </label>
               <button
                 type="button"
                 onClick={() => setIsAddingCustomSubject((prev) => !prev)}
-                className="text-xs text-[#7655C9] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-xs text-[var(--brand-primary,#7655C9)] font-bold hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <Plus size={13} />
                 <span>{isAddingCustomSubject ? 'Close Form' : '+ Create New Subject'}</span>
@@ -329,9 +329,9 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
 
             {/* Inline Custom Subject Creator */}
             {isAddingCustomSubject && (
-              <div className="mb-2 p-3 bg-[#F0EBFA]/70 border border-[#D1CADF] rounded-xl flex flex-col gap-2">
+              <div className="mb-2 p-3 bg-[var(--brand-soft,#F0EBFA)]/70 border border-[#D1CADF] rounded-xl flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold text-[#7655C9] uppercase tracking-wider">
+                  <span className="text-[11px] font-extrabold text-[var(--brand-primary,#7655C9)] uppercase tracking-wider">
                     Define New Subject for this Curriculum Stage
                   </span>
                   <button
@@ -351,14 +351,14 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                     value={customSubjectName}
                     onChange={(e) => setCustomSubjectName(e.target.value)}
                     placeholder="Subject Name (e.g. Robotics & AI)"
-                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9]"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[var(--brand-primary,#7655C9)]"
                   />
                   <input
                     type="text"
                     value={customSubjectCode}
                     onChange={(e) => setCustomSubjectCode(e.target.value)}
                     placeholder="Subject Code (e.g. ROB-01)"
-                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9] font-mono"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[var(--brand-primary,#7655C9)] font-mono"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
@@ -373,7 +373,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                     type="button"
                     onClick={handleCreateCustomSubject}
                     disabled={customSubjectLoading}
-                    className="px-4 py-1 bg-[#7655C9] text-white rounded-lg text-xs font-bold hover:bg-[#6543B5] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                    className="px-4 py-1 bg-[var(--brand-primary,#7655C9)] text-white rounded-lg text-xs font-bold hover:bg-[var(--brand-strong,#6543B5)] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
                   >
                     {customSubjectLoading ? 'Saving...' : 'Save & Select Subject'}
                   </button>
@@ -393,14 +393,14 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                       key={sbj.id}
                       onClick={() => toggleSubject(sbj.id)}
                       className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${
-                        isChecked ? 'bg-white shadow-2xs border border-[#7655C9]/30' : 'hover:bg-white/60'
+                        isChecked ? 'bg-white shadow-2xs border border-[var(--brand-primary,#7655C9)]/30' : 'hover:bg-white/60'
                       }`}
                     >
                       <div className="flex items-center gap-2">
                         <div
                           className={`w-4 h-4 rounded flex items-center justify-center border transition-colors ${
                             isChecked
-                              ? 'bg-[#7655C9] border-[#7655C9] text-white'
+                              ? 'bg-[var(--brand-primary,#7655C9)] border-[var(--brand-primary,#7655C9)] text-white'
                               : 'border-[#D1CADF] bg-white'
                           }`}
                         >
@@ -409,7 +409,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                         <span className="text-xs font-bold text-[#24212D]">{sbj.name}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F0EBFA] text-[#7655C9] font-bold">
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] font-bold">
                           {sbj.code}
                         </span>
                         <span className="text-[10px] text-[#777386]">
@@ -437,7 +437,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
             </button>
             <button
               type="submit"
-              className="flex items-center gap-1.5 px-5 py-2.5 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-xs font-bold transition-all shadow-xs"
+              className="flex items-center gap-1.5 px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs font-bold transition-all shadow-xs"
             >
               <Plus size={16} />
               <span>Create Cambridge Class</span>

@@ -29,7 +29,7 @@ export const EmptyRelationshipsState: React.FC<EmptyRelationshipsStateProps> = (
         {onResetFilter && (
           <button
             onClick={onResetFilter}
-            className="px-4 py-2 bg-[#F0EBFA] text-[#7655C9] hover:bg-[#E5DCF8] text-xs font-semibold rounded-xl transition-colors"
+            className="px-4 py-2 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[#E5DCF8] text-xs font-semibold rounded-xl transition-colors"
           >
             Reset Filters
           </button>
@@ -40,7 +40,7 @@ export const EmptyRelationshipsState: React.FC<EmptyRelationshipsStateProps> = (
 
   return (
     <div className="bg-white rounded-2xl border border-[#EAE7F0] p-12 text-center flex flex-col items-center justify-center shadow-2xs">
-      <div className="w-16 h-16 rounded-2xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center mb-4 shadow-sm">
+      <div className="w-16 h-16 rounded-2xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center mb-4 shadow-sm">
         <Link2 size={30} className="stroke-[2.2]" />
       </div>
       <h3 className="text-base font-bold text-[#24212D] mb-1.5">
@@ -51,7 +51,7 @@ export const EmptyRelationshipsState: React.FC<EmptyRelationshipsStateProps> = (
       </p>
       <button
         onClick={onOpenLinkModal}
-        className="flex items-center gap-2 px-5 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
+        className="flex items-center gap-2 px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
       >
         <Plus size={16} />
         <span>Link Parent to Student</span>

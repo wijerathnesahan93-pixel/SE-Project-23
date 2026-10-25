@@ -79,7 +79,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         <div className="h-[72px] flex items-center justify-between px-4 sm:px-5 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-3 min-w-0">
             {institute.logoUrl ? (
-              <div className="w-11 h-11 rounded-xl bg-white flex items-center justify-center shadow-xs shrink-0 overflow-hidden border border-[#EAE7F0] aspect-square">
+              <div className="w-13 h-13 min-w-[52px] min-h-[52px] rounded-xl bg-white flex items-center justify-center shadow-xs shrink-0 overflow-hidden border border-[#EAE7F0] aspect-square p-1">
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Logo'}
@@ -90,7 +90,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 />
               </div>
             ) : (
-              <div className="w-11 h-11 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-base shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
+              <div className="w-13 h-13 min-w-[52px] min-h-[52px] rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
                 <span>{institute.name ? institute.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
               </div>
             )}
@@ -171,7 +171,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           <button
             onClick={onLogout}
             title="Log out"
-            className="w-8 h-8 flex items-center justify-center border border-[#EAE7F0] text-[#777386] hover:text-[#7655C9] hover:bg-[#F0EBFA] rounded-lg transition-colors shrink-0"
+            className="w-8 h-8 flex items-center justify-center border border-[#EAE7F0] text-[#777386] hover:text-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-soft,#F0EBFA)] rounded-lg transition-colors shrink-0"
             aria-label="Log out"
           >
             <LogOut size={15} />

@@ -63,7 +63,7 @@ export const DeleteUserConfirmModal: React.FC<DeleteUserConfirmModalProps> = ({
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[#777386]">User Code:</span>
-            <span className="font-mono font-semibold text-[#7655C9]">{user.userCode}</span>
+            <span className="font-mono font-semibold text-[var(--brand-primary,#7655C9)]">{user.userCode}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[#777386]">Role:</span>

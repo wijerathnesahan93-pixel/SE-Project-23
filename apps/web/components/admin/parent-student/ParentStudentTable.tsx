@@ -22,7 +22,7 @@ const getAvatarStyles = (initials: string) => {
     { bg: 'bg-[#FEF3C7]', text: 'text-[#92400E]' }, // Soft Amber
     { bg: 'bg-[#E0F2FE]', text: 'text-[#0369A1]' }, // Soft Cyan
     { bg: 'bg-[#DCFCE7]', text: 'text-[#15803D]' }, // Soft Lime
-    { bg: 'bg-[#F0EBFA]', text: 'text-[#7655C9]' }, // Soft Lilac
+    { bg: 'bg-[var(--brand-soft,#F0EBFA)]', text: 'text-[var(--brand-primary,#7655C9)]' }, // Soft Lilac
   ];
   return colorMap[code % colorMap.length];
 };
@@ -115,12 +115,12 @@ export const ParentStudentTable: React.FC<ParentStudentTableProps> = ({
                         rel.linkedStudents.map((stu, sIndex) => (
                           <div
                             key={stu.linkId || `${rel.id}-stu-${sIndex}`}
-                            className="inline-flex items-center gap-2 bg-[#F0EBFA] border border-[#E0D5F7] px-3 py-1.5 rounded-xl max-w-fit shadow-2xs"
+                            className="inline-flex items-center gap-2 bg-[var(--brand-soft,#F0EBFA)] border border-[#E0D5F7] px-3 py-1.5 rounded-xl max-w-fit shadow-2xs"
                           >
-                            <div className="w-4.5 h-4.5 rounded-full bg-[#7655C9] text-white font-bold text-[9px] flex items-center justify-center shrink-0">
+                            <div className="w-4.5 h-4.5 rounded-full bg-[var(--brand-primary,#7655C9)] text-white font-bold text-[9px] flex items-center justify-center shrink-0">
                               {stu.studentInitials || 'S'}
                             </div>
-                            <span className="text-xs font-semibold text-[#7655C9] whitespace-nowrap">
+                            <span className="text-xs font-semibold text-[var(--brand-primary,#7655C9)] whitespace-nowrap">
                               {isMultiChild && `${sIndex + 1}. `}
                               {stu.studentName}
                             </span>
@@ -219,7 +219,7 @@ export const ParentStudentTable: React.FC<ParentStudentTableProps> = ({
                   onClick={() => onPageChange(p)}
                   className={`w-8 h-8 rounded-lg text-xs font-bold transition-colors ${
                     isActive
-                      ? 'bg-[#7655C9] text-white shadow-xs'
+                      ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-xs'
                       : 'border border-[#EAE7F0] bg-white text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D]'
                   }`}
                 >

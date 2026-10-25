@@ -35,7 +35,7 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
   return (
     <div className="bg-white rounded-2xl border border-[#EAE7F0] p-3 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center gap-3">
       {/* Search Input Box */}
-      <div className="relative flex-1 flex items-center bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl px-3.5 py-2.5 transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+      <div className="relative flex-1 flex items-center bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl px-3.5 py-2.5 transition-all focus-within:border-[var(--brand-primary,#7655C9)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--brand-ring,rgba(118,85,201,0.2))]">
         <Search size={16} className="text-[#777386] shrink-0 mr-2.5" />
         <input
           type="text"
@@ -62,7 +62,7 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
         <select
           value={selectedGroup}
           onChange={(e) => onGroupChange(e.target.value)}
-          className="appearance-none bg-[#F7F6FA] border border-[#EAE7F0] hover:border-[#D1CBDD] focus:border-[#7655C9] focus:bg-white text-xs font-semibold text-[#24212D] rounded-xl px-3.5 py-2.5 pr-8 outline-none transition-all cursor-pointer"
+          className="appearance-none bg-[#F7F6FA] border border-[#EAE7F0] hover:border-[#D1CBDD] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white text-xs font-semibold text-[#24212D] rounded-xl px-3.5 py-2.5 pr-8 outline-none transition-all cursor-pointer"
         >
           {groupOptions.map((grp) => (
             <option key={grp} value={grp}>
@@ -76,7 +76,7 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
       {/* Filter Button */}
       <button
         onClick={onApplyFilter}
-        className="px-5 py-2.5 bg-[#F0EBFA] hover:bg-[#E5DCF8] text-[#7655C9] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0"
+        className="px-5 py-2.5 bg-[var(--brand-soft,#F0EBFA)] hover:bg-[#E5DCF8] text-[var(--brand-primary,#7655C9)] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0"
       >
         <Filter size={14} className="stroke-[2.2]" />
         <span>Filter</span>

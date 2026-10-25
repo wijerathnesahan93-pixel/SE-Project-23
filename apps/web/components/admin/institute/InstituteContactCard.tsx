@@ -40,7 +40,7 @@ export const InstituteContactCard: React.FC<InstituteContactCardProps> = ({ data
             value={data.address}
             onChange={(e) => onChange('address', e.target.value)}
             placeholder="e.g. No. 45, Station Road, Colombo 03, Western Province, Sri Lanka"
-            className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 transition-all font-medium"
+            className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] transition-all font-medium"
           />
         </div>
 
@@ -57,7 +57,7 @@ export const InstituteContactCard: React.FC<InstituteContactCardProps> = ({ data
                 value={data.telephone}
                 onChange={(e) => onChange('telephone', e.target.value)}
                 placeholder="e.g. +94 11 258 9632"
-                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all font-mono"
+                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all font-mono"
               />
             </div>
           </div>
@@ -72,7 +72,7 @@ export const InstituteContactCard: React.FC<InstituteContactCardProps> = ({ data
                 value={data.hotline}
                 onChange={(e) => onChange('hotline', e.target.value)}
                 placeholder="e.g. +94 77 123 4567"
-                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all font-mono"
+                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all font-mono"
               />
             </div>
           </div>
@@ -90,7 +90,7 @@ export const InstituteContactCard: React.FC<InstituteContactCardProps> = ({ data
               value={data.email}
               onChange={(e) => onChange('email', e.target.value)}
               placeholder="e.g. admin@lpf.edu.lk"
-              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all"
+              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
             />
           </div>
 
@@ -103,7 +103,7 @@ export const InstituteContactCard: React.FC<InstituteContactCardProps> = ({ data
               value={data.website}
               onChange={(e) => onChange('website', e.target.value)}
               placeholder="e.g. https://lpf.lk"
-              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all"
+              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
             />
           </div>
         </div>

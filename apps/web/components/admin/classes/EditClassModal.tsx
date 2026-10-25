@@ -57,7 +57,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center">
               <Pencil size={17} />
             </div>
             <div>
@@ -83,7 +83,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+              className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
             />
           </div>
 
@@ -95,7 +95,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
                 required
                 value={classCode}
                 onChange={(e) => setClassCode(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
+                className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all font-mono"
               />
             </div>
             <div>
@@ -103,7 +103,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
               <select
                 value={stream}
                 onChange={(e) => setStream(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
               >
                 <option value="Physical Science">Physical Science</option>
                 <option value="Biological Science">Biological Science</option>
@@ -122,7 +122,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
               value={levelName}
               onChange={(e) => setLevelName(e.target.value)}
               placeholder="e.g. Senior Secondary / GCE A/L"
-              className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+              className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
             />
           </div>
 
@@ -130,7 +130,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
             <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-semibold text-[#777386] hover:text-[#24212D] hover:bg-[#F7F6FA] rounded-xl transition-colors">
               Cancel
             </button>
-            <button type="submit" className="flex items-center gap-1.5 px-5 py-2.5 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-xs font-bold transition-all shadow-xs">
+            <button type="submit" className="flex items-center gap-1.5 px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs font-bold transition-all shadow-xs">
               <Save size={15} />
               <span>Save Changes</span>
             </button>

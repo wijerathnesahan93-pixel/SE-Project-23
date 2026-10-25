@@ -72,7 +72,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-[#F0EDF5]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center">
               <UserCheck size={18} />
             </div>
             <div>
@@ -109,7 +109,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                 required
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
               />
             </div>
             <div>
@@ -121,7 +121,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                 required
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
               />
             </div>
           </div>
@@ -135,7 +135,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+              className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
             />
           </div>
 
@@ -148,7 +148,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                 disabled={isSuperAdmin}
                 value={role}
                 onChange={(e) => setRole(e.target.value as UserRoleType)}
-                className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all disabled:opacity-60"
+                className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all disabled:opacity-60"
               >
                 <option value="STUDENT">Student</option>
                 <option value="TEACHER">Teacher</option>
@@ -180,7 +180,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                     ? 'e.g. LPF-ST-0284'
                     : 'e.g. Full System Governance'
                 }
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
               />
             </div>
           </div>
@@ -215,7 +215,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-[#7655C9] text-white rounded-xl text-xs font-bold hover:bg-[#6543B5] transition-colors shadow-sm cursor-pointer"
+                className="px-5 py-2 bg-[var(--brand-primary,#7655C9)] text-white rounded-xl text-xs font-bold hover:bg-[var(--brand-strong,#6543B5)] transition-colors shadow-sm cursor-pointer"
               >
                 Save Changes
               </button>

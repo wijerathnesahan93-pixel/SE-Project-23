@@ -350,7 +350,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
               value={data.name}
               onChange={(e) => onChange('name', e.target.value)}
               placeholder="e.g. LPF Academy of Higher Education"
-              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 transition-all"
+              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] transition-all"
             />
           </div>
           <span className="text-[11px] text-[#777386] mt-1 block">
@@ -371,7 +371,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                 value={data.registrationNumber}
                 onChange={(e) => onChange('registrationNumber', e.target.value)}
                 placeholder="e.g. W/GA/2021/489 (LK-042)"
-                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-mono font-bold text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all"
+                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-mono font-bold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
               />
             </div>
           </div>
@@ -385,7 +385,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
               value={data.motto}
               onChange={(e) => onChange('motto', e.target.value)}
               placeholder="e.g. Inspiring Excellence, Fostering Innovation"
-              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all italic"
+              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all italic"
             />
           </div>
         </div>
@@ -400,21 +400,20 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`p-4 sm:p-5 rounded-2xl border-2 transition-all flex flex-col sm:flex-row items-center justify-between gap-4 ${
+            className={`p-5 rounded-2xl border-2 transition-all flex flex-col md:flex-row md:items-center justify-between gap-5 ${
               isDragging
-                ? 'bg-[#F0EBFA] border-[#7655C9] border-dashed ring-4 ring-[#7655C9]/10'
+                ? 'bg-[var(--brand-soft,#F0EBFA)] border-[var(--brand-primary,#7655C9)] border-dashed ring-4 ring-[var(--brand-ring,#7655C9)]/10'
                 : 'bg-[#FAF9FD] border-[#D1CADF] border-solid'
             }`}
           >
-            {/* Logo Preview and Info */}
-            <div className="flex items-center gap-4 min-w-0 w-full sm:w-auto">
+            {/* Left: Preview + Details */}
+            <div className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1">
               {/* Preview Avatar with Transparency Checkerboard */}
               <div
                 onClick={() => fileInputRef.current?.click()}
                 title="Click to choose a logo file"
-                className="w-22 h-22 sm:w-26 sm:h-26 rounded-2xl border-2 border-white shadow-md shrink-0 overflow-hidden relative cursor-pointer hover:opacity-95 transition-opacity flex items-center justify-center aspect-square"
+                className="w-28 h-28 sm:w-32 sm:h-32 min-w-[112px] min-h-[112px] max-w-[128px] max-h-[128px] rounded-2xl border-2 border-white shadow-md shrink-0 overflow-hidden relative cursor-pointer hover:opacity-95 transition-opacity flex items-center justify-center bg-white aspect-square"
                 style={{
-                  backgroundColor: '#FFFFFF',
                   backgroundImage:
                     'linear-gradient(45deg, #F0EDF5 25%, transparent 25%), linear-gradient(-45deg, #F0EDF5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #F0EDF5 75%), linear-gradient(-45deg, transparent 75%, #F0EDF5 75%)',
                   backgroundSize: '12px 12px',
@@ -432,7 +431,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                   />
                 ) : (
                   <div
-                    className="w-full h-full text-white flex items-center justify-center font-extrabold text-xl"
+                    className="w-full h-full text-white flex items-center justify-center font-extrabold text-2xl"
                     style={{
                       background:
                         'linear-gradient(135deg, var(--brand-primary, #7655C9) 0%, var(--brand-strong, #5939A8) 100%)',
@@ -443,19 +442,20 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                 )}
               </div>
 
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
+              {/* Text Info */}
+              <div className="min-w-0 flex-1 flex flex-col justify-center">
+                <div className="flex flex-wrap items-center gap-2 mb-1.5">
                   <span className="font-bold text-sm text-[#24212D] truncate block">
                     {fileMeta?.name || (data.logoUrl ? 'Official Institutional Seal' : 'No Logo Uploaded Yet')}
                   </span>
                   {data.logoUrl && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#218358] bg-[#EAF5EE] px-2 py-0.5 rounded-full">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#218358] bg-[#EAF5EE] px-2.5 py-0.5 rounded-full shrink-0">
                       <Check size={11} /> Ready
                     </span>
                   )}
                   {data.logoUrl && bgRemovedActive && (
                     <span
-                      className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full"
+                      className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0"
                       style={{
                         backgroundColor: 'var(--brand-soft, #F0EBFA)',
                         color: 'var(--brand-primary, #7655C9)',
@@ -466,7 +466,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                   )}
                 </div>
 
-                <p className="text-[11px] text-[#777386] mt-1">
+                <p className="text-xs text-[#777386]">
                   {fileMeta
                     ? `Size: ${fileMeta.size} • Transparent PNG output`
                     : 'Upload PNG, JPG, or SVG • Background is automatically removed'}
@@ -477,10 +477,10 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                   <button
                     type="button"
                     onClick={handleToggleBackgroundRemoval}
-                    className="mt-1.5 text-[11px] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+                    className="mt-2 text-xs font-semibold hover:underline flex items-center gap-1.5 cursor-pointer self-start"
                     style={{ color: 'var(--brand-primary, #7655C9)' }}
                   >
-                    <RefreshCw size={11} />
+                    <RefreshCw size={12} />
                     <span>
                       {bgRemovedActive ? 'Use original background instead' : 'Re-apply transparent background'}
                     </span>
@@ -489,14 +489,14 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+            {/* Right: Action Buttons */}
+            <div className="flex items-center gap-2 shrink-0 self-start md:self-center">
               <button
                 type="button"
                 disabled={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
                 style={{ backgroundColor: 'var(--brand-primary, #7655C9)' }}
-                className="px-4 py-2.5 hover:opacity-90 text-white rounded-xl text-xs font-bold transition-all shadow-sm hover:shadow-md cursor-pointer flex items-center gap-2 disabled:opacity-60"
+                className="px-4 py-2.5 hover:opacity-90 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer flex items-center gap-2 disabled:opacity-60 whitespace-nowrap"
               >
                 <Upload size={14} className={isProcessing ? 'animate-bounce' : ''} />
                 <span>{isProcessing ? 'Processing Background...' : 'Upload Logo File'}</span>
@@ -506,8 +506,8 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                 <button
                   type="button"
                   onClick={handleClearLogo}
-                  title="Remove logo and reset to monogram"
-                  className="p-2.5 bg-white hover:bg-rose-50 border border-[#EAE7F0] hover:border-rose-200 text-[#777386] hover:text-rose-600 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center"
+                  title="Remove logo"
+                  className="p-2.5 bg-white hover:bg-rose-50 border border-[#EAE7F0] hover:border-rose-200 text-[#777386] hover:text-rose-600 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center shrink-0"
                 >
                   <Trash2 size={14} />
                 </button>

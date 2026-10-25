@@ -117,7 +117,7 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+94 77 123 4567"
-              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
             />
           </div>
 
@@ -129,7 +129,7 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
             <select
               value={academicGroup}
               onChange={(e) => setAcademicGroup(e.target.value)}
-              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
             >
               <option value="Grade 6">Grade 6</option>
               <option value="Grade 7">Grade 7</option>
@@ -151,7 +151,7 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
               {relationship.linkedStudents.map((stu) => (
                 <div
                   key={stu.studentId}
-                  className="flex items-center justify-between p-2 rounded-xl bg-[#F0EBFA] border border-[#E0D5F7] text-[#7655C9]"
+                  className="flex items-center justify-between p-2 rounded-xl bg-[var(--brand-soft,#F0EBFA)] border border-[#E0D5F7] text-[var(--brand-primary,#7655C9)]"
                 >
                   <span className="font-semibold text-xs">{stu.studentName}</span>
                   {relationship.linkedStudents.length > 1 && (
@@ -179,7 +179,7 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
               value={newStudentName}
               onChange={(e) => setNewStudentName(e.target.value)}
               placeholder="e.g. Dilshan Fernando"
-              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
             />
           </div>
 
@@ -196,7 +196,7 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6543B5] text-xs font-semibold text-white shadow-sm disabled:opacity-50"
+              className="px-5 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-xs font-semibold text-white shadow-sm disabled:opacity-50"
             >
               {isSubmitting ? 'Saving...' : 'Save Changes'}
             </button>

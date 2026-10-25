@@ -103,7 +103,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center font-bold">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center font-bold">
               <UserPlus size={18} />
             </div>
             <div>
@@ -133,7 +133,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             }}
             className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
               mode === 'existing'
-                ? 'bg-white text-[#7655C9] shadow-2xs'
+                ? 'bg-white text-[var(--brand-primary,#7655C9)] shadow-2xs'
                 : 'text-[#777386] hover:text-[#24212D]'
             }`}
           >
@@ -148,7 +148,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             }}
             className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
               mode === 'new'
-                ? 'bg-white text-[#7655C9] shadow-2xs'
+                ? 'bg-white text-[var(--brand-primary,#7655C9)] shadow-2xs'
                 : 'text-[#777386] hover:text-[#24212D]'
             }`}
           >
@@ -169,7 +169,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             /* Mode 1: Select Existing Registered Student */
             <div className="space-y-3">
               {/* Search Box */}
-              <div className="flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+              <div className="flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl transition-all focus-within:border-[var(--brand-primary,#7655C9)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--brand-ring,rgba(118,85,201,0.2))]">
                 <Search size={15} className="text-[#777386] shrink-0" />
                 <input
                   type="text"
@@ -192,7 +192,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                       onClick={() => setSelectedStudent(student)}
                       className={`p-3 flex items-center justify-between cursor-pointer transition-colors ${
                         isChosen
-                          ? 'bg-[#F0EBFA] border-l-4 border-l-[#7655C9]'
+                          ? 'bg-[var(--brand-soft,#F0EBFA)] border-l-4 border-l-[#7655C9]'
                           : 'hover:bg-[#FAF9FD]'
                       }`}
                     >
@@ -206,7 +206,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                             {fullName}
                           </p>
                           <p className="text-[11px] text-[#777386] truncate">
-                            <span className="text-[#7655C9] font-medium">{student.userCode}</span> · {student.email}
+                            <span className="text-[var(--brand-primary,#7655C9)] font-medium">{student.userCode}</span> · {student.email}
                           </p>
                         </div>
                       </div>
@@ -218,7 +218,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                           </span>
                         )}
                         {isChosen ? (
-                          <CheckCircle2 size={18} className="text-[#7655C9]" />
+                          <CheckCircle2 size={18} className="text-[var(--brand-primary,#7655C9)]" />
                         ) : (
                           <div className="w-4 h-4 rounded-full border border-[#D1CADB]" />
                         )}
@@ -240,8 +240,8 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
               </div>
 
               {selectedStudent && (
-                <div className="p-3 bg-[#FAF9FD] border border-[#7655C9]/20 rounded-xl text-xs space-y-1">
-                  <p className="text-[#7655C9] font-bold">
+                <div className="p-3 bg-[#FAF9FD] border border-[var(--brand-primary,#7655C9)]/20 rounded-xl text-xs space-y-1">
+                  <p className="text-[var(--brand-primary,#7655C9)] font-bold">
                     ✓ Selected: {selectedStudent.firstName} {selectedStudent.lastName} ({selectedStudent.userCode})
                   </p>
                   <p className="text-[#777386] text-[11px]">
@@ -264,7 +264,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     placeholder="e.g. Kavindi"
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
                   />
                 </div>
 
@@ -278,7 +278,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     placeholder="e.g. Perera"
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
                   />
                 </div>
               </div>
@@ -293,7 +293,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                   placeholder="e.g. kavindi.p@lpf.edu.lk"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                  className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
                 />
               </div>
 
@@ -307,14 +307,14 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     required
                     value={userCode}
                     onChange={(e) => setUserCode(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all font-mono"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider flex items-center justify-between">
                     <span>RFID Card UID</span>
-                    <span className="text-[10px] text-[#7655C9] lowercase font-normal flex items-center gap-1">
+                    <span className="text-[10px] text-[var(--brand-primary,#7655C9)] lowercase font-normal flex items-center gap-1">
                       <CreditCard size={11} /> Auto-scanned
                     </span>
                   </label>
@@ -324,7 +324,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     placeholder="e.g. 8849-2041-A"
                     value={rfidUid}
                     onChange={(e) => setRfidUid(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs font-bold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
+                    className="w-full px-3.5 py-2.5 text-xs font-bold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all font-mono"
                   />
                 </div>
               </div>
@@ -342,7 +342,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             </button>
             <button
               type="submit"
-              className="flex items-center gap-1.5 px-5 py-2.5 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-xs font-bold transition-all shadow-xs"
+              className="flex items-center gap-1.5 px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs font-bold transition-all shadow-xs"
             >
               <UserPlus size={16} />
               <span>{mode === 'existing' ? 'Enrol Selected Student' : 'Register & Enrol to Class'}</span>

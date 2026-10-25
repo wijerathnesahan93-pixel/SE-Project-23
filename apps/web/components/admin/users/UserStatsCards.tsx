@@ -13,7 +13,7 @@ export const UserStatsCards: React.FC<UserStatsCardsProps> = ({ stats }) => {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
       {/* 1. Student Accounts */}
       <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4.5 sm:p-5 flex items-center gap-3.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
-        <div className="w-11 h-11 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+        <div className="w-11 h-11 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
           <User size={20} className="stroke-[1.75]" />
         </div>
         <div className="flex flex-col min-w-0">
@@ -58,7 +58,7 @@ export const UserStatsCards: React.FC<UserStatsCardsProps> = ({ stats }) => {
 
       {/* 4. System Administrators */}
       <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4.5 sm:p-5 flex items-center gap-3.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
-        <div className="w-11 h-11 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+        <div className="w-11 h-11 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
           <BookOpen size={20} className="stroke-[1.75]" />
         </div>
         <div className="flex flex-col min-w-0">

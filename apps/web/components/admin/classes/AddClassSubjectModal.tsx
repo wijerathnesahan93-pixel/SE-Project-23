@@ -110,7 +110,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center">
               <BookOpen size={18} />
             </div>
             <div>
@@ -147,7 +147,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsAddingCustom((prev) => !prev)}
-                className="text-xs text-[#7655C9] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-xs text-[var(--brand-primary,#7655C9)] font-bold hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <Plus size={13} />
                 <span>{isAddingCustom ? 'Close Form' : '+ Create New Subject'}</span>
@@ -156,8 +156,8 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
 
             {/* Inline Custom Creator */}
             {isAddingCustom && (
-              <div className="mb-3 p-3 bg-[#F0EBFA]/70 border border-[#D1CADF] rounded-xl flex flex-col gap-2">
-                <span className="text-[11px] font-extrabold text-[#7655C9] uppercase tracking-wider">
+              <div className="mb-3 p-3 bg-[var(--brand-soft,#F0EBFA)]/70 border border-[#D1CADF] rounded-xl flex flex-col gap-2">
+                <span className="text-[11px] font-extrabold text-[var(--brand-primary,#7655C9)] uppercase tracking-wider">
                   Create & Add New Subject
                 </span>
                 {customError && <p className="text-xs text-rose-600 font-semibold">{customError}</p>}
@@ -167,14 +167,14 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
                     placeholder="Subject Name (e.g. Robotics)"
-                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9]"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[var(--brand-primary,#7655C9)]"
                   />
                   <input
                     type="text"
                     value={customCode}
                     onChange={(e) => setCustomCode(e.target.value)}
                     placeholder="Subject Code (e.g. ROB-01)"
-                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9] font-mono"
+                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[var(--brand-primary,#7655C9)] font-mono"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
@@ -189,7 +189,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
                     type="button"
                     onClick={handleCreateCustom}
                     disabled={customLoading}
-                    className="px-4 py-1 bg-[#7655C9] text-white rounded-lg text-xs font-bold hover:bg-[#6543B5] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                    className="px-4 py-1 bg-[var(--brand-primary,#7655C9)] text-white rounded-lg text-xs font-bold hover:bg-[var(--brand-strong,#6543B5)] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
                   >
                     {customLoading ? 'Saving...' : 'Save & Select'}
                   </button>
@@ -200,7 +200,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
               <select
                 value={selectedSubjectId}
                 onChange={(e) => setSelectedSubjectId(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] outline-none transition-all"
+                className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all"
               >
                 <option value="">-- Choose Cambridge Syllabus --</option>
                 {availableToAdd.map((s) => (
@@ -224,7 +224,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
             <select
               value={selectedTeacherId}
               onChange={(e) => setSelectedTeacherId(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] outline-none transition-all"
+              className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all"
             >
               <option value="">-- Assign Teacher Later --</option>
               {teachers.map((t) => (
@@ -250,7 +250,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
             <button
               type="submit"
               disabled={availableToAdd.length === 0}
-              className="flex items-center gap-1.5 px-5 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
+              className="flex items-center gap-1.5 px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
             >
               <Plus size={15} />
               <span>Add to Class</span>

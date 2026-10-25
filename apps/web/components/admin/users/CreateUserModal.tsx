@@ -102,7 +102,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       linkedStudentId = selectedStudentId || undefined;
       allocPrimary = stu ? `Parent of ${stu.firstName} ${stu.lastName}` : customAllocation.trim() || 'Guardian Profile';
     } else {
-      allocPrimary = 'Full System Governance';
+      allocPrimary = 'System Administration';
     }
 
     onCreate({
@@ -145,7 +145,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-[#F0EDF5]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center">
               <UserPlus size={18} />
             </div>
             <div>
@@ -186,7 +186,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="e.g. Kavindi"
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
               />
             </div>
             <div>
@@ -199,7 +199,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="e.g. Perera"
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
               />
             </div>
           </div>
@@ -215,7 +215,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="e.g. user@lpf.edu"
-              className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+              className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
             />
           </div>
 
@@ -228,7 +228,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value as UserRoleType)}
-                className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
               >
                 <option value="STUDENT">Student</option>
                 <option value="TEACHER">Teacher</option>
@@ -242,14 +242,14 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               {role === 'STUDENT' && (
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
-                    <GraduationCap size={13} className="text-[#7655C9]" />
+                    <GraduationCap size={13} className="text-[var(--brand-primary,#7655C9)]" />
                     Assign Class / Cohort *
                   </label>
                   {classesList.length > 0 ? (
                     <select
                       value={selectedClassId}
                       onChange={(e) => setSelectedClassId(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                     >
                       <option value="">Select Created Class...</option>
                       {classesList.map((c) => (
@@ -264,7 +264,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                       value={customAllocation}
                       onChange={(e) => setCustomAllocation(e.target.value)}
                       placeholder="e.g. Year 10-A (Cambridge IGCSE)"
-                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                     />
                   )}
                 </div>
@@ -274,14 +274,14 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               {role === 'TEACHER' && (
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
-                    <BookOpen size={13} className="text-[#7655C9]" />
+                    <BookOpen size={13} className="text-[var(--brand-primary,#7655C9)]" />
                     Teaching Subject *
                   </label>
                   {subjectsList.length > 0 ? (
                     <select
                       value={selectedSubjectId}
                       onChange={(e) => setSelectedSubjectId(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                     >
                       <option value="">Select Cambridge Subject...</option>
                       {subjectsList.map((s) => (
@@ -296,7 +296,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                       value={customAllocation}
                       onChange={(e) => setCustomAllocation(e.target.value)}
                       placeholder="e.g. Cambridge IGCSE Mathematics"
-                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                     />
                   )}
                 </div>
@@ -306,14 +306,14 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               {role === 'PARENT' && (
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
-                    <UserCheck size={13} className="text-[#7655C9]" />
+                    <UserCheck size={13} className="text-[var(--brand-primary,#7655C9)]" />
                     Link to Student *
                   </label>
                   {studentsList.length > 0 ? (
                     <select
                       value={selectedStudentId}
                       onChange={(e) => setSelectedStudentId(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                      className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                     >
                       <option value="">Select Registered Child...</option>
                       {studentsList.map((stu) => (
@@ -328,7 +328,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                       value={customAllocation}
                       onChange={(e) => setCustomAllocation(e.target.value)}
                       placeholder="e.g. LPF-ST-1001"
-                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                      className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                     />
                   )}
                 </div>
@@ -338,14 +338,14 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               {role === 'ADMIN' && (
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[#24212D] mb-1">
-                    <Shield size={13} className="text-[#7655C9]" />
+                    <Shield size={13} className="text-[var(--brand-primary,#7655C9)]" />
                     Role Scope
                   </label>
                   <input
                     type="text"
                     disabled
-                    value="Full System Governance"
-                    className="w-full px-3.5 py-2 bg-[#F0EBFA]/50 border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#7655C9] outline-none"
+                    value="System Administration"
+                    className="w-full px-3.5 py-2 bg-[var(--brand-soft,#F0EBFA)]/50 border border-[#EAE7F0] rounded-xl text-xs font-medium text-[var(--brand-primary,#7655C9)] outline-none"
                   />
                 </div>
               )}
@@ -364,7 +364,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                   value={rfidUid}
                   onChange={(e) => setRfidUid(e.target.value)}
                   placeholder="e.g. 8849-2041-A"
-                  className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all font-mono"
+                  className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all font-mono"
                 />
               </div>
               <div>
@@ -375,7 +375,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                  className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                 />
               </div>
             </div>
@@ -388,7 +388,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[#7655C9] focus:bg-white transition-all"
+                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
               />
             </div>
           )}
@@ -404,7 +404,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 bg-[#7655C9] text-white rounded-xl text-xs font-bold hover:bg-[#6543B5] transition-colors shadow-sm"
+              className="px-5 py-2 bg-[var(--brand-primary,#7655C9)] text-white rounded-xl text-xs font-bold hover:bg-[var(--brand-strong,#6543B5)] transition-colors shadow-sm"
             >
               Create Account
             </button>

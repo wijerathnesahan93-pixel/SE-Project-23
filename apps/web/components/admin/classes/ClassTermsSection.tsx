@@ -36,8 +36,8 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
               key={term.id}
               className={`rounded-xl p-3.5 transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 ${
                 isCurrent
-                  ? 'border-2 border-[#7655C9] bg-[#FAF9FD] shadow-2xs'
-                  : 'border border-[#EAE7F0] bg-white hover:border-[#7655C9]/30'
+                  ? 'border-2 border-[var(--brand-primary,#7655C9)] bg-[#FAF9FD] shadow-2xs'
+                  : 'border border-[#EAE7F0] bg-white hover:border-[var(--brand-primary,#7655C9)]/30'
               }`}
             >
               {/* Left Column: Badge & Title */}
@@ -45,10 +45,10 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                 <div
                   className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
                     isCurrent
-                      ? 'bg-[#7655C9] text-white shadow-xs'
+                      ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-xs'
                       : term.status === 'completed'
                       ? 'bg-[#DCFCE7] text-[#15803D]'
-                      : 'bg-[#F0EBFA] text-[#7655C9]'
+                      : 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]'
                   }`}
                 >
                   {termBadge}
@@ -56,14 +56,14 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                 <div className="min-w-0">
                   <h4
                     className={`text-sm font-bold truncate leading-snug ${
-                      isCurrent ? 'text-[#7655C9]' : 'text-[#24212D]'
+                      isCurrent ? 'text-[var(--brand-primary,#7655C9)]' : 'text-[#24212D]'
                     }`}
                   >
                     {term.termName}
                   </h4>
                   <p
                     className={`text-xs truncate mt-0.5 ${
-                      isCurrent ? 'text-[#7655C9] font-medium' : 'text-[#777386]'
+                      isCurrent ? 'text-[var(--brand-primary,#7655C9)] font-medium' : 'text-[#777386]'
                     }`}
                   >
                     {term.cycleCode}
@@ -93,7 +93,7 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                     In Progress
                   </span>
                 ) : (
-                  <span className="px-2.5 py-1 bg-[#F0EBFA] text-[#7655C9] text-xs font-semibold rounded-full">
+                  <span className="px-2.5 py-1 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-semibold rounded-full">
                     Upcoming
                   </span>
                 )}
@@ -102,7 +102,7 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => onEditTerm?.(term)}
-                  className="px-3 py-1.5 text-xs font-medium text-[#24212D] bg-white border border-[#EAE7F0] rounded-lg hover:bg-[#F7F6FA] hover:border-[#7655C9]/40 transition-colors shadow-2xs"
+                  className="px-3 py-1.5 text-xs font-medium text-[#24212D] bg-white border border-[#EAE7F0] rounded-lg hover:bg-[#F7F6FA] hover:border-[var(--brand-primary,#7655C9)]/40 transition-colors shadow-2xs"
                 >
                   Edit
                 </button>
@@ -120,7 +120,7 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => onViewTerm?.(term)}
-                    className="px-3 py-1.5 text-xs font-medium text-[#7655C9] bg-white border border-[#EAE7F0] rounded-lg hover:bg-[#F0EBFA] hover:border-[#7655C9]/40 transition-colors shadow-2xs"
+                    className="px-3 py-1.5 text-xs font-medium text-[var(--brand-primary,#7655C9)] bg-white border border-[#EAE7F0] rounded-lg hover:bg-[var(--brand-soft,#F0EBFA)] hover:border-[var(--brand-primary,#7655C9)]/40 transition-colors shadow-2xs"
                   >
                     View
                   </button>

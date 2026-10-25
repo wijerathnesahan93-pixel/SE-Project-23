@@ -52,7 +52,7 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center font-bold">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center font-bold">
               <UserCheck size={18} />
             </div>
             <div>
@@ -98,11 +98,11 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
                       key={teacher.id}
                       onClick={() => setSelectedTeacherId(teacher.id)}
                       className={`p-3 flex items-center justify-between cursor-pointer transition-colors ${
-                        isSelected ? 'bg-[#F0EBFA]/60 font-semibold' : 'hover:bg-[#FAF9FD]'
+                        isSelected ? 'bg-[var(--brand-soft,#F0EBFA)]/60 font-semibold' : 'hover:bg-[#FAF9FD]'
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-[#F0EBFA] text-[#7655C9] font-bold text-xs flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-full bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] font-bold text-xs flex items-center justify-center shrink-0">
                           {initials}
                         </div>
                         <div>
@@ -114,7 +114,7 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
                       <div
                         className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors ${
                           isSelected
-                            ? 'border-[#7655C9] bg-[#7655C9] text-white'
+                            ? 'border-[var(--brand-primary,#7655C9)] bg-[var(--brand-primary,#7655C9)] text-white'
                             : 'border-[#D1CADF] bg-white'
                         }`}
                       >
@@ -157,7 +157,7 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
                 type="button"
                 onClick={handleSave}
                 disabled={!selectedTeacherId && !subject.teacherId}
-                className="px-5 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
+                className="px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
               >
                 Save Allocation
               </button>

@@ -31,7 +31,7 @@ export const UserTable: React.FC<UserTableProps> = ({
     switch (role) {
       case 'STUDENT':
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#F0EBFA] text-[#7655C9]">
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]">
             Student
           </span>
         );
@@ -49,13 +49,13 @@ export const UserTable: React.FC<UserTableProps> = ({
         );
       case 'ADMIN':
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#F0EBFA] text-[#7655C9]">
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]">
             Administrator
           </span>
         );
       default:
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#F0EBFA] text-[#7655C9]">
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]">
             User
           </span>
         );
@@ -65,15 +65,15 @@ export const UserTable: React.FC<UserTableProps> = ({
   const getAvatarBg = (role: UserRoleType) => {
     switch (role) {
       case 'STUDENT':
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       case 'TEACHER':
         return 'bg-[#FFF3E4] text-[#C88724]';
       case 'PARENT':
         return 'bg-[#EAF5EE] text-[#25855A]';
       case 'ADMIN':
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       default:
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
     }
   };
 
@@ -101,7 +101,7 @@ export const UserTable: React.FC<UserTableProps> = ({
               <tr>
                 <td colSpan={6} className="py-16 text-center">
                   <div className="flex flex-col items-center justify-center gap-2.5">
-                    <div className="w-13 h-13 rounded-2xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center mb-1">
+                    <div className="w-13 h-13 rounded-2xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center mb-1">
                       <Users size={24} className="stroke-[1.75]" />
                     </div>
                     <p className="font-bold text-base text-[#24212D]">
@@ -113,7 +113,7 @@ export const UserTable: React.FC<UserTableProps> = ({
                     {onCreateClick && (
                       <button
                         onClick={onCreateClick}
-                        className="mt-2 px-4 py-2 bg-[#7655C9] text-white rounded-xl text-xs font-bold hover:bg-[#6543B5] transition-colors"
+                        className="mt-2 px-4 py-2 bg-[var(--brand-primary,#7655C9)] text-white rounded-xl text-xs font-bold hover:bg-[var(--brand-strong,#6543B5)] transition-colors"
                       >
                         + Create First User
                       </button>
@@ -145,7 +145,7 @@ export const UserTable: React.FC<UserTableProps> = ({
                           <span className="font-bold text-[13.5px] text-[#24212D] truncate">
                             {user.firstName} {user.lastName}
                           </span>
-                          <span className="text-[11px] font-semibold text-[#7655C9] mt-0.5">
+                          <span className="text-[11px] font-semibold text-[var(--brand-primary,#7655C9)] mt-0.5">
                             ID: {user.userCode}
                           </span>
                         </div>
@@ -261,7 +261,7 @@ export const UserTable: React.FC<UserTableProps> = ({
               onClick={() => onPageChange?.(p)}
               className={`w-8 h-8 rounded-lg text-xs font-bold flex items-center justify-center transition-colors ${
                 p === currentPage
-                  ? 'bg-[#7655C9] text-white shadow-2xs'
+                  ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-2xs'
                   : 'bg-white border border-[#EAE7F0] text-[#24212D] hover:bg-[#F7F6FA]'
               }`}
             >

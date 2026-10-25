@@ -59,7 +59,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
         return 'bg-[#E0F2FE] text-[#0284C7]';
       case 'purple':
       default:
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
     }
   };
 
@@ -76,7 +76,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3 mb-4">
         {/* Search Input */}
-        <div className="w-full sm:flex-1 flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+        <div className="w-full sm:flex-1 flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl transition-all focus-within:border-[var(--brand-primary,#7655C9)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--brand-ring,rgba(118,85,201,0.2))]">
           <Search size={15} className="text-[#777386] shrink-0" />
           <input
             type="text"
@@ -99,7 +99,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
               setCurrentPage(1);
             }}
             aria-label="Filter students by status"
-            className="w-full appearance-none px-3.5 py-2 pr-9 bg-white border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] cursor-pointer hover:border-[#7655C9]/40 focus:outline-none focus:ring-2 focus:ring-[#7655C9]/10"
+            className="w-full appearance-none px-3.5 py-2 pr-9 bg-white border border-[#EAE7F0] rounded-xl text-xs font-medium text-[#24212D] cursor-pointer hover:border-[var(--brand-primary,#7655C9)]/40 focus:outline-none focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))]"
           >
             <option value="all">Status: All Enrolled Students ({totalEnrolledCount})</option>
             <option value="enrolled">Status: Enrolled Only</option>
@@ -115,7 +115,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
         <button
           type="button"
           onClick={() => setCurrentPage(1)}
-          className="w-full sm:w-auto px-5 py-2 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-xs sm:text-sm font-semibold transition-colors duration-150 shadow-2xs shrink-0"
+          className="w-full sm:w-auto px-5 py-2 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs sm:text-sm font-semibold transition-colors duration-150 shadow-2xs shrink-0"
         >
           Filter
         </button>
@@ -169,7 +169,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
                         <p className="text-xs font-bold text-[#24212D] truncate">
                           {fullName}
                         </p>
-                        <p className="text-[11px] font-medium text-[#7655C9] mt-0.5">
+                        <p className="text-[11px] font-medium text-[var(--brand-primary,#7655C9)] mt-0.5">
                           ID: {student.userCode}
                         </p>
                       </div>
@@ -264,7 +264,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
                   onClick={() => setCurrentPage(page)}
                   className={`w-7 h-7 flex items-center justify-center rounded-md text-xs font-bold transition-colors ${
                     isActive
-                      ? 'bg-[#7655C9] text-white shadow-2xs'
+                      ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-2xs'
                       : 'border border-[#EAE7F0] bg-white text-[#24212D] hover:bg-[#F7F6FA]'
                   }`}
                 >

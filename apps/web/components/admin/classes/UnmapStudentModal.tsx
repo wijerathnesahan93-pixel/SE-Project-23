@@ -51,7 +51,7 @@ export const UnmapStudentModal: React.FC<UnmapStudentModalProps> = ({
         <div className="p-6">
           <p className="text-sm text-[#24212D] leading-relaxed">
             Are you sure you want to unmap{' '}
-            <strong className="text-[#7655C9]">
+            <strong className="text-[var(--brand-primary,#7655C9)]">
               {student.firstName} {student.lastName} ({student.userCode})
             </strong>{' '}
             from <strong className="text-[#24212D]">{classCohortName}</strong>?

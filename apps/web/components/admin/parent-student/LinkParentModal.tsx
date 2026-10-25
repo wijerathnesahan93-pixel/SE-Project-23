@@ -98,7 +98,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-[#EAE7F0] bg-white">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
               <Link2 size={20} className="stroke-[2.2]" />
             </div>
             <div>
@@ -145,7 +145,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
                     if (p.phone) setParentPhone(p.phone);
                   }
                 }}
-                className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2.5 outline-none font-medium transition-all"
+                className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2.5 outline-none font-medium transition-all"
               >
                 <option value="">-- Choose Existing Registered Parent --</option>
                 {candidateParents.map((p) => (
@@ -167,7 +167,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
                     setManualParentName(e.target.value);
                     if (selectedParentId) setSelectedParentId('');
                   }}
-                  className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+                  className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
                 />
               </div>
               <div>
@@ -176,7 +176,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
                   placeholder="Parent Email (e.g. sunil.p@gmail.com)"
                   value={manualParentEmail}
                   onChange={(e) => setManualParentEmail(e.target.value)}
-                  className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+                  className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
                 />
               </div>
             </div>
@@ -187,7 +187,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
                 placeholder="Parent Phone Number (e.g. +94 77 123 4567)"
                 value={parentPhone}
                 onChange={(e) => setParentPhone(e.target.value)}
-                className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+                className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
               />
             </div>
           </div>
@@ -209,7 +209,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
                     <label
                       key={s.id}
                       className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${
-                        isChecked ? 'bg-[#F0EBFA] text-[#7655C9]' : 'hover:bg-white'
+                        isChecked ? 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]' : 'hover:bg-white'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -242,7 +242,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
                 placeholder="Or type student full name (e.g. Kavindi Perera)"
                 value={manualStudentName}
                 onChange={(e) => setManualStudentName(e.target.value)}
-                className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+                className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
               />
             </div>
           </div>
@@ -255,7 +255,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
             <select
               value={academicGroup}
               onChange={(e) => setAcademicGroup(e.target.value)}
-              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[#7655C9] focus:bg-white rounded-xl px-3.5 py-2.5 outline-none font-medium"
+              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2.5 outline-none font-medium"
             >
               <option value="Grade 6">Grade 6</option>
               <option value="Grade 7">Grade 7</option>
@@ -296,7 +296,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6543B5] text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-all disabled:opacity-50"
+              className="px-5 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-xs font-semibold text-white shadow-sm flex items-center gap-1.5 transition-all disabled:opacity-50"
             >
               {isSubmitting ? 'Linking...' : 'Link Parent to Student'}
             </button>

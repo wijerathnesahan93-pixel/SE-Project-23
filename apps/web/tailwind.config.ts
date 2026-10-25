@@ -9,10 +9,10 @@ const config: Config = {
     extend: {
       colors: {
         brand: {
-          DEFAULT: '#7655C9',
-          hover: '#6543B5',
-          soft: '#F0EBFA',
-          pale: '#F8F5FF',
+          DEFAULT: 'var(--brand-primary, #7655C9)',
+          hover: 'var(--brand-strong, #6543B5)',
+          soft: 'var(--brand-soft, #F0EBFA)',
+          pale: 'var(--brand-pale, #F8F5FF)',
         },
         page: '#F7F6FA',
         card: '#FFFFFF',

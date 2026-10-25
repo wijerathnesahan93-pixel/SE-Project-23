@@ -24,7 +24,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
         </div>
         <div>
           <h3 className="font-extrabold text-base text-[#24212D]">
-            Academic Governance & Letterhead Signatory
+            Letterhead & Document Signatory
           </h3>
           <p className="text-xs text-[#777386]">
             Official sign-off authority for academic report cards and transcript verification
@@ -46,7 +46,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
               value={data.signatoryName}
               onChange={(e) => onChange('signatoryName', e.target.value)}
               placeholder="e.g. Dr. K. Liyanage"
-              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all"
+              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
             />
           </div>
 
@@ -60,7 +60,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
               value={data.signatoryTitle}
               onChange={(e) => onChange('signatoryTitle', e.target.value)}
               placeholder="e.g. Director of Academic Affairs & Examinations"
-              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all"
+              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
             />
           </div>
         </div>
@@ -74,7 +74,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
             <select
               value={data.activeAcademicYearId}
               onChange={(e) => onChange('activeAcademicYearId', e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9] transition-all cursor-pointer"
+              className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all cursor-pointer"
             >
               {academicYears.length > 0 ? (
                 academicYears.map((ay) => (
@@ -92,14 +92,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
           </p>
         </div>
 
-        {/* Refined Scope Note Footnote */}
-        <div className="p-3 bg-[#F0EBFA]/60 border border-[#D1CADF] rounded-xl flex items-start gap-2.5 text-xs text-[#7655C9]">
-          <Info size={16} className="shrink-0 mt-0.5 text-[#7655C9]" />
-          <span className="text-[11.5px] leading-relaxed">
-            <strong>System Governance Note:</strong> Institutional profile details are locked to single-campus governance under Cambridge CAIE curriculum standards. Website builders and theme modifications are governed by root institutional policies.
-          </span>
         </div>
-      </div>
     </div>
   );
 };

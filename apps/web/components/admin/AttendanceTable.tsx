@@ -42,7 +42,7 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
               <tr>
                 <td colSpan={5} className="py-12 text-center">
                   <div className="flex flex-col items-center justify-center gap-2">
-                    <div className="w-12 h-12 rounded-2xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center mb-1">
+                    <div className="w-12 h-12 rounded-2xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center mb-1">
                       <Layers size={22} className="stroke-[1.75]" />
                     </div>
                     <p className="font-bold text-sm text-[#24212D]">
@@ -97,7 +97,7 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
                   <td className="py-3.5 px-4 rounded-r-xl border-y border-r border-[#F0EDF5] text-center whitespace-nowrap">
                     <button
                       onClick={() => onViewDetails?.(group)}
-                      className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[#F0EBFA] text-[#7655C9] text-xs font-bold hover:bg-[#E5DBF5] transition-colors"
+                      className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-bold hover:bg-[#E5DBF5] transition-colors"
                     >
                       Details
                     </button>
@@ -116,7 +116,7 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
         </span>
         <button
           onClick={onManageGroups}
-          className="font-bold text-[#7655C9] hover:text-[#6543B5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          className="font-bold text-[var(--brand-primary,#7655C9)] hover:text-[#6543B5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
         >
           <span>Manage All Groups in Module 04</span>
           <ArrowRight size={14} />

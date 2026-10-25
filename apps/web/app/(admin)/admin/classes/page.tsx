@@ -605,7 +605,7 @@ export default function AdminClassesPage() {
             <button
               type="button"
               onClick={() => setIsCreateClassOpen(true)}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0"
+              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0"
             >
               <Plus size={16} />
               <span>Create New Class</span>
@@ -683,7 +683,7 @@ export default function AdminClassesPage() {
             ) : (
               <div className="bg-white border border-[#EAE7F0] rounded-2xl flex-1 flex flex-col items-center justify-center p-12 text-center shadow-2xs min-h-[420px]">
                 {/* Empty State Illustration */}
-                <div className="w-16 h-16 rounded-2xl bg-[#F0EBFA] flex items-center justify-center mb-4">
+                <div className="w-16 h-16 rounded-2xl bg-[var(--brand-soft,#F0EBFA)] flex items-center justify-center mb-4">
                   <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7655C9" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
                     <circle cx="9" cy="7" r="4"/>
@@ -695,12 +695,12 @@ export default function AdminClassesPage() {
                   <>
                     <h3 className="text-base font-bold text-[#24212D]">No Classes Created Yet</h3>
                     <p className="text-xs text-[#777386] mt-1.5 max-w-xs">
-                      Click <strong className="text-[#7655C9]">+ Create New Class</strong> to create your first Cambridge class cohort, then configure terms, subjects and students.
+                      Click <strong className="text-[var(--brand-primary,#7655C9)]">+ Create New Class</strong> to create your first Cambridge class cohort, then configure terms, subjects and students.
                     </p>
                     <button
                       type="button"
                       onClick={() => setIsCreateClassOpen(true)}
-                      className="mt-5 flex items-center gap-2 px-5 py-2.5 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-sm font-bold transition-all shadow-xs"
+                      className="mt-5 flex items-center gap-2 px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-sm font-bold transition-all shadow-xs"
                     >
                       <Plus size={16} />
                       <span>Create First Cambridge Class</span>

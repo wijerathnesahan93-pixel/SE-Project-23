@@ -48,7 +48,7 @@ export const ClassListSidebar: React.FC<ClassListSidebarProps> = ({
 
         {cohorts.length === 0 && (
           <div className="flex flex-col items-center justify-center text-center py-12 px-4 border border-dashed border-[#D9D2ED] rounded-xl bg-[#FAF9FD]">
-            <div className="w-12 h-12 rounded-xl bg-[#F0EBFA] flex items-center justify-center mb-3">
+            <div className="w-12 h-12 rounded-xl bg-[var(--brand-soft,#F0EBFA)] flex items-center justify-center mb-3">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7655C9" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="3" width="20" height="14" rx="2"/>
                 <path d="M8 21h8"/>
@@ -57,7 +57,7 @@ export const ClassListSidebar: React.FC<ClassListSidebarProps> = ({
             </div>
             <p className="text-sm font-bold text-[#24212D]">No Classes Yet</p>
             <p className="text-xs text-[#777386] mt-1 leading-relaxed">
-              Use <strong className="text-[#7655C9]">+ Create New Class</strong> to add your first LMS class cohort.
+              Use <strong className="text-[var(--brand-primary,#7655C9)]">+ Create New Class</strong> to add your first LMS class cohort.
             </p>
           </div>
         )}

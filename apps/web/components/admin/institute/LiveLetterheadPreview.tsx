@@ -14,7 +14,7 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
       {/* Header with live indicator */}
       <div className="flex items-center justify-between pb-3 border-b border-[#F0EDF5]">
         <div className="flex items-center gap-2">
-          <Eye size={18} className="text-[#7655C9]" />
+          <Eye size={18} className="text-[var(--brand-primary,#7655C9)]" />
           <h3 className="font-extrabold text-sm text-[#24212D]">
             Official Letterhead Preview
           </h3>
@@ -32,10 +32,10 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
       {/* Realistic Document Paper Container */}
       <div className="bg-[#FAF9FD] border-2 border-dashed border-[#D1CADF] rounded-2xl p-5 sm:p-6 flex flex-col gap-4 shadow-inner">
         {/* Document Letterhead */}
-        <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-[#7655C9]/20">
+        <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-[var(--brand-primary,#7655C9)]/20">
           {/* Logo & School Name */}
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[#7655C9]/20 aspect-square">
+            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[var(--brand-primary,#7655C9)] to-[var(--brand-strong,#5939A8)] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[var(--brand-primary,#7655C9)]/20 aspect-square">
               {data.logoUrl ? (
                 <img
                   src={data.logoUrl}
@@ -54,7 +54,7 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
               <h4 className="text-base sm:text-lg font-black text-[#24212D] tracking-tight leading-tight">
                 {data.name || 'LPF Academy of Higher Education'}
               </h4>
-              <p className="text-[11px] text-[#7655C9] italic font-medium mt-0.5">
+              <p className="text-[11px] text-[var(--brand-primary,#7655C9)] italic font-medium mt-0.5">
                 &ldquo;{data.motto || 'Inspiring Academic Excellence, Fostering Global Competence'}&rdquo;
               </p>
               <div className="text-[10px] text-[#777386] mt-1 space-y-0.5">
@@ -72,7 +72,7 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
 
           {/* Accreditation Seal */}
           <div className="hidden sm:flex flex-col items-end text-right shrink-0">
-            <span className="font-mono text-[9.5px] font-bold text-[#7655C9] px-2 py-0.5 rounded bg-white border border-[#E0D5F7]">
+            <span className="font-mono text-[9.5px] font-bold text-[var(--brand-primary,#7655C9)] px-2 py-0.5 rounded bg-white border border-[#E0D5F7]">
               {data.registrationNumber || 'LK-042 / CAIE'}
             </span>
             <span className="text-[9px] text-[#777386] mt-1 font-semibold uppercase tracking-wider">
@@ -87,7 +87,7 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
             <span className="font-bold text-[#24212D] uppercase tracking-wider">
               Official Academic Progress Report
             </span>
-            <span className="font-mono font-bold text-[#7655C9]">
+            <span className="font-mono font-bold text-[var(--brand-primary,#7655C9)]">
               {data.activeYearName || 'Academic Year 2026'}
             </span>
           </div>
@@ -132,7 +132,7 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
             </div>
 
             <div className="text-right">
-              <div className="w-28 h-6 border-b border-[#24212D]/40 ml-auto mb-1 flex items-center justify-center italic text-[11px] text-[#7655C9] font-serif">
+              <div className="w-28 h-6 border-b border-[#24212D]/40 ml-auto mb-1 flex items-center justify-center italic text-[11px] text-[var(--brand-primary,#7655C9)] font-serif">
                 {data.signatoryName?.split(' ')[1] || 'Liyanage'}
               </div>
               <p className="text-[10px] font-bold text-[#24212D] leading-tight">

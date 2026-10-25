@@ -222,7 +222,7 @@ export default function InstituteProfilePage() {
                 Institute Profile & Brand Identity
               </h1>
               <p className="text-xs sm:text-sm text-[#777386] mt-1 font-medium">
-                Manage official institutional branding, contact lines, and academic governance
+                Manage institute details, contact information, official logo, and primary theme color.
               </p>
             </div>
 

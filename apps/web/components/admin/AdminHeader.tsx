@@ -48,7 +48,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
       {/* Right: Search + Active Period + Notifications + Profile Pill */}
       <div className="flex items-center gap-3.5 shrink-0">
         {/* Search Input Box */}
-        <div className="hidden md:flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl w-60 lg:w-72 transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+        <div className="hidden md:flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl w-60 lg:w-72 transition-all focus-within:border-[var(--brand-primary,#7655C9)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--brand-ring,rgba(118,85,201,0.2))]">
           <Search size={15} className="text-[#777386] shrink-0" />
           <input
             type="text"
@@ -69,7 +69,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
 
         {/* User Profile Pill */}
         <div className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 bg-white border border-[#EAE7F0] rounded-full hover:bg-[#F7F6FA] cursor-pointer transition-colors shadow-2xs">
-          <div className="w-7 h-7 rounded-full bg-[#7655C9] text-white flex items-center justify-center font-bold text-[11px] shrink-0">
+          <div className="w-7 h-7 rounded-full bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-bold text-[11px] shrink-0">
             {user.initials}
           </div>
           <span className="text-xs font-semibold text-[#24212D] hidden sm:inline">

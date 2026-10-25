@@ -16,7 +16,7 @@ export const KpiStatsGrid: React.FC<KpiStatsGridProps> = ({
     switch (type) {
       case 'students':
         return (
-          <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
             <User size={19} className="stroke-[1.75]" />
           </div>
         );
@@ -34,13 +34,13 @@ export const KpiStatsGrid: React.FC<KpiStatsGridProps> = ({
         );
       case 'groups':
         return (
-          <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
             <BookOpen size={19} className="stroke-[1.75]" />
           </div>
         );
       default:
         return (
-          <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
             <Layers size={19} className="stroke-[1.75]" />
           </div>
         );
@@ -54,9 +54,9 @@ export const KpiStatsGrid: React.FC<KpiStatsGridProps> = ({
       case 'warning':
         return 'bg-[#FFF3E4] text-[#C88724]';
       case 'brand':
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       default:
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
     }
   };
 
@@ -76,7 +76,7 @@ export const KpiStatsGrid: React.FC<KpiStatsGridProps> = ({
               </span>
               <span
                 className={`text-2xl font-extrabold tracking-tight leading-none ${
-                  stat.iconType === 'groups' ? 'text-[#7655C9]' : 'text-[#24212D]'
+                  stat.iconType === 'groups' ? 'text-[var(--brand-primary,#7655C9)]' : 'text-[#24212D]'
                 }`}
               >
                 {stat.value}
