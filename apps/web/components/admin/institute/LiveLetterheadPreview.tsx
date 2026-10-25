@@ -26,7 +26,7 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
       </div>
 
       <p className="text-xs text-[#777386] -mt-1">
-        Real-time preview of how your institutional details will appear on generated PDF Transcripts & Term Report Cards.
+        Preview of institutional details on generated PDF transcripts and report cards.
       </p>
 
       {/* Realistic Document Paper Container */}

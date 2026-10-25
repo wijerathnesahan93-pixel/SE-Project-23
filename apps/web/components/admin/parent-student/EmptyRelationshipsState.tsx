@@ -24,7 +24,7 @@ export const EmptyRelationshipsState: React.FC<EmptyRelationshipsStateProps> = (
           No matching parent-student relationships found
         </h3>
         <p className="text-xs text-[#777386] max-w-md mb-6 leading-relaxed">
-          No relationship mappings match your current search query or academic group filter. Try adjusting your search criteria or resetting filters.
+          No relationship mappings match your current filter criteria.
         </p>
         {onResetFilter && (
           <button
@@ -47,7 +47,7 @@ export const EmptyRelationshipsState: React.FC<EmptyRelationshipsStateProps> = (
         No Parent-Student Relationships Mapped Yet
       </h3>
       <p className="text-xs text-[#777386] max-w-md mb-6 leading-relaxed">
-        Connect registered parent accounts with their enrolled children to enable real-time attendance notifications, exam marks access, and academic reports in the Parent Portal.
+        Connect registered parent accounts with their enrolled children to enable portal access.
       </p>
       <button
         onClick={onOpenLinkModal}

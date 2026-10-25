@@ -62,7 +62,6 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#24212D]">Edit Class Cohort</h3>
-              <p className="text-xs text-[#777386]">Update class details and stream</p>
             </div>
           </div>
           <button onClick={onClose} className="p-2 text-[#777386] hover:text-[#24212D] hover:bg-[#F7F6FA] rounded-xl transition-colors">

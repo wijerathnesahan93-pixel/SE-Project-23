@@ -41,9 +41,6 @@ export const DeleteUserConfirmModal: React.FC<DeleteUserConfirmModalProps> = ({
               <h3 className="font-extrabold text-base text-[#24212D]">
                 Permanently Delete User?
               </h3>
-              <p className="text-xs text-[#777386]">
-                This action cannot be undone
-              </p>
             </div>
           </div>
           <button
@@ -79,7 +76,7 @@ export const DeleteUserConfirmModal: React.FC<DeleteUserConfirmModalProps> = ({
         <div className="p-3 bg-[#FCECEF] border border-rose-200 text-[#D95364] rounded-xl text-xs flex flex-col gap-1">
           <span className="font-bold">Permanent Database Deletion</span>
           <p className="text-[11.5px] leading-relaxed text-[#B83E4E]">
-            Deleting this account will permanently erase the user record and cascade-remove all enrolled classes, subject allocations, submissions, and parent links from the PostgreSQL database.
+            This will permanently remove the account, class enrolments, and linked parent associations.
           </p>
         </div>
 

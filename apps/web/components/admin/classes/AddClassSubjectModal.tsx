@@ -233,9 +233,6 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-[#777386] mt-1">
-              Active teachers registered via User Management. Teachers can teach multiple subjects.
-            </p>
           </div>
 
           {/* Actions */}

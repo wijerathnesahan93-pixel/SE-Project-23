@@ -22,7 +22,7 @@ export const InstituteContactCard: React.FC<InstituteContactCardProps> = ({ data
             Campus Location & Contact Lines
           </h3>
           <p className="text-xs text-[#777386]">
-            Official communication channels printed on student reports and school letterheads
+            Printed on student report cards and school letterheads
           </p>
         </div>
       </div>

@@ -185,9 +185,6 @@ export default function AdminDashboardPage() {
               <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#24212D] tracking-tight leading-tight">
                 Administrator Dashboard
               </h1>
-              <p className="text-xs sm:text-sm text-[#777386] mt-1 leading-normal">
-                Overview of enrolled students, teachers, parents, and classes.
-              </p>
             </div>
 
             {/* Academic Year Active Pill removed per administrator specification */}

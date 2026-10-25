@@ -48,9 +48,6 @@ export const UnlinkConfirmModal: React.FC<UnlinkConfirmModalProps> = ({
               <h3 className="text-base font-bold text-[#24212D]">
                 Unlink Relationship
               </h3>
-              <p className="text-xs text-[#777386]">
-                Revoke parent-student association
-              </p>
             </div>
           </div>
           <button

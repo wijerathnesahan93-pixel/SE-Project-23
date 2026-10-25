@@ -105,9 +105,6 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
               <h3 className="text-base font-bold text-[#24212D]">
                 Link Parent to Student
               </h3>
-              <p className="text-xs text-[#777386]">
-                Map verified relationships for parent portal access
-              </p>
             </div>
           </div>
           <button
@@ -197,9 +194,6 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
             <label className="font-bold text-[#24212D] block">
               2. Student(s) to Link <span className="text-[#DC2626]">*</span>
             </label>
-            <p className="text-[11px] text-[#777386]">
-              Select one or multiple enrolled children belonging to this parent.
-            </p>
 
             {candidateStudents.length > 0 && (
               <div className="max-h-36 overflow-y-auto border border-[#EAE7F0] rounded-xl p-2 space-y-1 bg-[#FBFBFE]">

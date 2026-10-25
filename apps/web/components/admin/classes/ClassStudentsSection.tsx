@@ -133,7 +133,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
                 Email Address
               </th>
               <th className="py-2.5 px-3 w-[18%] text-[11px] font-bold text-[#777386] uppercase tracking-wider whitespace-nowrap">
-                RFID Card UID
+                Digital QR Token
               </th>
               <th className="py-2.5 px-3 w-[14%] text-[11px] font-bold text-[#777386] uppercase tracking-wider text-center whitespace-nowrap">
                 Status

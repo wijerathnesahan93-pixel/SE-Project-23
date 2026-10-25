@@ -331,7 +331,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             Brand Identity & System-Wide Appearance
           </h3>
           <p className="text-xs text-[#777386]">
-            Name and logo automatically synchronize across Login Screen, Admin Sidebar, and Transcripts
+            Synchronizes across Login Screen, Admin Sidebar, and Transcripts
           </p>
         </div>
       </div>
@@ -469,7 +469,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                 <p className="text-xs text-[#777386]">
                   {fileMeta
                     ? `Size: ${fileMeta.size} • Transparent PNG output`
-                    : 'Upload PNG, JPG, or SVG • Background is automatically removed'}
+                    : 'Upload PNG, JPG, or SVG (Max 5MB)'}
                 </p>
 
                 {/* Background Removal Revert Option */}
@@ -555,7 +555,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                   </span>
                 </div>
                 <p className="text-[11px] text-[#777386] mt-1">
-                  Controls buttons, active navigation indicators, focus rings, and the Login screen theme
+                  Applies to buttons, active navigation indicators, and accents
                 </p>
               </div>
             </div>

@@ -111,7 +111,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       email: email.trim().toLowerCase(),
       role,
       allocationPrimary: allocPrimary,
-      allocationSecondary: (role === 'STUDENT' && rfidUid.trim()) ? `RFID UID: ${rfidUid.trim()}` : undefined,
+      allocationSecondary: (role === 'STUDENT' && rfidUid.trim()) ? `Digital QR: ${rfidUid.trim()}` : undefined,
       status: 'ACTIVE',
       password,
       classId,
@@ -152,9 +152,6 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               <h3 className="font-extrabold text-base text-[#24212D]">
                 Register New User Account
               </h3>
-              <p className="text-xs text-[#777386]">
-                Add a verified account to LPF IntelliLearn with auto-allocation
-              </p>
             </div>
           </div>
           <button
@@ -357,7 +354,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#24212D] mb-1">
-                  RFID UID (Smart Card)
+                  Digital QR Token / Code
                 </label>
                 <input
                   type="text"

@@ -27,7 +27,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
             Letterhead & Document Signatory
           </h3>
           <p className="text-xs text-[#777386]">
-            Official sign-off authority for academic report cards and transcript verification
+            Authorized sign-off authority for academic reports and transcripts
           </p>
         </div>
       </div>
@@ -88,7 +88,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
             </select>
           </div>
           <p className="text-[11px] text-[#777386] mt-1">
-            Determines the active curriculum cycle for class rosters, terms, assignments and attendance.
+            Active curriculum cycle for class rosters, terms, and attendance.
           </p>
         </div>
 

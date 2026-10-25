@@ -26,11 +26,8 @@ export const ClassListSidebar: React.FC<ClassListSidebarProps> = ({
       {/* Header */}
       <div className="mb-4">
         <h3 className="text-base font-bold text-[#24212D]">
-          Created LMS Classes ({countDisplay})
+          Class Cohorts ({countDisplay})
         </h3>
-        <p className="text-xs text-[#777386] mt-0.5">
-          Click a class to view terms and students
-        </p>
       </div>
 
       {/* Cohorts List */}
@@ -57,7 +54,7 @@ export const ClassListSidebar: React.FC<ClassListSidebarProps> = ({
             </div>
             <p className="text-sm font-bold text-[#24212D]">No Classes Yet</p>
             <p className="text-xs text-[#777386] mt-1 leading-relaxed">
-              Use <strong className="text-[var(--brand-primary,#7655C9)]">+ Create New Class</strong> to add your first LMS class cohort.
+              Click <strong className="text-[var(--brand-primary,#7655C9)]">+ Create New Class</strong> to add a cohort.
             </p>
           </div>
         )}

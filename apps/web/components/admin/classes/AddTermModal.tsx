@@ -80,8 +80,8 @@ export const AddTermModal: React.FC<AddTermModalProps> = ({
               <h3 className="text-base font-bold text-[#24212D]">
                 Add Academic Term
               </h3>
-              <p className="text-xs text-[#777386]">
-                Configure term for: {classCohortName}
+              <p className="text-xs font-semibold text-[var(--brand-primary,#7655C9)]">
+                {classCohortName}
               </p>
             </div>
           </div>

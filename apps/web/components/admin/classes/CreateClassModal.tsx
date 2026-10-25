@@ -190,9 +190,6 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
               <h3 className="text-base font-bold text-[#24212D]">
                 Create Cambridge Class Cohort
               </h3>
-              <p className="text-xs text-[#777386]">
-                Configure class under Cambridge CAIE curriculum with initial subjects
-              </p>
             </div>
           </div>
           <button
@@ -421,9 +418,6 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                 })
               )}
             </div>
-            <p className="text-[11px] text-[#777386] mt-1">
-              You can also add more subjects or assign teachers anytime from the class detail panel.
-            </p>
           </div>
 
           {/* Action Footer */}

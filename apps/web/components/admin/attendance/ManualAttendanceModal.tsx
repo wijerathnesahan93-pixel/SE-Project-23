@@ -64,7 +64,6 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
         <div className="p-5 border-b border-[#F0EDF5] flex items-center justify-between bg-[#FAF9FD]/60">
           <div>
             <h3 className="text-base font-bold text-[#24212D]">Record Manual Attendance / Excuse</h3>
-            <p className="text-xs text-[#777386]">Override turnstile status with admin authorization</p>
           </div>
           <button
             type="button"

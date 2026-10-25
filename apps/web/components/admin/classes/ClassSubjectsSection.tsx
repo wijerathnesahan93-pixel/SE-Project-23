@@ -32,9 +32,6 @@ export const ClassSubjectsSection: React.FC<ClassSubjectsSectionProps> = ({
               {subjects.length} Subjects
             </span>
           </div>
-          <p className="text-xs text-[#777386] mt-0.5">
-            Cambridge CAIE Syllabus • One teacher can teach multiple subjects across classes
-          </p>
         </div>
 
         <button
@@ -55,7 +52,7 @@ export const ClassSubjectsSection: React.FC<ClassSubjectsSectionProps> = ({
           </div>
           <h4 className="text-sm font-bold text-[#24212D]">No Subjects Assigned to this Class Yet</h4>
           <p className="text-xs text-[#777386] max-w-sm mt-1">
-            Add standard Cambridge subjects to <strong>{classTitle}</strong> and assign teaching faculty members.
+            Add subjects to <strong>{classTitle}</strong> and assign teaching faculty.
           </p>
           <button
             type="button"

@@ -237,7 +237,6 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-[#24212D]">Webcam Student QR Scanner</h3>
-              <p className="text-[11px] text-[#777386]">Scan student digital ID or QR barcode</p>
             </div>
           </div>
 

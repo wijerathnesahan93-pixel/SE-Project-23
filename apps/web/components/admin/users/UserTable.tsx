@@ -108,7 +108,7 @@ export const UserTable: React.FC<UserTableProps> = ({
                       No user accounts registered yet
                     </p>
                     <p className="text-xs text-[#777386] max-w-md">
-                      The user directory is currently fresh and clean. Click the "+ Create User" button above to register your first student, teacher, or parent account.
+                      No user accounts registered. Click the "+ Create User" button above to register an account.
                     </p>
                     {onCreateClick && (
                       <button
@@ -171,7 +171,7 @@ export const UserTable: React.FC<UserTableProps> = ({
                         {user.allocationSecondary && (
                           <span
                             className={`text-[11px] mt-0.5 ${
-                              user.allocationSecondary.includes('RFID UID')
+                              user.allocationSecondary.includes('RFID UID') || user.allocationSecondary.includes('Digital QR')
                                 ? 'text-[#218358] font-semibold'
                                 : user.allocationSecondary.includes('Single Child')
                                 ? 'text-[#6673CC] font-medium'

@@ -597,9 +597,6 @@ export default function AdminClassesPage() {
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
                 Classes, Terms and Enrolments
               </h1>
-              <p className="text-xs sm:text-sm text-[#777386] mt-1 font-medium">
-                Cambridge Curriculum (Years 1–13) • Class Cohorts, Subjects, Faculty Allocation & Student Rosters
-              </p>
             </div>
 
             <button
@@ -710,7 +707,7 @@ export default function AdminClassesPage() {
                   <>
                     <h3 className="text-base font-bold text-[#24212D]">No Class Selected</h3>
                     <p className="text-xs text-[#777386] mt-1.5">
-                      Select a class cohort from the list on the left to view its terms, subjects, and enrolled students.
+                      Select a class cohort to view terms, subjects, and students.
                     </p>
                   </>
                 )}

@@ -49,7 +49,7 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
                       No academic groups configured yet
                     </p>
                     <p className="text-xs text-[#777386] max-w-sm">
-                      Once academic levels, streams, and groups are configured in the system, student turnouts and attendance averages will be displayed here automatically.
+                      Turnouts will appear once class cohorts are active.
                     </p>
                   </div>
                 </td>
@@ -118,7 +118,7 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
           onClick={onManageGroups}
           className="font-bold text-[var(--brand-primary,#7655C9)] hover:text-[#6543B5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <span>Manage All Groups in Module 04</span>
+          <span>Manage Classes & Cohorts</span>
           <ArrowRight size={14} />
         </button>
       </div>

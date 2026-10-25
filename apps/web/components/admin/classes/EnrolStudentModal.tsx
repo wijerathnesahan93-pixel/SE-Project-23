@@ -245,7 +245,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     ✓ Selected: {selectedStudent.firstName} {selectedStudent.lastName} ({selectedStudent.userCode})
                   </p>
                   <p className="text-[#777386] text-[11px]">
-                    RFID Card UID: <strong className="text-[#24212D] font-mono">{selectedStudent.rfidUid || 'Will be assigned'}</strong>
+                    Digital QR: <strong className="text-[#24212D] font-mono">{selectedStudent.rfidUid || 'Auto-generated'}</strong>
                   </p>
                 </div>
               )}
@@ -313,7 +313,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider flex items-center justify-between">
-                    <span>RFID Card UID</span>
+                    <span>Digital QR Token</span>
                     <span className="text-[10px] text-[var(--brand-primary,#7655C9)] lowercase font-normal flex items-center gap-1">
                       <CreditCard size={11} /> Auto-scanned
                     </span>

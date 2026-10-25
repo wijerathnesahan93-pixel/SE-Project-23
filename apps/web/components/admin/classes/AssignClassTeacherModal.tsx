@@ -125,9 +125,6 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
                 })
               )}
             </div>
-            <p className="text-[11px] text-[#777386] mt-2">
-              Note: Teachers can be assigned to multiple subjects and multiple classes without conflict.
-            </p>
           </div>
 
           {/* Action Footer */}

@@ -79,8 +79,8 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
               <h3 className="font-extrabold text-base text-[#24212D]">
                 Edit User Details
               </h3>
-              <p className="text-xs text-[#777386]">
-                Modify account settings for ID: {user.userCode}
+              <p className="text-xs text-[#777386] font-mono">
+                ID: {user.userCode}
               </p>
             </div>
           </div>

@@ -221,9 +221,6 @@ export default function InstituteProfilePage() {
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
                 Institute Profile & Brand Identity
               </h1>
-              <p className="text-xs sm:text-sm text-[#777386] mt-1 font-medium">
-                Manage institute details, contact information, official logo, and primary theme color.
-              </p>
             </div>
 
             <button

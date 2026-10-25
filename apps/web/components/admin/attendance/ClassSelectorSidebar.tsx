@@ -35,7 +35,6 @@ export const ClassSelectorSidebar: React.FC<ClassSelectorSidebarProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-[#24212D]">Academic Batches</h2>
-              <p className="text-[11px] text-[#777386]">Select class to view attendance</p>
             </div>
           </div>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FAF9FD] text-[#555062] border border-[#EAE7F0]">

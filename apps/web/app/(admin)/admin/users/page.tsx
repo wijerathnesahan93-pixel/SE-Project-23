@@ -317,9 +317,6 @@ export default function UserManagementPage() {
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
                 User Management
               </h1>
-              <p className="text-xs sm:text-sm text-[#777386] mt-1 font-medium">
-                Register, manage and verify system access for Students, Teachers, Parents and Admins
-              </p>
             </div>
 
             <button

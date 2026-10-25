@@ -64,9 +64,6 @@ export const EditTermModal: React.FC<EditTermModalProps> = ({
               <h3 className="text-base font-bold text-[#24212D]">
                 Edit Academic Term
               </h3>
-              <p className="text-xs text-[#777386]">
-                Configure term schedule and status
-              </p>
             </div>
           </div>
           <button
