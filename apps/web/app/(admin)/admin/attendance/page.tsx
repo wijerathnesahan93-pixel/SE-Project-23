@@ -84,43 +84,8 @@ export default function AdminAttendancePage() {
       }
     } catch (err) {
       console.error('Failed to load classes from API:', err);
-      // Resilient fallback mock classes if API fails
-      const fallbackClasses: AcademicClass[] = [
-        {
-          id: 'grp_maths_al',
-          name: '2026 Combined Maths Batch',
-          level_name: 'Cambridge Advanced (A/L Stream)',
-          student_count: 10,
-          average_percentage: 89.3,
-          eligible_count: 8,
-          at_risk_count: 2,
-          present_today_count: 1,
-        },
-        {
-          id: 'grp_bio_al',
-          name: '2026 A/L Bio Science Class',
-          level_name: 'Cambridge Advanced (A/L Stream)',
-          student_count: 6,
-          average_percentage: 85.0,
-          eligible_count: 4,
-          at_risk_count: 2,
-          present_today_count: 0,
-        },
-        {
-          id: 'grp_igcse_10',
-          name: 'Year 10-A Cambridge IGCSE',
-          level_name: 'Cambridge Upper Secondary (IGCSE)',
-          student_count: 5,
-          average_percentage: 89.5,
-          eligible_count: 4,
-          at_risk_count: 1,
-          present_today_count: 1,
-        },
-      ];
-      setClasses(fallbackClasses);
-      if (!selectedClassId) {
-        setSelectedClassId('grp_maths_al');
-      }
+      setClasses([]);
+      setSelectedClassId('');
     } finally {
       setIsLoadingClasses(false);
     }
@@ -343,7 +308,7 @@ export default function AdminAttendancePage() {
                 </>
               ) : (
                 <div className="bg-white rounded-2xl border border-[#EAE7F0] p-12 text-center text-[#777386]">
-                  Please select an academic class to view attendance records.
+                  No academic classes configured yet. Create a class cohort in Classes &amp; Enrolments to track attendance.
                 </div>
               )}
             </div>
