@@ -1894,20 +1894,27 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
       return res.status(400).json({ success: false, message: 'Valid studentId or registered QR code is required' });
     }
 
-    if (!date) {
-      date = new Date().toISOString().split('T')[0];
-    }
+    // Retrieve student name and admission info
+    const userRes = await query(`SELECT first_name, last_name, email FROM users WHERE id = $1`, [studentId]);
+    const studentUser = userRes.rows[0];
+    const studentName = studentUser ? `${studentUser.first_name} ${studentUser.last_name}` : 'Student';
+    const admissionNo = `LPF-ST-${studentId.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`;
 
-    const recordId = `att_${studentId}_${date}`;
-    await query(`
+    const targetDate = date && date !== 'today' ? date : null;
+    const recordId = `att_${studentId}_${Date.now()}`;
+
+    const upsertRes = await query(`
       INSERT INTO attendance_records (id, student_id, date, status, source, remarks, recorded_at)
-      VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+      VALUES ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, $6, CURRENT_TIMESTAMP)
       ON CONFLICT (student_id, date) DO UPDATE 
       SET status = EXCLUDED.status, 
           source = EXCLUDED.source, 
           remarks = EXCLUDED.remarks, 
-          recorded_at = CURRENT_TIMESTAMP;
-    `, [recordId, studentId, date, status, source, remarks || null]);
+          recorded_at = CURRENT_TIMESTAMP
+      RETURNING id, student_id, date, status, source, remarks, recorded_at;
+    `, [recordId, studentId, targetDate, status, source, remarks || null]);
+
+    const record = upsertRes.rows[0];
 
     // Audit log
     await query(`
@@ -1916,14 +1923,23 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
     `, [
       `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       req.user?.id || 'usr_admin_01',
-      recordId,
-      JSON.stringify({ studentId, date, status, source, remarks }),
+      record.id,
+      JSON.stringify({ studentId, date: record.date, status, source, remarks }),
     ]);
 
     res.json({
       success: true,
       message: 'Attendance record updated successfully',
-      data: { recordId, studentId, date, status, source, remarks },
+      data: {
+        recordId: record.id,
+        studentId,
+        studentName,
+        admissionNo,
+        date: record.date,
+        status,
+        source,
+        remarks,
+      },
     });
   } catch (err) {
     next(err);

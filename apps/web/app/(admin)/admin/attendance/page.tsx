@@ -81,18 +81,17 @@ export default function AdminAttendancePage() {
           setSelectedTermId(res.data.terms[0].id);
         }
         // Auto-select first class if none selected
-        if (!selectedClassId && res.data.classes.length > 0) {
-          setSelectedClassId(res.data.classes[0].id);
+        if (res.data.classes.length > 0) {
+          setSelectedClassId((prev) => prev || res.data.classes[0].id);
         }
       }
     } catch (err) {
       console.error('Failed to load classes from API:', err);
       setClasses([]);
-      setSelectedClassId('');
     } finally {
       setIsLoadingClasses(false);
     }
-  }, [selectedClassId]);
+  }, []);
 
   // 2. Fetch Selected Class Roster and Detailed Attendance
   const loadClassRoster = useCallback(async (classId: string) => {
@@ -373,12 +372,11 @@ export default function AdminAttendancePage() {
         classNameTitle={currentClass?.name}
         onSimulateScan={async (student) => {
           try {
-            await fetch('/api/v1/admin/attendance/mark?preview=true', {
+            await fetchAPI<any>('/admin/attendance/mark', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 studentId: student.student_id,
-                date: new Date().toISOString().split('T')[0],
+                qrCode: student.rfid_card_uid,
                 status: 'PRESENT',
                 source: 'QR_WEBCAM',
                 remarks: `Student QR Badge Simulation (${student.rfid_card_uid})`,

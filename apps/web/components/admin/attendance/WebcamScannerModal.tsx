@@ -14,6 +14,7 @@ import {
   Keyboard
 } from 'lucide-react';
 import jsQR from 'jsqr';
+import { fetchAPI } from '@/lib/api';
 import { StudentAttendance } from './types';
 
 interface WebcamScannerModalProps {
@@ -49,6 +50,9 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
     time: string;
   } | null>(null);
 
+  // Scan error feedback state
+  const [scanError, setScanError] = useState<string | null>(null);
+
   // Play audio chime using Web Audio API (Zero external assets needed)
   const playSuccessBeep = useCallback(() => {
     if (!soundEnabled) return;
@@ -78,9 +82,11 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
   const handleCodeDetected = useCallback(async (codeString: string) => {
     if (!codeString || isScanning) return;
     setIsScanning(true);
+    setScanError(null);
 
-    // Try matching student by RFID/QR UID, admissionNo, or student ID
     const cleanCode = codeString.trim();
+
+    // Match locally if available to obtain studentId upfront
     const matched = students.find((s) =>
       (s.rfid_card_uid && s.rfid_card_uid.toLowerCase() === cleanCode.toLowerCase()) ||
       (s.admissionNo && s.admissionNo.toLowerCase() === cleanCode.toLowerCase()) ||
@@ -88,79 +94,53 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       `${s.first_name} ${s.last_name}`.toLowerCase() === cleanCode.toLowerCase()
     );
 
-    if (matched) {
-      playSuccessBeep();
-      const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-
-      setScannedStudent({
-        name: `${matched.first_name} ${matched.last_name}`,
-        admissionNo: matched.admissionNo,
-        qrToken: matched.rfid_card_uid,
-        time: nowStr,
+    try {
+      // Always call the backend via fetchAPI to route to Express API port with auth headers
+      const res = await fetchAPI<any>('/admin/attendance/mark', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: matched?.student_id,
+          qrCode: cleanCode,
+          status: 'PRESENT',
+          source: 'QR_WEBCAM',
+          remarks: `Webcam QR Scan • Terminal Gate A (${cleanCode})`,
+        }),
       });
 
-      try {
-        await fetch('/api/v1/admin/attendance/mark?preview=true', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            studentId: matched.student_id,
-            qrCode: cleanCode,
-            date: new Date().toISOString().split('T')[0],
-            status: 'PRESENT',
-            source: 'QR_WEBCAM',
-            remarks: `Webcam QR Scan • Terminal Gate A (${cleanCode})`,
-          }),
+      if (res.success && res.data) {
+        playSuccessBeep();
+        const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+        setScannedStudent({
+          name: res.data.studentName || (matched ? `${matched.first_name} ${matched.last_name}` : cleanCode),
+          admissionNo: res.data.admissionNo || matched?.admissionNo || res.data.studentId || 'STUDENT',
+          qrToken: cleanCode,
+          time: nowStr,
         });
 
         onAttendanceMarked();
-      } catch (err) {
-        console.error('Failed to post attendance scan:', err);
-      }
 
-      // Keep success badge visible for 2.5 seconds then resume scanning
+        // Keep success badge visible for 2.5 seconds then resume scanning
+        setTimeout(() => {
+          setScannedStudent(null);
+          setIsScanning(false);
+        }, 2500);
+      } else {
+        const errorMsg = (res as any).error?.message || (res as any).message || 'Invalid or unregistered QR code.';
+        console.warn('QR attendance rejected:', errorMsg);
+        setScanError(errorMsg);
+        setTimeout(() => {
+          setScanError(null);
+          setIsScanning(false);
+        }, 2500);
+      }
+    } catch (err: any) {
+      console.error('Failed to post attendance scan:', err);
+      setScanError(err.message || 'Connection failed while recording attendance.');
       setTimeout(() => {
-        setScannedStudent(null);
+        setScanError(null);
         setIsScanning(false);
       }, 2500);
-    } else {
-      // If not in local array, try resolving via backend
-      try {
-        const res = await fetch('/api/v1/admin/attendance/mark?preview=true', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            qrCode: cleanCode,
-            date: new Date().toISOString().split('T')[0],
-            status: 'PRESENT',
-            source: 'QR_WEBCAM',
-            remarks: `Webcam QR Scan • Terminal Gate A (${cleanCode})`,
-          }),
-        });
-        const d = await res.json();
-        if (d.success) {
-          playSuccessBeep();
-          const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-          setScannedStudent({
-            name: d.data?.studentName || cleanCode,
-            admissionNo: d.data?.studentId || 'STUDENT',
-            qrToken: cleanCode,
-            time: nowStr,
-          });
-          onAttendanceMarked();
-          setTimeout(() => {
-            setScannedStudent(null);
-            setIsScanning(false);
-          }, 2500);
-          return;
-        }
-      } catch (err) {
-        console.warn('Backend QR lookup failed:', err);
-      }
-
-      setTimeout(() => {
-        setIsScanning(false);
-      }, 1500);
     }
   }, [students, isScanning, playSuccessBeep, onAttendanceMarked]);
 
@@ -387,6 +367,21 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
                     </span>
                   </div>
                 )}
+
+                {/* Instant Error Overlay Popup */}
+                {scanError && (
+                  <div className="absolute inset-0 bg-rose-950/90 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center text-white animate-in zoom-in-95 duration-150">
+                    <div className="w-12 h-12 rounded-full bg-rose-500 text-white flex items-center justify-center mb-2 shadow-lg animate-bounce">
+                      <AlertCircle size={26} />
+                    </div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                      Attendance Scan Failed
+                    </span>
+                    <p className="text-xs text-rose-200 mt-1 max-w-xs px-2">
+                      {scanError}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Controls below camera */}
@@ -427,13 +422,22 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (manualCode) handleCodeDetected(manualCode);
+                      if (manualCode) {
+                        handleCodeDetected(manualCode);
+                        setManualCode('');
+                      }
                     }}
                     className="px-4 py-2 bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold rounded-xl hover:opacity-90"
                   >
                     Submit
                   </button>
                 </div>
+                {scanError && (
+                  <p className="text-xs text-rose-600 font-medium mt-1.5">⚠️ {scanError}</p>
+                )}
+                {scannedStudent && (
+                  <p className="text-xs text-emerald-600 font-medium mt-1.5">✓ Marked Present: {scannedStudent.name} ({scannedStudent.admissionNo})</p>
+                )}
               </div>
 
               {/* Quick Sample Students for Viva demonstration */}
