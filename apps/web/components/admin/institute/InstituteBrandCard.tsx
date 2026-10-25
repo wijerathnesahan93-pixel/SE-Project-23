@@ -27,7 +27,7 @@ function removeImageBackground(dataUrl: string): Promise<string> {
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        const maxDimension = 900;
+        const maxDimension = 1200;
         let width = img.naturalWidth || img.width;
         let height = img.naturalHeight || img.height;
 
@@ -399,7 +399,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
               <div
                 onClick={() => fileInputRef.current?.click()}
                 title="Click to choose a logo file"
-                className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl border-2 border-white shadow-md shrink-0 overflow-hidden relative cursor-pointer hover:opacity-95 transition-opacity flex items-center justify-center aspect-square"
+                className="w-22 h-22 sm:w-26 sm:h-26 rounded-2xl border-2 border-white shadow-md shrink-0 overflow-hidden relative cursor-pointer hover:opacity-95 transition-opacity flex items-center justify-center aspect-square"
                 style={{
                   backgroundColor: '#FFFFFF',
                   backgroundImage:

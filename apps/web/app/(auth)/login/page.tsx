@@ -432,17 +432,29 @@ export default function LoginPage() {
           {/* ========================================================================= */}
           <div className="lpf-form-card">
             {/* Dynamic Institute Crest Logo */}
-            <div style={{ marginBottom: 'clamp(12px, 2.2vh, 22px)', alignSelf: 'center' }}>
+            <div
+              style={{
+                marginBottom: 'clamp(14px, 2.6vh, 24px)',
+                alignSelf: 'center',
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                width: '100%',
+              }}
+            >
               {institute.logoUrl ? (
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'LPF Academy Logo'}
                   style={{
                     objectFit: 'contain',
-                    maxWidth: '180px',
-                    maxHeight: 'clamp(70px, 10vh, 105px)',
-                    height: 'auto',
-                    borderRadius: '8px',
+                    maxWidth: '280px',
+                    width: 'auto',
+                    height: 'clamp(100px, 15vh, 150px)',
+                    maxHeight: '150px',
+                    minHeight: '95px',
+                    borderRadius: '12px',
+                    filter: 'drop-shadow(0 4px 14px rgba(118, 85, 201, 0.12))',
                   }}
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).src = '/logo.jpg';
@@ -452,13 +464,14 @@ export default function LoginPage() {
                 <Image
                   src="/logo.jpg"
                   alt="LPF Academy Logo"
-                  width={140}
-                  height={100}
+                  width={180}
+                  height={140}
                   priority
                   style={{
                     objectFit: 'contain',
                     width: 'auto',
-                    height: 'clamp(70px, 10vh, 105px)',
+                    height: 'clamp(100px, 15vh, 150px)',
+                    minHeight: '95px',
                   }}
                 />
               )}
