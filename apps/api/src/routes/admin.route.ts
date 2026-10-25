@@ -389,18 +389,28 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
       [userId, cleanEmail, passwordHash, String(firstName).trim(), String(lastName).trim(), role, (role === 'TEACHER' && subjectId) ? subjectId : null]
     );
 
-    // If RFID UID is present and role === 'STUDENT', insert attendance mapping
-    let rfidUid: string | undefined = undefined;
-    if (allocationSecondary && allocationSecondary.includes('RFID UID:') && role === 'STUDENT') {
-      rfidUid = allocationSecondary.replace('RFID UID:', '').trim();
-    }
+    // Auto-generate or map unique Digital QR Token for Student
+    let qrToken = '';
+    if (role === 'STUDENT') {
+      if (allocationSecondary) {
+        if (allocationSecondary.includes('Digital QR:')) {
+          qrToken = allocationSecondary.replace('Digital QR:', '').trim();
+        } else if (allocationSecondary.includes('RFID UID:')) {
+          qrToken = allocationSecondary.replace('RFID UID:', '').trim();
+        }
+      }
 
-    if (rfidUid && role === 'STUDENT') {
+      if (!qrToken) {
+        const randNum = Math.floor(1000 + Math.random() * 9000);
+        const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+        qrToken = `QR-2026-ST-${randNum}-${randSuffix}`;
+      }
+
       await query(
         `INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
-         VALUES ($1, $2, 'COMMERCIAL_RFID', $3, TRUE)
-         ON CONFLICT (rfid_card_uid) DO NOTHING`,
-        [`map_${crypto.randomUUID().slice(0, 16)}`, userId, rfidUid]
+         VALUES ($1, $2, 'DIGITAL_QR', $3, TRUE)
+         ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id`,
+        [`map_${crypto.randomUUID().slice(0, 16)}`, userId, qrToken]
       );
     }
 
@@ -446,7 +456,7 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
         email: cleanEmail,
         role,
         allocationPrimary: allocationPrimary || '2026 A/L Combined Stream',
-        allocationSecondary: rfidUid ? `RFID UID: ${rfidUid}` : undefined,
+        allocationSecondary: qrToken ? `Digital QR: ${qrToken}` : (allocationSecondary || undefined),
         status: 'ACTIVE',
         createdAt: new Date().toISOString(),
       },
@@ -959,14 +969,24 @@ adminRouter.post('/classes/:id/enrol', async (req: Request, res: Response, next:
       `, [studentId, firstName, lastName, cleanEmail, passwordHash]);
     }
 
-    if (rfidUid && rfidUid.trim()) {
-      const rfidTrim = rfidUid.trim();
-      await query(`
-        INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
-        VALUES ($1, $2, 'COMMERCIAL_RFID', $3, true)
-        ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id
-      `, [`rfid_${Date.now()}`, studentId, rfidTrim]);
+    // Auto-generate or assign unique Digital QR Token
+    let finalQr = rfidUid && rfidUid.trim() ? rfidUid.trim() : '';
+    if (!finalQr) {
+      const existingMap = await query(`SELECT rfid_card_uid FROM attendance_student_mappings WHERE student_id = $1`, [studentId]);
+      if (existingMap.rows.length > 0) {
+        finalQr = existingMap.rows[0].rfid_card_uid;
+      } else {
+        const randNum = Math.floor(1000 + Math.random() * 9000);
+        const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+        finalQr = `QR-2026-ST-${randNum}-${randSuffix}`;
+      }
     }
+
+    await query(`
+      INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
+      VALUES ($1, $2, 'DIGITAL_QR', $3, true)
+      ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id
+    `, [`rfid_${Date.now()}`, studentId, finalQr]);
 
     const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
     const yearId = yrRes.rows[0]?.id || 'ay_2026';
@@ -1847,10 +1867,35 @@ adminRouter.get('/attendance/student/:studentId/history', async (req: Request, r
 // Manually mark attendance, QR scan, or record excuse
 adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { studentId, date, status, source = 'QR_WEBCAM', remarks } = req.body;
+    let { studentId, qrCode, codeString, date, status = 'PRESENT', source = 'QR_WEBCAM', remarks } = req.body;
 
-    if (!studentId || !date || !status) {
-      return res.status(400).json({ success: false, message: 'studentId, date, and status are required' });
+    // Resolve studentId from QR Code / Token if not directly passed
+    if (!studentId && (qrCode || codeString)) {
+      const rawCode = String(qrCode || codeString).trim();
+      const mapRes = await query(
+        `SELECT student_id FROM attendance_student_mappings WHERE UPPER(rfid_card_uid) = UPPER($1) LIMIT 1`,
+        [rawCode]
+      );
+      if (mapRes.rows.length > 0) {
+        studentId = mapRes.rows[0].student_id;
+      } else {
+        // Also check if scanned code is an admissionNo or user ID
+        const userRes = await query(
+          `SELECT id FROM users WHERE id = $1 OR UPPER(email) = UPPER($1) LIMIT 1`,
+          [rawCode]
+        );
+        if (userRes.rows.length > 0) {
+          studentId = userRes.rows[0].id;
+        }
+      }
+    }
+
+    if (!studentId) {
+      return res.status(400).json({ success: false, message: 'Valid studentId or registered QR code is required' });
+    }
+
+    if (!date) {
+      date = new Date().toISOString().split('T')[0];
     }
 
     const recordId = `att_${studentId}_${date}`;

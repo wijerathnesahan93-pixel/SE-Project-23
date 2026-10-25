@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, UserPlus, GraduationCap, BookOpen, UserCheck, Shield } from 'lucide-react';
+import { X, UserPlus, GraduationCap, BookOpen, UserCheck, Shield, Sparkles, QrCode } from 'lucide-react';
 import { UserRoleType, UserAccount } from './types';
 
 export interface DropdownClassOption {
@@ -349,18 +349,31 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </div>
           </div>
 
-          {/* Password & Student-Only RFID UID */}
+          {/* Password & Student-Only Digital QR Token */}
           {role === 'STUDENT' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#24212D] mb-1">
-                  Digital QR Token / Code
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-[#24212D]">
+                    Digital QR Token / Code
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const num = Math.floor(1000 + Math.random() * 9000);
+                      const hex = Math.random().toString(36).substring(2, 5).toUpperCase();
+                      setRfidUid(`QR-2026-ST-${num}-${hex}`);
+                    }}
+                    className="text-[10px] font-bold text-[var(--brand-primary,#7655C9)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles size={11} /> Auto-Generate
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={rfidUid}
                   onChange={(e) => setRfidUid(e.target.value)}
-                  placeholder="e.g. 8849-2041-A"
+                  placeholder="Auto-assigned if left blank"
                   className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all font-mono"
                 />
               </div>

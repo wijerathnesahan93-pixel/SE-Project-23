@@ -352,7 +352,8 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     date DATE NOT NULL,
     status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'ABSENT')),
-    source VARCHAR(20) NOT NULL DEFAULT 'RFID' CHECK (source IN ('RFID', 'MANUAL')),
+    source VARCHAR(50) NOT NULL DEFAULT 'DIGITAL_QR',
+    remarks TEXT,
     external_event_id VARCHAR(100) UNIQUE, -- Idempotency: prevents duplicate webhook inserts
     raw_payload JSONB,
     recorded_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,

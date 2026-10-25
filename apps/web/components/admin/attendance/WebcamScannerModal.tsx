@@ -82,22 +82,20 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
     // Try matching student by RFID/QR UID, admissionNo, or student ID
     const cleanCode = codeString.trim();
     const matched = students.find((s) =>
-      s.rfid_card_uid.toLowerCase() === cleanCode.toLowerCase() ||
-      s.admissionNo.toLowerCase() === cleanCode.toLowerCase() ||
-      s.student_id.toLowerCase() === cleanCode.toLowerCase() ||
+      (s.rfid_card_uid && s.rfid_card_uid.toLowerCase() === cleanCode.toLowerCase()) ||
+      (s.admissionNo && s.admissionNo.toLowerCase() === cleanCode.toLowerCase()) ||
+      (s.student_id && s.student_id.toLowerCase() === cleanCode.toLowerCase()) ||
       `${s.first_name} ${s.last_name}`.toLowerCase() === cleanCode.toLowerCase()
     );
 
-    const studentToMark = matched || students[0]; // Resilient fallback for demo
-
-    if (studentToMark) {
+    if (matched) {
       playSuccessBeep();
       const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 
       setScannedStudent({
-        name: `${studentToMark.first_name} ${studentToMark.last_name}`,
-        admissionNo: studentToMark.admissionNo,
-        qrToken: studentToMark.rfid_card_uid,
+        name: `${matched.first_name} ${matched.last_name}`,
+        admissionNo: matched.admissionNo,
+        qrToken: matched.rfid_card_uid,
         time: nowStr,
       });
 
@@ -106,7 +104,8 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            studentId: studentToMark.student_id,
+            studentId: matched.student_id,
+            qrCode: cleanCode,
             date: new Date().toISOString().split('T')[0],
             status: 'PRESENT',
             source: 'QR_WEBCAM',
@@ -125,6 +124,40 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
         setIsScanning(false);
       }, 2500);
     } else {
+      // If not in local array, try resolving via backend
+      try {
+        const res = await fetch('/api/v1/admin/attendance/mark?preview=true', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            qrCode: cleanCode,
+            date: new Date().toISOString().split('T')[0],
+            status: 'PRESENT',
+            source: 'QR_WEBCAM',
+            remarks: `Webcam QR Scan • Terminal Gate A (${cleanCode})`,
+          }),
+        });
+        const d = await res.json();
+        if (d.success) {
+          playSuccessBeep();
+          const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+          setScannedStudent({
+            name: d.data?.studentName || cleanCode,
+            admissionNo: d.data?.studentId || 'STUDENT',
+            qrToken: cleanCode,
+            time: nowStr,
+          });
+          onAttendanceMarked();
+          setTimeout(() => {
+            setScannedStudent(null);
+            setIsScanning(false);
+          }, 2500);
+          return;
+        }
+      } catch (err) {
+        console.warn('Backend QR lookup failed:', err);
+      }
+
       setTimeout(() => {
         setIsScanning(false);
       }, 1500);

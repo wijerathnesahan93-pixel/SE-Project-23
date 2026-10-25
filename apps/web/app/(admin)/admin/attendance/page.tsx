@@ -15,6 +15,7 @@ import {
   StudentAttendanceLogModal, 
   ManualAttendanceModal,
   WebcamScannerModal,
+  StudentQrBadgeModal,
   AcademicClass,
   StudentAttendance,
   AcademicTerm
@@ -55,6 +56,8 @@ export default function AdminAttendancePage() {
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isExcuseModalOpen, setIsExcuseModalOpen] = useState(false);
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
+  const [selectedStudentForQrBadge, setSelectedStudentForQrBadge] = useState<StudentAttendance | null>(null);
+  const [isQrBadgeModalOpen, setIsQrBadgeModalOpen] = useState(false);
 
   const handleLogout = async () => {
     try {
@@ -303,6 +306,10 @@ export default function AdminAttendancePage() {
                       setSelectedStudentForExcuse(student);
                       setIsExcuseModalOpen(true);
                     }}
+                    onShowQrBadge={(student) => {
+                      setSelectedStudentForQrBadge(student);
+                      setIsQrBadgeModalOpen(true);
+                    }}
                     isLoading={isLoadingRoster}
                   />
                 </>
@@ -351,6 +358,38 @@ export default function AdminAttendancePage() {
           if (selectedClassId) {
             loadClassRoster(selectedClassId);
             loadClasses();
+          }
+        }}
+      />
+
+      {/* Student Printable QR Badge Modal */}
+      <StudentQrBadgeModal
+        isOpen={isQrBadgeModalOpen}
+        onClose={() => {
+          setIsQrBadgeModalOpen(false);
+          setSelectedStudentForQrBadge(null);
+        }}
+        student={selectedStudentForQrBadge}
+        classNameTitle={currentClass?.name}
+        onSimulateScan={async (student) => {
+          try {
+            await fetch('/api/v1/admin/attendance/mark?preview=true', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                studentId: student.student_id,
+                date: new Date().toISOString().split('T')[0],
+                status: 'PRESENT',
+                source: 'QR_WEBCAM',
+                remarks: `Student QR Badge Simulation (${student.rfid_card_uid})`,
+              }),
+            });
+            if (selectedClassId) {
+              loadClassRoster(selectedClassId);
+              loadClasses();
+            }
+          } catch (err) {
+            console.error('Failed to log simulated scan:', err);
           }
         }}
       />

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { X, UserPlus, CreditCard, Search, CheckCircle2, UserCheck } from 'lucide-react';
+import { X, UserPlus, CreditCard, Search, CheckCircle2, UserCheck, QrCode, Sparkles } from 'lucide-react';
 import { EnrolStudentPayload, EnrolledStudent } from './types';
 
 interface EnrolStudentModalProps {
@@ -312,16 +312,25 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider flex items-center justify-between">
-                    <span>Digital QR Token</span>
-                    <span className="text-[10px] text-[var(--brand-primary,#7655C9)] lowercase font-normal flex items-center gap-1">
-                      <CreditCard size={11} /> Auto-scanned
-                    </span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-[#24212D] uppercase tracking-wider">
+                      Digital QR Token
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const num = Math.floor(1000 + Math.random() * 9000);
+                        const hex = Math.random().toString(36).substring(2, 5).toUpperCase();
+                        setRfidUid(`QR-2026-ST-${num}-${hex}`);
+                      }}
+                      className="text-[10px] font-bold text-[var(--brand-primary,#7655C9)] hover:underline inline-flex items-center gap-1 cursor-pointer lowercase"
+                    >
+                      <Sparkles size={11} /> Auto-generate
+                    </button>
+                  </div>
                   <input
                     type="text"
-                    required
-                    placeholder="e.g. 8849-2041-A"
+                    placeholder="Auto-generated if left blank"
                     value={rfidUid}
                     onChange={(e) => setRfidUid(e.target.value)}
                     className="w-full px-3.5 py-2.5 text-xs font-bold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all font-mono"

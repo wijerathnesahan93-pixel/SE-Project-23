@@ -26,6 +26,7 @@ interface StudentAttendanceTableProps {
   onFilterChange: (filter: 'ALL' | 'ELIGIBLE' | 'AT_RISK') => void;
   onViewStudentLog: (student: StudentAttendance) => void;
   onRecordExcuse: (student: StudentAttendance) => void;
+  onShowQrBadge?: (student: StudentAttendance) => void;
   isLoading?: boolean;
 }
 
@@ -37,6 +38,7 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
   onFilterChange,
   onViewStudentLog,
   onRecordExcuse,
+  onShowQrBadge,
   isLoading = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -204,10 +206,15 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
 
                     {/* QR Code Tag */}
                     <td className="py-3 px-2.5 whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-50 border border-gray-200 text-gray-700 text-[10px] font-mono">
-                        <QrCode size={11} className="text-gray-400" />
-                        {student.rfid_card_uid}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onShowQrBadge?.(student)}
+                        title="Click to view and print student QR Badge"
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--brand-soft,#F0EBFA)] hover:bg-[var(--brand-border,#E0D5F7)] border border-[var(--brand-border,#E0D5F7)] text-[var(--brand-primary,#7655C9)] text-[10px] font-mono font-bold transition-all cursor-pointer active:scale-95"
+                      >
+                        <QrCode size={11} className="text-[var(--brand-primary,#7655C9)]" />
+                        <span>{student.rfid_card_uid}</span>
+                      </button>
                     </td>
 
                     {/* Today's Check-in */}
