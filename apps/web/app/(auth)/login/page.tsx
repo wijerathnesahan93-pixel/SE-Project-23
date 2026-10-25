@@ -7,9 +7,11 @@ import Image from 'next/image';
 import { fetchAPI } from '../../../lib/api';
 import { saveAuthSession, getStoredUser, getStoredToken } from '../../../lib/auth';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { useInstitute } from '../../../context/InstituteContext';
 
 export default function LoginPage() {
   const router = useRouter();
+  const { institute } = useInstitute();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -429,20 +431,37 @@ export default function LoginPage() {
           {/* Form Section: Desktop Column 2 / Mobile Card Content                     */}
           {/* ========================================================================= */}
           <div className="lpf-form-card">
-            {/* LPF Academy Crest Logo */}
+            {/* Dynamic Institute Crest Logo */}
             <div style={{ marginBottom: 'clamp(12px, 2.2vh, 22px)', alignSelf: 'center' }}>
-              <Image
-                src="/logo.jpg"
-                alt="LPF Academy Logo"
-                width={140}
-                height={100}
-                priority
-                style={{
-                  objectFit: 'contain',
-                  width: 'auto',
-                  height: 'clamp(70px, 10vh, 105px)',
-                }}
-              />
+              {institute.logoUrl ? (
+                <img
+                  src={institute.logoUrl}
+                  alt={institute.name || 'LPF Academy Logo'}
+                  style={{
+                    objectFit: 'contain',
+                    maxWidth: '180px',
+                    maxHeight: 'clamp(70px, 10vh, 105px)',
+                    height: 'auto',
+                    borderRadius: '8px',
+                  }}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = '/logo.jpg';
+                  }}
+                />
+              ) : (
+                <Image
+                  src="/logo.jpg"
+                  alt="LPF Academy Logo"
+                  width={140}
+                  height={100}
+                  priority
+                  style={{
+                    objectFit: 'contain',
+                    width: 'auto',
+                    height: 'clamp(70px, 10vh, 105px)',
+                  }}
+                />
+              )}
             </div>
 
             {/* Heading */}
@@ -456,7 +475,7 @@ export default function LoginPage() {
                 lineHeight: 1.25,
               }}
             >
-              Welcome to LPF Academy
+              Welcome to {institute.name || 'LPF Academy'}
             </h1>
 
             {/* Subtitle */}
@@ -653,7 +672,7 @@ export default function LoginPage() {
                 width: '100%',
               }}
             >
-              © 2026 LPF Academy. All rights reserved.
+              © 2026 {institute.name || 'LPF Academy'}. All rights reserved.
             </footer>
           </div>
         </div>

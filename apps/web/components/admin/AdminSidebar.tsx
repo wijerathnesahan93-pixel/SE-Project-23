@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { AdminUserProfile, NavMenuItem } from './types';
 import { ADMIN_NAV_ITEMS, DEFAULT_ADMIN_USER } from './data';
+import { useInstitute } from '@/context/InstituteContext';
 
 interface AdminSidebarProps {
   user?: AdminUserProfile;
@@ -36,6 +37,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   onCloseMobile,
   onLogout,
 }) => {
+  const { institute } = useInstitute();
   const getNavIcon = (iconName: string, isActive?: boolean) => {
     const iconProps = {
       size: 18,
@@ -75,13 +77,24 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       <div className="flex flex-col">
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#7655C9] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
-              LPF
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
+              {institute.logoUrl ? (
+                <img
+                  src={institute.logoUrl}
+                  alt={institute.name || 'Logo'}
+                  className="w-full h-full object-contain p-1 bg-white"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+              ) : (
+                <span>{institute.name ? institute.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
+              )}
             </div>
-            <div className="flex flex-col leading-tight">
-              <span className="font-bold text-sm text-[#24212D] tracking-tight">
-                LPF IntelliLearn
+            <div className="flex flex-col leading-tight min-w-0">
+              <span className="font-bold text-sm text-[#24212D] tracking-tight truncate max-w-[145px]" title={institute.name || 'LPF IntelliLearn'}>
+                {institute.name || 'LPF IntelliLearn'}
               </span>
               <span className="text-[11px] text-[#777386]">
                 Administrator Portal

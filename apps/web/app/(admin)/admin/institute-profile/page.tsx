@@ -16,6 +16,7 @@ import {
 import { fetchAPI } from '@/lib/api';
 import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
 import { Save, CheckCircle2, AlertCircle, Building, Loader2 } from 'lucide-react';
+import { useInstitute } from '@/context/InstituteContext';
 
 export default function InstituteProfilePage() {
   const router = useRouter();

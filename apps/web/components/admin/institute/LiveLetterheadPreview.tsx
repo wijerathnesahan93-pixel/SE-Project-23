@@ -35,18 +35,18 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
         <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-[#7655C9]/20">
           {/* Logo & School Name */}
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-13 h-13 rounded-xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[#7655C9]/20">
-              {data.logoUrl && data.logoUrl.startsWith('http') ? (
+            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[#7655C9]/20 aspect-square">
+              {data.logoUrl ? (
                 <img
                   src={data.logoUrl}
-                  alt={data.name}
-                  className="w-full h-full object-contain p-1"
+                  alt={data.name || 'Institute Logo'}
+                  className="w-full h-full object-contain p-1 bg-white"
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.display = 'none';
                   }}
                 />
               ) : (
-                <span>LPF</span>
+                <span>{data.name ? data.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
               )}
             </div>
 

@@ -1,0 +1,131 @@
+'use client';
+
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { fetchAPI } from '@/lib/api';
+
+export interface InstituteBranding {
+  id?: string;
+  name: string;
+  logoUrl: string | null;
+  motto?: string;
+  address?: string;
+  telephone?: string;
+  hotline?: string;
+  email?: string;
+  website?: string;
+}
+
+interface InstituteContextType {
+  institute: InstituteBranding;
+  isLoading: boolean;
+  refreshInstitute: () => Promise<void>;
+  updateInstituteBranding: (data: Partial<InstituteBranding>) => void;
+}
+
+const STORAGE_KEY = 'lpf_institute_branding';
+const UPDATE_EVENT_KEY = 'lpf:institute-updated';
+
+const DEFAULT_BRANDING: InstituteBranding = {
+  name: 'LPF Academy',
+  logoUrl: null,
+  motto: 'Inspiring Academic Excellence, Fostering Global Competence',
+};
+
+const InstituteContext = createContext<InstituteContextType>({
+  institute: DEFAULT_BRANDING,
+  isLoading: false,
+  refreshInstitute: async () => {},
+  updateInstituteBranding: () => {},
+});
+
+export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [institute, setInstitute] = useState<InstituteBranding>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem(STORAGE_KEY);
+        if (cached) {
+          return { ...DEFAULT_BRANDING, ...JSON.parse(cached) };
+        }
+      } catch {
+        // Fallback to default branding if parsing fails
+      }
+    }
+    return DEFAULT_BRANDING;
+  });
+
+  const [isLoading, setIsLoading] = useState(false);
+
+  const fetchBranding = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const res = await fetchAPI<InstituteBranding>('/auth/institute');
+      if (res.success && res.data) {
+        setInstitute(res.data);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(res.data));
+        }
+      }
+    } catch {
+      // Graceful fallback to default/cached branding
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const updateInstituteBranding = useCallback((data: Partial<InstituteBranding>) => {
+    setInstitute((prev) => {
+      const updated = { ...prev, ...data };
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_EVENT_KEY, { detail: updated })
+        );
+      }
+      return updated;
+    });
+  }, []);
+
+  useEffect(() => {
+    fetchBranding();
+
+    const handleCustomUpdate = (event: Event) => {
+      const customEvent = event as CustomEvent<InstituteBranding>;
+      if (customEvent.detail) {
+        setInstitute(customEvent.detail);
+      }
+    };
+
+    const handleStorageUpdate = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY && event.newValue) {
+        try {
+          setInstitute(JSON.parse(event.newValue));
+        } catch {
+          // Ignore invalid JSON in storage event
+        }
+      }
+    };
+
+    window.addEventListener(UPDATE_EVENT_KEY, handleCustomUpdate);
+    window.addEventListener('storage', handleStorageUpdate);
+
+    return () => {
+      window.removeEventListener(UPDATE_EVENT_KEY, handleCustomUpdate);
+      window.removeEventListener('storage', handleStorageUpdate);
+    };
+  }, [fetchBranding]);
+
+  return (
+    <InstituteContext.Provider
+      value={{
+        institute,
+        isLoading,
+        refreshInstitute: fetchBranding,
+        updateInstituteBranding,
+      }}
+    >
+      {children}
+    </InstituteContext.Provider>
+  );
+};
+
+export const useInstitute = () => useContext(InstituteContext);

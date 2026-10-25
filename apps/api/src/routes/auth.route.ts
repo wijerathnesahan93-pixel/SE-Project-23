@@ -180,3 +180,44 @@ authRouter.get('/me', requireAuth, (req: Request, res: Response<APIResponse>): v
     },
   });
 });
+
+// GET /api/v1/auth/institute (Public endpoint for global institutional branding & login screen)
+authRouter.get('/institute', async (_req: Request, res: Response<APIResponse>): Promise<void> => {
+  try {
+    const instRes = await query(`
+      SELECT id, name, logo_url, address, telephone, hotline, email, website, motto
+      FROM institute_settings
+      LIMIT 1;
+    `);
+
+    const inst = instRes.rows[0] || {
+      id: 'inst_lpf_01',
+      name: 'LPF Academy',
+      logo_url: null,
+      motto: 'Inspiring Academic Excellence, Fostering Global Competence',
+    };
+
+    res.json({
+      success: true,
+      data: {
+        id: inst.id,
+        name: inst.name,
+        logoUrl: inst.logo_url,
+        address: inst.address,
+        telephone: inst.telephone,
+        hotline: inst.hotline,
+        email: inst.email,
+        website: inst.website,
+        motto: inst.motto,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      success: false,
+      error: {
+        code: 'SERVER_ERROR',
+        message: 'Failed to fetch institutional branding.',
+      },
+    });
+  }
+});
