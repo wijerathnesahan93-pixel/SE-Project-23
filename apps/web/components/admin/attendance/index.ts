@@ -5,4 +5,3 @@ export * from './StudentAttendanceTable';
 export * from './StudentAttendanceLogModal';
 export * from './ManualAttendanceModal';
 export * from './WebcamScannerModal';
-export * from './TapSimulatorModal';

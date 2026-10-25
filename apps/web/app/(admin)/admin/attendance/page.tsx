@@ -15,7 +15,6 @@ import {
   StudentAttendanceLogModal, 
   ManualAttendanceModal,
   WebcamScannerModal,
-  TapSimulatorModal,
   AcademicClass,
   StudentAttendance,
   AcademicTerm
@@ -30,7 +29,6 @@ import {
   ShieldCheck, 
   RefreshCw,
   Camera,
-  Zap,
   QrCode
 } from 'lucide-react';
 
@@ -57,7 +55,6 @@ export default function AdminAttendancePage() {
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isExcuseModalOpen, setIsExcuseModalOpen] = useState(false);
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
-  const [isTapModalOpen, setIsTapModalOpen] = useState(false);
 
   const handleLogout = async () => {
     try {
@@ -168,11 +165,9 @@ export default function AdminAttendancePage() {
         setIsLogModalOpen(true);
       } else if (modalParam === 'scanner' && !isScannerModalOpen) {
         setIsScannerModalOpen(true);
-      } else if (modalParam === 'tap' && !isTapModalOpen) {
-        setIsTapModalOpen(true);
       }
     }
-  }, [students, isLogModalOpen, isScannerModalOpen, isTapModalOpen]);
+  }, [students, isLogModalOpen, isScannerModalOpen]);
 
   // Active selected class object
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
@@ -202,23 +197,15 @@ export default function AdminAttendancePage() {
 
         {/* 3. Main Attendance Dashboard Content */}
         <main className="flex-1 p-5 sm:p-7 w-full mx-auto flex flex-col gap-6">
-          {/* Page Title & System Status Banner */}
+          {/* Page Title */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-primary,#7655C9)] bg-[var(--brand-soft,#F0EBFA)] px-2.5 py-0.5 rounded-full border border-[var(--brand-border,#E0D5F7)]">
-                  Cambridge Examination Regulatory Compliance
-                </span>
-              </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
                 Class Attendance & Turnout Management
               </h1>
-              <p className="text-xs sm:text-sm text-[#777386] mt-0.5 font-medium">
-                Live QR Code webcam scanning, virtual terminal tap simulation, Cambridge CAIE examination eligibility tracking (80% threshold), and real-time logs.
-              </p>
             </div>
 
-            {/* Right Controls: Academic Term, Scanner, Tap Simulator & Live Status */}
+            {/* Right Controls: Academic Term, Scanner & Live Status */}
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {/* Term Selector */}
               <div className="relative">
@@ -247,16 +234,6 @@ export default function AdminAttendancePage() {
               >
                 <Camera size={14} />
                 <span>Scan Student QR</span>
-              </button>
-
-              {/* ⚡ Tap Simulator Button */}
-              <button
-                type="button"
-                onClick={() => setIsTapModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs active:scale-95"
-              >
-                <Zap size={13} className="fill-white" />
-                <span>Tap Simulator</span>
               </button>
 
               {/* Live Gate Status Pill */}
@@ -361,10 +338,6 @@ export default function AdminAttendancePage() {
                       setSelectedStudentForExcuse(student);
                       setIsExcuseModalOpen(true);
                     }}
-                    onSimulateTap={(student) => {
-                      setSelectedStudentForExcuse(student);
-                      setIsTapModalOpen(true);
-                    }}
                     isLoading={isLoadingRoster}
                   />
                 </>
@@ -410,21 +383,6 @@ export default function AdminAttendancePage() {
         onClose={() => setIsScannerModalOpen(false)}
         students={students}
         onAttendanceMarked={() => {
-          if (selectedClassId) {
-            loadClassRoster(selectedClassId);
-            loadClasses();
-          }
-        }}
-      />
-
-      {/* Virtual Terminal Tap Simulator Modal */}
-      <TapSimulatorModal
-        isOpen={isTapModalOpen}
-        onClose={() => setIsTapModalOpen(false)}
-        students={students}
-        classId={selectedClassId}
-        classNameTitle={currentClass?.name || 'Academic Batch'}
-        onAttendanceUpdated={() => {
           if (selectedClassId) {
             loadClassRoster(selectedClassId);
             loadClasses();

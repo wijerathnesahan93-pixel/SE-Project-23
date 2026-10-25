@@ -26,7 +26,6 @@ interface StudentAttendanceTableProps {
   onFilterChange: (filter: 'ALL' | 'ELIGIBLE' | 'AT_RISK') => void;
   onViewStudentLog: (student: StudentAttendance) => void;
   onRecordExcuse: (student: StudentAttendance) => void;
-  onSimulateTap?: (student: StudentAttendance) => void;
   isLoading?: boolean;
 }
 
@@ -38,7 +37,6 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
   onFilterChange,
   onViewStudentLog,
   onRecordExcuse,
-  onSimulateTap,
   isLoading = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -265,18 +263,6 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
                     {/* Actions */}
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
-                        {onSimulateTap && (
-                          <button
-                            type="button"
-                            onClick={() => onSimulateTap(student)}
-                            title="Instant Simulated QR Tap"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold transition-colors shadow-2xs"
-                          >
-                            <Zap size={11} className="fill-amber-600" />
-                            Tap
-                          </button>
-                        )}
-
                         <button
                           type="button"
                           onClick={() => onViewStudentLog(student)}
