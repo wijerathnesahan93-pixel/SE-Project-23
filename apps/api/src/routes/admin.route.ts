@@ -1903,6 +1903,19 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
     const targetDate = date && date !== 'today' ? date : null;
     const recordId = `att_${studentId}_${Date.now()}`;
 
+    // Check if attendance for this student was already recorded for target date
+    const existingCheck = await query(`
+      SELECT id, status, recorded_at 
+      FROM attendance_records 
+      WHERE student_id = $1 AND date = COALESCE($2::date, CURRENT_DATE)
+      LIMIT 1;
+    `, [studentId, targetDate]);
+
+    const alreadyMarked = existingCheck.rows.length > 0 && existingCheck.rows[0].status === 'PRESENT';
+    const firstCheckInTime = alreadyMarked && existingCheck.rows[0].recorded_at 
+      ? new Date(existingCheck.rows[0].recorded_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+      : null;
+
     const upsertRes = await query(`
       INSERT INTO attendance_records (id, student_id, date, status, source, remarks, recorded_at)
       VALUES ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, $6, CURRENT_TIMESTAMP)
@@ -1924,12 +1937,15 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
       `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       req.user?.id || 'usr_admin_01',
       record.id,
-      JSON.stringify({ studentId, date: record.date, status, source, remarks }),
+      JSON.stringify({ studentId, date: record.date, status, source, remarks, alreadyMarked }),
     ]);
 
     res.json({
       success: true,
-      message: 'Attendance record updated successfully',
+      alreadyMarked,
+      message: alreadyMarked 
+        ? `${studentName} was already checked in for today (${firstCheckInTime})`
+        : 'Attendance record updated successfully',
       data: {
         recordId: record.id,
         studentId,
@@ -1939,6 +1955,8 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
         status,
         source,
         remarks,
+        alreadyMarked,
+        firstCheckInTime,
       },
     });
   } catch (err) {

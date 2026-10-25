@@ -12,6 +12,7 @@ import {
   Sparkles,
   Building2
 } from 'lucide-react';
+import { fetchAPI } from '@/lib/api';
 import { StudentAttendance } from './types';
 
 interface TapSimulatorModalProps {
@@ -50,20 +51,17 @@ export const TapSimulatorModal: React.FC<TapSimulatorModalProps> = ({
 
     try {
       const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-      const res = await fetch('/api/v1/admin/attendance/mark?preview=true', {
+      const res = await fetchAPI<any>('/admin/attendance/mark', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           studentId: currentStudent.student_id,
-          date: new Date().toISOString().split('T')[0],
           status: 'PRESENT',
           source: 'TAP_SIMULATOR',
           remarks: `Virtual Tap Terminal • ${gateLocation} (${nowStr})`,
         }),
       });
 
-      const data = await res.json();
-      if (data.success) {
+      if (res.success) {
         setSuccessMessage(`✓ Tap verified for ${currentStudent.first_name} ${currentStudent.last_name} at ${nowStr}`);
         onAttendanceUpdated();
       }
@@ -80,19 +78,16 @@ export const TapSimulatorModal: React.FC<TapSimulatorModalProps> = ({
     setSuccessMessage(null);
 
     try {
-      const res = await fetch('/api/v1/admin/attendance/simulate-batch?preview=true', {
+      const res = await fetchAPI<any>('/admin/attendance/simulate-batch', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           classId,
           attendanceRatio: 0.9,
-          date: new Date().toISOString().split('T')[0],
         }),
       });
 
-      const data = await res.json();
-      if (data.success) {
-        setSuccessMessage(`🚀 Morning Rush Simulated: ${data.data?.present} of ${data.data?.total} students marked Present!`);
+      if (res.success) {
+        setSuccessMessage(`🚀 Morning Rush Simulated: ${res.data?.present} of ${res.data?.total} students marked Present!`);
         onAttendanceUpdated();
       }
     } catch (err) {

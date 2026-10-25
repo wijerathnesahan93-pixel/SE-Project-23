@@ -27,6 +27,7 @@ interface StudentAttendanceTableProps {
   onViewStudentLog: (student: StudentAttendance) => void;
   onRecordExcuse: (student: StudentAttendance) => void;
   onShowQrBadge?: (student: StudentAttendance) => void;
+  onToggleStatus?: (student: StudentAttendance) => void;
   isLoading?: boolean;
 }
 
@@ -39,6 +40,7 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
   onViewStudentLog,
   onRecordExcuse,
   onShowQrBadge,
+  onToggleStatus,
   isLoading = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -219,17 +221,19 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
 
                     {/* Today's Check-in */}
                     <td className="py-3 px-2.5 whitespace-nowrap">
-                      {isPresent ? (
-                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          {student.todayCheckInTime || '07:44 AM'}
-                        </div>
-                      ) : (
-                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 border border-gray-200 text-[10px] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
-                          Absent
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => onToggleStatus?.(student)}
+                        title={isPresent ? "Marked Present today (Click to toggle Absent for testing)" : "Marked Absent today (Click to mark Present)"}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all cursor-pointer hover:opacity-85 active:scale-95 ${
+                          isPresent 
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${isPresent ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'}`} />
+                        {isPresent ? (student.todayCheckInTime || '07:44 AM') : 'Absent'}
+                      </button>
                     </td>
 
                     {/* Turnout Rate */}

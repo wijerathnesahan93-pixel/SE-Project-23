@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { X, CheckCircle2, AlertCircle, FileText, Calendar } from 'lucide-react';
+import { fetchAPI } from '@/lib/api';
 import { StudentAttendance } from './types';
 
 interface ManualAttendanceModalProps {
@@ -31,9 +32,8 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
     setErrorMsg('');
 
     try {
-      const res = await fetch('/api/v1/admin/attendance/mark?preview=true', {
+      const res = await fetchAPI<any>('/admin/attendance/mark', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           studentId: student.student_id,
           date,
@@ -43,12 +43,11 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
         }),
       });
 
-      const data = await res.json();
-      if (data.success) {
+      if (res.success) {
         onRecordSaved();
         onClose();
       } else {
-        setErrorMsg(data.message || 'Failed to update attendance record');
+        setErrorMsg(res.error?.message || (res as any).message || 'Failed to update attendance record');
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Network error occurred');

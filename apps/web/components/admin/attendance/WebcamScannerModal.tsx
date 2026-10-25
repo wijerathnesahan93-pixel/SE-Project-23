@@ -32,7 +32,8 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const animationFrameId = useRef<number | null>(null);
+  const scanAnimFrameRef = useRef<number | null>(null);
+  const isScanningRef = useRef(false);
 
   const [hasCamera, setHasCamera] = useState(true);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -48,10 +49,23 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
     admissionNo: string;
     qrToken: string;
     time: string;
+    alreadyMarked?: boolean;
+    firstCheckInTime?: string | null;
   } | null>(null);
 
   // Scan error feedback state
   const [scanError, setScanError] = useState<string | null>(null);
+
+  // Reset scan locking and states whenever modal is opened
+  useEffect(() => {
+    if (isOpen) {
+      isScanningRef.current = false;
+      setIsScanning(false);
+      setScannedStudent(null);
+      setScanError(null);
+      setManualCode('');
+    }
+  }, [isOpen]);
 
   // Play audio chime using Web Audio API (Zero external assets needed)
   const playSuccessBeep = useCallback(() => {
@@ -80,7 +94,8 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
 
   // Process a detected QR code string
   const handleCodeDetected = useCallback(async (codeString: string) => {
-    if (!codeString || isScanning) return;
+    if (!codeString || isScanningRef.current) return;
+    isScanningRef.current = true;
     setIsScanning(true);
     setScanError(null);
 
@@ -110,12 +125,15 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       if (res.success && res.data) {
         playSuccessBeep();
         const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+        const isAlready = Boolean(res.data.alreadyMarked || (res as any).alreadyMarked);
 
         setScannedStudent({
           name: res.data.studentName || (matched ? `${matched.first_name} ${matched.last_name}` : cleanCode),
           admissionNo: res.data.admissionNo || matched?.admissionNo || res.data.studentId || 'STUDENT',
           qrToken: cleanCode,
           time: nowStr,
+          alreadyMarked: isAlready,
+          firstCheckInTime: res.data.firstCheckInTime,
         });
 
         onAttendanceMarked();
@@ -124,6 +142,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
         setTimeout(() => {
           setScannedStudent(null);
           setIsScanning(false);
+          isScanningRef.current = false;
         }, 2500);
       } else {
         const errorMsg = (res as any).error?.message || (res as any).message || 'Invalid or unregistered QR code.';
@@ -132,6 +151,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
         setTimeout(() => {
           setScanError(null);
           setIsScanning(false);
+          isScanningRef.current = false;
         }, 2500);
       }
     } catch (err: any) {
@@ -140,9 +160,10 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       setTimeout(() => {
         setScanError(null);
         setIsScanning(false);
+        isScanningRef.current = false;
       }, 2500);
     }
-  }, [students, isScanning, playSuccessBeep, onAttendanceMarked]);
+  }, [students, playSuccessBeep, onAttendanceMarked]);
 
   // Start Camera Feed
   useEffect(() => {
@@ -193,9 +214,6 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
       }
-      if (animationFrameId.current) {
-        cancelAnimationFrame(animationFrameId.current);
-      }
     };
   }, [isOpen, facingMode, activeTab]);
 
@@ -207,7 +225,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       const video = videoRef.current;
       const canvas = canvasRef.current;
 
-      if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA && !isScanning && !scannedStudent) {
+      if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA && !isScanningRef.current && !scannedStudent) {
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (ctx) {
           canvas.width = video.videoWidth;
@@ -225,17 +243,17 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
         }
       }
 
-      animationFrameId.current = requestAnimationFrame(scanFrame);
+      scanAnimFrameRef.current = requestAnimationFrame(scanFrame);
     };
 
-    animationFrameId.current = requestAnimationFrame(scanFrame);
+    scanAnimFrameRef.current = requestAnimationFrame(scanFrame);
 
     return () => {
-      if (animationFrameId.current) {
-        cancelAnimationFrame(animationFrameId.current);
+      if (scanAnimFrameRef.current) {
+        cancelAnimationFrame(scanAnimFrameRef.current);
       }
     };
-  }, [isOpen, hasCamera, activeTab, isScanning, scannedStudent, handleCodeDetected]);
+  }, [isOpen, hasCamera, activeTab, scannedStudent, handleCodeDetected]);
 
   if (!isOpen) return null;
 
@@ -347,22 +365,32 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
                   </div>
                 )}
 
-                {/* Instant Success Overlay Popup */}
+                {/* Instant Success / Already Checked In Overlay Popup */}
                 {scannedStudent && (
-                  <div className="absolute inset-0 bg-emerald-950/90 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center text-white animate-in zoom-in-95 duration-150">
-                    <div className="w-12 h-12 rounded-full bg-emerald-500 text-white flex items-center justify-center mb-2 shadow-lg animate-bounce">
+                  <div className={`absolute inset-0 ${
+                    scannedStudent.alreadyMarked ? 'bg-blue-950/95' : 'bg-emerald-950/95'
+                  } backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center text-white animate-in zoom-in-95 duration-150`}>
+                    <div className={`w-12 h-12 rounded-full ${
+                      scannedStudent.alreadyMarked ? 'bg-blue-500' : 'bg-emerald-500'
+                    } text-white flex items-center justify-center mb-2 shadow-lg animate-bounce`}>
                       <CheckCircle2 size={26} />
                     </div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                      Attendance Recorded Successfully
+                    <span className={`text-[11px] font-bold uppercase tracking-wider ${
+                      scannedStudent.alreadyMarked ? 'text-blue-300' : 'text-emerald-300'
+                    }`}>
+                      {scannedStudent.alreadyMarked ? 'Already Checked In for Today' : 'Attendance Recorded Successfully'}
                     </span>
                     <h4 className="text-base font-extrabold text-white mt-0.5">
                       {scannedStudent.name}
                     </h4>
-                    <p className="text-xs text-emerald-200 mt-0.5">
-                      {scannedStudent.admissionNo} • {scannedStudent.time}
+                    <p className={`text-xs ${
+                      scannedStudent.alreadyMarked ? 'text-blue-200' : 'text-emerald-200'
+                    } mt-0.5`}>
+                      {scannedStudent.admissionNo} • {scannedStudent.alreadyMarked && scannedStudent.firstCheckInTime ? `First Check-in: ${scannedStudent.firstCheckInTime} (Re-verified)` : scannedStudent.time}
                     </p>
-                    <span className="text-[10px] text-emerald-300 font-mono mt-1 bg-emerald-900/60 px-2 py-0.5 rounded">
+                    <span className={`text-[10px] ${
+                      scannedStudent.alreadyMarked ? 'text-blue-300 bg-blue-900/60' : 'text-emerald-300 bg-emerald-900/60'
+                    } font-mono mt-1 px-2 py-0.5 rounded`}>
                       QR: {scannedStudent.qrToken}
                     </span>
                   </div>
@@ -436,7 +464,14 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
                   <p className="text-xs text-rose-600 font-medium mt-1.5">⚠️ {scanError}</p>
                 )}
                 {scannedStudent && (
-                  <p className="text-xs text-emerald-600 font-medium mt-1.5">✓ Marked Present: {scannedStudent.name} ({scannedStudent.admissionNo})</p>
+                  <p className={`text-xs font-medium mt-1.5 ${
+                    scannedStudent.alreadyMarked ? 'text-blue-600' : 'text-emerald-600'
+                  }`}>
+                    {scannedStudent.alreadyMarked 
+                      ? `ℹ️ Already checked in for today: ${scannedStudent.name} (${scannedStudent.admissionNo}) at ${scannedStudent.firstCheckInTime || scannedStudent.time}`
+                      : `✓ Marked Present: ${scannedStudent.name} (${scannedStudent.admissionNo})`
+                    }
+                  </p>
                 )}
               </div>
 

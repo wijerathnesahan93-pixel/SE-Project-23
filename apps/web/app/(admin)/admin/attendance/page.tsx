@@ -139,6 +139,28 @@ export default function AdminAttendancePage() {
   // Active selected class object
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
 
+  // Quick status toggle for Viva demonstration & testing
+  const handleToggleStatus = async (student: StudentAttendance) => {
+    try {
+      const nextStatus = student.today_status === 'PRESENT' ? 'ABSENT' : 'PRESENT';
+      await fetchAPI('/admin/attendance/mark', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: student.student_id,
+          status: nextStatus,
+          source: 'MANUAL_ADMIN',
+          remarks: `Quick status toggle to ${nextStatus}`,
+        }),
+      });
+      if (selectedClassId) {
+        loadClassRoster(selectedClassId);
+        loadClasses();
+      }
+    } catch (err) {
+      console.error('Failed to toggle status:', err);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F7F6FA]">
       {/* 1. Global Navigation Sidebar */}
@@ -309,6 +331,7 @@ export default function AdminAttendancePage() {
                       setSelectedStudentForQrBadge(student);
                       setIsQrBadgeModalOpen(true);
                     }}
+                    onToggleStatus={handleToggleStatus}
                     isLoading={isLoadingRoster}
                   />
                 </>

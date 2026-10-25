@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { X, Calendar, Clock, CreditCard, QrCode, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
+import { fetchAPI } from '@/lib/api';
 import { StudentAttendance, AttendanceRecord } from './types';
 
 interface StudentAttendanceLogModalProps {
@@ -21,13 +22,11 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
   useEffect(() => {
     if (isOpen && student) {
       setIsLoading(true);
-      fetch(`/api/v1/admin/attendance/student/${student.student_id}/history?preview=true`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && data.data?.records) {
-            setRecords(data.data.records);
+      fetchAPI<any>(`/admin/attendance/student/${student.student_id}/history`)
+        .then((res) => {
+          if (res.success && res.data?.records) {
+            setRecords(res.data.records);
           } else {
-            // Generate fallback records from last 40 days
             generateFallbackRecords();
           }
         })
