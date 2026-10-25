@@ -41,7 +41,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   const getNavIcon = (iconName: string, isActive?: boolean) => {
     const iconProps = {
       size: 18,
-      className: `shrink-0 stroke-[1.8] ${isActive ? 'text-[#7655C9]' : 'text-[#777386]'}`,
+      className: `shrink-0 stroke-[1.8] ${isActive ? 'text-[var(--brand-primary,#7655C9)]' : 'text-[#777386]'}`,
     };
     switch (iconName) {
       case 'LayoutDashboard':
@@ -90,7 +90,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 />
               </div>
             ) : (
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-base shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
+              <div className="w-11 h-11 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-base shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
                 <span>{institute.name ? institute.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
               </div>
             )}
@@ -134,13 +134,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 onClick={onCloseMobile}
                 className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-[12.5px] font-medium leading-snug transition-colors ${
                   isActive
-                    ? 'bg-[#F0EBFA] text-[#7655C9] font-semibold'
-                    : 'text-[#24212D] hover:bg-[#F7F6FA] hover:text-[#7655C9]'
+                    ? 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] font-semibold'
+                    : 'text-[#24212D] hover:bg-[#F7F6FA] hover:text-[var(--brand-primary,#7655C9)]'
                 }`}
               >
                 {/* Active Indicator Bar on Left */}
                 {isActive && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r bg-[#7655C9]" />
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r bg-[var(--brand-primary,#7655C9)]" />
                 )}
 
                 {getNavIcon(item.iconName, isActive)}
@@ -155,7 +155,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       <div className="p-4 border-t border-[#EAE7F0]">
         <div className="flex items-center justify-between gap-2 p-2 rounded-2xl border border-[#EAE7F0] bg-white shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full border-2 border-[#7655C9] text-[#7655C9] flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="w-8 h-8 rounded-full border-2 border-[var(--brand-primary,#7655C9)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center font-bold text-xs shrink-0">
               {user.initials}
             </div>
             <div className="flex flex-col min-w-0">

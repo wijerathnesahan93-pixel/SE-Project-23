@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { School, Upload, Check, Trash2, Sparkles, RefreshCw, AlertCircle } from 'lucide-react';
+import { School, Upload, Check, Trash2, Sparkles, RefreshCw, AlertCircle, Palette } from 'lucide-react';
+import { PhotoshopColorPickerModal } from './PhotoshopColorPickerModal';
 import { InstituteProfile } from './types';
 
 interface InstituteBrandCardProps {
@@ -195,6 +196,12 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
   const [originalBase64, setOriginalBase64] = useState<string | null>(null);
   const [transparentBase64, setTransparentBase64] = useState<string | null>(null);
   const [bgRemovedActive, setBgRemovedActive] = useState(true);
+  const [isColorPickerOpen, setIsColorPickerOpen] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('picker=true')) {
+      return true;
+    }
+    return false;
+  });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -310,7 +317,13 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
 
       {/* Card Header */}
       <div className="flex items-center gap-3 pb-3 border-b border-[#F0EDF5]">
-        <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
+        <div
+          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+          style={{
+            backgroundColor: 'var(--brand-soft, #F0EBFA)',
+            color: 'var(--brand-primary, #7655C9)',
+          }}
+        >
           <School size={20} />
         </div>
         <div>
@@ -418,7 +431,13 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                     }}
                   />
                 ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-xl">
+                  <div
+                    className="w-full h-full text-white flex items-center justify-center font-extrabold text-xl"
+                    style={{
+                      background:
+                        'linear-gradient(135deg, var(--brand-primary, #7655C9) 0%, var(--brand-strong, #5939A8) 100%)',
+                    }}
+                  >
                     <span>{data.name ? data.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
                   </div>
                 )}
@@ -435,7 +454,13 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                     </span>
                   )}
                   {data.logoUrl && bgRemovedActive && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#7655C9] bg-[#F0EBFA] px-2 py-0.5 rounded-full">
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full"
+                      style={{
+                        backgroundColor: 'var(--brand-soft, #F0EBFA)',
+                        color: 'var(--brand-primary, #7655C9)',
+                      }}
+                    >
                       <Sparkles size={11} /> Transparent Background
                     </span>
                   )}
@@ -452,7 +477,8 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                   <button
                     type="button"
                     onClick={handleToggleBackgroundRemoval}
-                    className="mt-1.5 text-[11px] font-semibold text-[#7655C9] hover:underline flex items-center gap-1 cursor-pointer"
+                    className="mt-1.5 text-[11px] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+                    style={{ color: 'var(--brand-primary, #7655C9)' }}
                   >
                     <RefreshCw size={11} />
                     <span>
@@ -469,7 +495,8 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                 type="button"
                 disabled={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
-                className="px-4 py-2.5 bg-[#7655C9] hover:bg-[#6344B0] text-white rounded-xl text-xs font-bold transition-all shadow-sm hover:shadow-md cursor-pointer flex items-center gap-2 disabled:opacity-60"
+                style={{ backgroundColor: 'var(--brand-primary, #7655C9)' }}
+                className="px-4 py-2.5 hover:opacity-90 text-white rounded-xl text-xs font-bold transition-all shadow-sm hover:shadow-md cursor-pointer flex items-center gap-2 disabled:opacity-60"
               >
                 <Upload size={14} className={isProcessing ? 'animate-bounce' : ''} />
                 <span>{isProcessing ? 'Processing Background...' : 'Upload Logo File'}</span>
@@ -496,7 +523,68 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             </div>
           )}
         </div>
+
+        {/* Primary Institutional Theme Color */}
+        <div className="pt-3 border-t border-[#F0EDF5]">
+          <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
+            Primary Institutional Theme Color *
+          </label>
+          <div className="p-4 sm:p-5 rounded-2xl border border-[#EAE7F0] bg-[#FAF9FD] flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0 w-full sm:w-auto">
+              <div
+                onClick={() => setIsColorPickerOpen(true)}
+                title="Click to open Photoshop Color Picker"
+                className="w-13 h-13 rounded-2xl shadow-md border-2 border-white cursor-pointer hover:scale-105 transition-transform shrink-0 flex items-center justify-center aspect-square"
+                style={{ backgroundColor: data.primaryColor || '#7655C9' }}
+              >
+                <Palette size={18} className="text-white drop-shadow-md" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-bold text-[#24212D] px-2.5 py-0.5 rounded-md bg-white border border-[#EAE7F0] uppercase">
+                    {data.primaryColor || '#7655C9'}
+                  </span>
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: 'var(--brand-soft)',
+                      color: 'var(--brand-primary)',
+                    }}
+                  >
+                    Active System Theme
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#777386] mt-1">
+                  Controls buttons, active navigation indicators, focus rings, and the Login screen theme
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                id="open-color-picker-btn"
+                onClick={() => setIsColorPickerOpen(true)}
+                style={{
+                  color: 'var(--brand-primary, #7655C9)',
+                }}
+                className="px-4 py-2.5 bg-white hover:bg-[var(--brand-soft)] border border-[#EAE7F0] hover:border-[var(--brand-primary)] rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center gap-2"
+              >
+                <Palette size={14} />
+                <span>Open Photoshop Color Picker</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
+
+      {/* Photoshop Color Picker Modal */}
+      <PhotoshopColorPickerModal
+        isOpen={isColorPickerOpen}
+        initialColor={data.primaryColor || '#7655C9'}
+        onSave={(hex) => onChange('primaryColor', hex)}
+        onClose={() => setIsColorPickerOpen(false)}
+      />
     </div>
   );
 };

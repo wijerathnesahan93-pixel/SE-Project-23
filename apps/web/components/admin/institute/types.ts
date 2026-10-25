@@ -2,6 +2,7 @@ export interface InstituteProfile {
   id: string;
   name: string;
   logoUrl: string;
+  primaryColor?: string;
   address: string;
   telephone: string;
   hotline: string;

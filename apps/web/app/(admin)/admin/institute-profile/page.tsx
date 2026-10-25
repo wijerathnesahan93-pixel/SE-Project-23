@@ -19,6 +19,7 @@ import { useInstitute } from '@/context/InstituteContext';
 
 export default function InstituteProfilePage() {
   const router = useRouter();
+  const { updateInstituteBranding } = useInstitute();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Admin user state for header
@@ -38,6 +39,7 @@ export default function InstituteProfilePage() {
     id: 'inst_lpf_01',
     name: 'LPF Academy of Higher Education',
     logoUrl: 'https://lpf.lk/logo.png',
+    primaryColor: '#7655C9',
     address: 'No. 45, Station Road, Colombo 03, Western Province, Sri Lanka',
     telephone: '+94 11 258 9632',
     hotline: '+94 77 123 4567',
@@ -133,6 +135,14 @@ export default function InstituteProfilePage() {
       }
       return updated;
     });
+
+    if (field === 'primaryColor') {
+      updateInstituteBranding({ primaryColor: value });
+    } else if (field === 'name') {
+      updateInstituteBranding({ name: value });
+    } else if (field === 'logoUrl') {
+      updateInstituteBranding({ logoUrl: value });
+    }
   };
 
   const handleSave = async (e?: React.FormEvent) => {
@@ -150,6 +160,12 @@ export default function InstituteProfilePage() {
       });
 
       if (res.success) {
+        updateInstituteBranding({
+          name: profile.name,
+          logoUrl: profile.logoUrl,
+          primaryColor: profile.primaryColor,
+          motto: profile.motto,
+        });
         showFeedback('Institute Profile & Letterhead details updated successfully across all portals!');
       } else {
         showFeedback(res.error?.message || 'Failed to update institute profile.', 'error');
@@ -214,7 +230,7 @@ export default function InstituteProfilePage() {
               type="button"
               onClick={handleSave}
               disabled={saving || loading}
-              className="flex items-center justify-center gap-2 px-5 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-sm active:scale-95 shrink-0 cursor-pointer disabled:opacity-60"
+              className="flex items-center justify-center gap-2 px-5 py-2.5 text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-sm active:scale-95 shrink-0 cursor-pointer disabled:opacity-60" style={{ backgroundColor: "var(--brand-primary, #7655C9)" }}
             >
               {saving ? (
                 <Loader2 size={16} className="animate-spin" />
@@ -251,7 +267,7 @@ export default function InstituteProfilePage() {
               <button
                 type="submit"
                 disabled={saving || loading}
-                className="flex items-center justify-center gap-2 px-6 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-60"
+                className="flex items-center justify-center gap-2 px-6 py-2.5 text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-60" style={{ backgroundColor: "var(--brand-primary, #7655C9)" }}
               >
                 {saving ? (
                   <Loader2 size={16} className="animate-spin" />

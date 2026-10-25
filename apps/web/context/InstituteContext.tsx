@@ -2,11 +2,13 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { fetchAPI } from '@/lib/api';
+import { applyThemeVariables } from '@/lib/colorUtils';
 
 export interface InstituteBranding {
   id?: string;
   name: string;
   logoUrl: string | null;
+  primaryColor?: string;
   motto?: string;
   address?: string;
   telephone?: string;
@@ -28,6 +30,7 @@ const UPDATE_EVENT_KEY = 'lpf:institute-updated';
 const DEFAULT_BRANDING: InstituteBranding = {
   name: 'LPF Academy',
   logoUrl: null,
+  primaryColor: '#7655C9',
   motto: 'Inspiring Academic Excellence, Fostering Global Competence',
 };
 
@@ -44,11 +47,15 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
       try {
         const cached = localStorage.getItem(STORAGE_KEY);
         if (cached) {
-          return { ...DEFAULT_BRANDING, ...JSON.parse(cached) };
+          const parsed = JSON.parse(cached);
+          const initialColor = parsed.primaryColor || DEFAULT_BRANDING.primaryColor;
+          applyThemeVariables(initialColor!);
+          return { ...DEFAULT_BRANDING, ...parsed };
         }
       } catch {
         // Fallback to default branding if parsing fails
       }
+      applyThemeVariables(DEFAULT_BRANDING.primaryColor!);
     }
     return DEFAULT_BRANDING;
   });
@@ -61,6 +68,9 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
       const res = await fetchAPI<InstituteBranding>('/auth/institute');
       if (res.success && res.data) {
         setInstitute(res.data);
+        if (res.data.primaryColor) {
+          applyThemeVariables(res.data.primaryColor);
+        }
         if (typeof window !== 'undefined') {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(res.data));
         }
@@ -75,6 +85,9 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
   const updateInstituteBranding = useCallback((data: Partial<InstituteBranding>) => {
     setInstitute((prev) => {
       const updated = { ...prev, ...data };
+      if (updated.primaryColor) {
+        applyThemeVariables(updated.primaryColor);
+      }
       if (typeof window !== 'undefined') {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
         window.dispatchEvent(
@@ -92,13 +105,20 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
       const customEvent = event as CustomEvent<InstituteBranding>;
       if (customEvent.detail) {
         setInstitute(customEvent.detail);
+        if (customEvent.detail.primaryColor) {
+          applyThemeVariables(customEvent.detail.primaryColor);
+        }
       }
     };
 
     const handleStorageUpdate = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY && event.newValue) {
         try {
-          setInstitute(JSON.parse(event.newValue));
+          const updated = JSON.parse(event.newValue);
+          setInstitute(updated);
+          if (updated.primaryColor) {
+            applyThemeVariables(updated.primaryColor);
+          }
         } catch {
           // Ignore invalid JSON in storage event
         }

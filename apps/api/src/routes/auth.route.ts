@@ -185,7 +185,7 @@ authRouter.get('/me', requireAuth, (req: Request, res: Response<APIResponse>): v
 authRouter.get('/institute', async (_req: Request, res: Response<APIResponse>): Promise<void> => {
   try {
     const instRes = await query(`
-      SELECT id, name, logo_url, address, telephone, hotline, email, website, motto
+      SELECT id, name, logo_url, primary_color, address, telephone, hotline, email, website, motto
       FROM institute_settings
       LIMIT 1;
     `);
@@ -194,6 +194,7 @@ authRouter.get('/institute', async (_req: Request, res: Response<APIResponse>): 
       id: 'inst_lpf_01',
       name: 'LPF Academy',
       logo_url: null,
+      primary_color: '#7655C9',
       motto: 'Inspiring Academic Excellence, Fostering Global Competence',
     };
 
@@ -203,6 +204,7 @@ authRouter.get('/institute', async (_req: Request, res: Response<APIResponse>): 
         id: inst.id,
         name: inst.name,
         logoUrl: inst.logo_url,
+        primaryColor: inst.primary_color || '#7655C9',
         address: inst.address,
         telephone: inst.telephone,
         hotline: inst.hotline,

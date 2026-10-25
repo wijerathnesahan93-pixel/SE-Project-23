@@ -163,7 +163,7 @@ export default function LoginPage() {
             border-radius: 28px;
             position: relative;
             overflow: hidden;
-            background: linear-gradient(165deg, #612372 0%, #521c61 40%, #3e124a 100%);
+            background: linear-gradient(165deg, var(--brand-primary, #612372) 0%, var(--brand-strong, #521c61) 45%, #180924 100%);
             box-shadow: 0 20px 48px rgba(97, 35, 114, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08);
           }
 
@@ -586,7 +586,7 @@ export default function LoginPage() {
                   marginBottom: 'clamp(12px, 1.8vh, 16px)',
                   transition: 'box-shadow 0.2s ease',
                 }}
-                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px #612372')}
+                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px var(--brand-primary, #612372)')}
                 onBlur={(e) => (e.target.style.boxShadow = 'none')}
               />
 
@@ -624,7 +624,7 @@ export default function LoginPage() {
                   marginBottom: '10px',
                   transition: 'box-shadow 0.2s ease',
                 }}
-                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px #612372')}
+                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px var(--brand-primary, #612372)')}
                 onBlur={(e) => (e.target.style.boxShadow = 'none')}
               />
 
@@ -639,7 +639,7 @@ export default function LoginPage() {
                   style={{
                     fontSize: '13px',
                     fontWeight: 500,
-                    color: '#612372',
+                    color: 'var(--brand-primary, #612372)',
                     textDecoration: 'none',
                     display: 'inline-block',
                     padding: '2px 0',
@@ -658,7 +658,7 @@ export default function LoginPage() {
                   height: '48px',
                   borderRadius: '12px',
                   border: 'none',
-                  background: '#612372',
+                  background: 'var(--brand-primary, #612372)',
                   color: '#ffffff',
                   fontSize: '15px',
                   fontWeight: 600,
