@@ -14,6 +14,8 @@ import {
   StudentAttendanceTable, 
   StudentAttendanceLogModal, 
   ManualAttendanceModal,
+  WebcamScannerModal,
+  TapSimulatorModal,
   AcademicClass,
   StudentAttendance,
   AcademicTerm
@@ -26,7 +28,10 @@ import {
   Calendar, 
   ChevronDown, 
   ShieldCheck, 
-  RefreshCw 
+  RefreshCw,
+  Camera,
+  Zap,
+  QrCode
 } from 'lucide-react';
 
 export default function AdminAttendancePage() {
@@ -51,6 +56,8 @@ export default function AdminAttendancePage() {
   const [selectedStudentForExcuse, setSelectedStudentForExcuse] = useState<StudentAttendance | null>(null);
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isExcuseModalOpen, setIsExcuseModalOpen] = useState(false);
+  const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
+  const [isTapModalOpen, setIsTapModalOpen] = useState(false);
 
   const handleLogout = async () => {
     try {
@@ -155,12 +162,17 @@ export default function AdminAttendancePage() {
   useEffect(() => {
     if (typeof window !== 'undefined' && students.length > 0) {
       const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('openModal') === 'log' && !isLogModalOpen) {
+      const modalParam = urlParams.get('openModal');
+      if (modalParam === 'log' && !isLogModalOpen) {
         setSelectedStudentForLog(students[0]);
         setIsLogModalOpen(true);
+      } else if (modalParam === 'scanner' && !isScannerModalOpen) {
+        setIsScannerModalOpen(true);
+      } else if (modalParam === 'tap' && !isTapModalOpen) {
+        setIsTapModalOpen(true);
       }
     }
-  }, [students, isLogModalOpen]);
+  }, [students, isLogModalOpen, isScannerModalOpen, isTapModalOpen]);
 
   // Active selected class object
   const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
@@ -202,20 +214,20 @@ export default function AdminAttendancePage() {
                 Class Attendance & Turnout Management
               </h1>
               <p className="text-xs sm:text-sm text-[#777386] mt-0.5 font-medium">
-                Live RFID turnstile synchronization, Cambridge CAIE examination eligibility tracking (80% threshold), and student logs.
+                Live QR Code webcam scanning, virtual terminal tap simulation, Cambridge CAIE examination eligibility tracking (80% threshold), and real-time logs.
               </p>
             </div>
 
-            {/* Right Controls: Academic Term & Live Gate Sync Indicator */}
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {/* Right Controls: Academic Term, Scanner, Tap Simulator & Live Status */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {/* Term Selector */}
               <div className="relative">
-                <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D]">
-                  <Calendar size={14} className="text-[#777386]" />
+                <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D]">
+                  <Calendar size={13} className="text-[#777386]" />
                   <select
                     value={selectedTermId}
                     onChange={(e) => setSelectedTermId(e.target.value)}
-                    className="bg-transparent text-xs font-bold text-[#24212D] focus:outline-none cursor-pointer pr-2"
+                    className="bg-transparent text-xs font-bold text-[#24212D] focus:outline-none cursor-pointer pr-1"
                   >
                     {terms.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -227,13 +239,33 @@ export default function AdminAttendancePage() {
                 </div>
               </div>
 
+              {/* 📷 Scan Student QR Button */}
+              <button
+                type="button"
+                onClick={() => setIsScannerModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:opacity-90 transition-all shadow-xs active:scale-95"
+              >
+                <Camera size={14} />
+                <span>Scan Student QR</span>
+              </button>
+
+              {/* ⚡ Tap Simulator Button */}
+              <button
+                type="button"
+                onClick={() => setIsTapModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs active:scale-95"
+              >
+                <Zap size={13} className="fill-white" />
+                <span>Tap Simulator</span>
+              </button>
+
               {/* Live Gate Status Pill */}
               <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-[#EAE7F0] text-xs font-semibold text-[#24212D] shadow-2xs">
                 <span className="relative flex h-2.5 w-2.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                 </span>
-                <span className="text-emerald-700 font-bold">RFID Gates Online</span>
+                <span className="text-emerald-700 font-bold">QR Gate Active</span>
               </div>
 
               {/* Refresh Button */}
@@ -329,6 +361,10 @@ export default function AdminAttendancePage() {
                       setSelectedStudentForExcuse(student);
                       setIsExcuseModalOpen(true);
                     }}
+                    onSimulateTap={(student) => {
+                      setSelectedStudentForExcuse(student);
+                      setIsTapModalOpen(true);
+                    }}
                     isLoading={isLoadingRoster}
                   />
                 </>
@@ -361,6 +397,34 @@ export default function AdminAttendancePage() {
         }}
         student={selectedStudentForExcuse}
         onRecordSaved={() => {
+          if (selectedClassId) {
+            loadClassRoster(selectedClassId);
+            loadClasses();
+          }
+        }}
+      />
+
+      {/* Live Webcam QR Scanner Modal */}
+      <WebcamScannerModal
+        isOpen={isScannerModalOpen}
+        onClose={() => setIsScannerModalOpen(false)}
+        students={students}
+        onAttendanceMarked={() => {
+          if (selectedClassId) {
+            loadClassRoster(selectedClassId);
+            loadClasses();
+          }
+        }}
+      />
+
+      {/* Virtual Terminal Tap Simulator Modal */}
+      <TapSimulatorModal
+        isOpen={isTapModalOpen}
+        onClose={() => setIsTapModalOpen(false)}
+        students={students}
+        classId={selectedClassId}
+        classNameTitle={currentClass?.name || 'Academic Batch'}
+        onAttendanceUpdated={() => {
           if (selectedClassId) {
             loadClassRoster(selectedClassId);
             loadClasses();

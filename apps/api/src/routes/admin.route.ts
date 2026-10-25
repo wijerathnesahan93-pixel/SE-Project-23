@@ -1818,11 +1818,11 @@ adminRouter.get('/attendance/student/:studentId/history', async (req: Request, r
         date: r.date,
         dayOfWeek,
         status: r.status,
-        source: r.source || 'RFID Turnstile',
+        source: r.source || 'Digital QR Scanner',
         time: r.status === 'PRESENT'
           ? (r.recorded_at ? new Date(r.recorded_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : '07:42 AM')
           : '-',
-        remarks: r.remarks || (r.status === 'PRESENT' ? 'Turnstile Gate A Verification' : 'Absent (No RFID Scan)'),
+        remarks: r.remarks || (r.status === 'PRESENT' ? 'Webcam QR Gate Terminal Check-in' : 'Absent (No QR Scan)'),
       };
     });
 
@@ -1833,7 +1833,7 @@ adminRouter.get('/attendance/student/:studentId/history', async (req: Request, r
           id: student.id,
           name: `${student.first_name} ${student.last_name}`,
           email: student.email,
-          rfidCardUid: student.rfid_card_uid || 'NO_CARD_MAPPED',
+          rfidCardUid: student.rfid_card_uid || 'NO_QR_MAPPED',
         },
         records: formattedRecords,
       },
@@ -1844,10 +1844,10 @@ adminRouter.get('/attendance/student/:studentId/history', async (req: Request, r
 });
 
 // 4. POST /api/v1/admin/attendance/mark
-// Manually mark attendance or record medical exemption
+// Manually mark attendance, QR scan, or record excuse
 adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { studentId, date, status, source = 'MANUAL', remarks } = req.body;
+    const { studentId, date, status, source = 'QR_WEBCAM', remarks } = req.body;
 
     if (!studentId || !date || !status) {
       return res.status(400).json({ success: false, message: 'studentId, date, and status are required' });
@@ -1867,7 +1867,7 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
     // Audit log
     await query(`
       INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
-      VALUES ($1, $2, 'MANUAL_ATTENDANCE_RECORDED', 'attendance_records', $3, $4);
+      VALUES ($1, $2, 'ATTENDANCE_RECORDED', 'attendance_records', $3, $4);
     `, [
       `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       req.user?.id || 'usr_admin_01',
@@ -1885,7 +1885,52 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
   }
 });
 
-// 5. GET /api/v1/admin/attendance/export/:classId
+// 5. POST /api/v1/admin/attendance/simulate-batch
+// Simulate arrival for multiple students in a class for Viva / Demonstration
+adminRouter.post('/attendance/simulate-batch', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { classId, attendanceRatio = 0.9, date = new Date().toISOString().split('T')[0] } = req.body;
+
+    const studentsRes = await query(`
+      SELECT sga.student_id 
+      FROM student_group_assignments sga
+      JOIN users u ON u.id = sga.student_id AND u.is_active = true
+      WHERE sga.academic_group_id = $1 AND sga.is_active = true;
+    `, [classId]);
+
+    const studentIds = studentsRes.rows.map(r => r.student_id);
+    const presentCount = Math.max(1, Math.round(studentIds.length * attendanceRatio));
+
+    for (let i = 0; i < studentIds.length; i++) {
+      const sId = studentIds[i];
+      const isPresent = i < presentCount;
+      const recordId = `att_${sId}_${date}`;
+      const status = isPresent ? 'PRESENT' : 'ABSENT';
+      const source = isPresent ? 'TAP_SIMULATOR' : 'SYSTEM';
+      const remarks = isPresent ? 'Virtual Gate Tap Check-in' : 'Absent (No QR Scan)';
+
+      await query(`
+        INSERT INTO attendance_records (id, student_id, date, status, source, remarks, recorded_at)
+        VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+        ON CONFLICT (student_id, date) DO UPDATE 
+        SET status = EXCLUDED.status, 
+            source = EXCLUDED.source, 
+            remarks = EXCLUDED.remarks, 
+            recorded_at = CURRENT_TIMESTAMP;
+      `, [recordId, sId, date, status, source, remarks]);
+    }
+
+    res.json({
+      success: true,
+      message: `Simulated attendance for ${studentIds.length} students (${presentCount} present, ${studentIds.length - presentCount} absent)`,
+      data: { total: studentIds.length, present: presentCount },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 6. GET /api/v1/admin/attendance/export/:classId
 // Export CSV attendance report for class
 adminRouter.get('/attendance/export/:classId', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -1899,7 +1944,7 @@ adminRouter.get('/attendance/export/:classId', async (req: Request, res: Respons
         u.first_name,
         u.last_name,
         u.email,
-        COALESCE(rfid.rfid_card_uid, 'N/A') as rfid,
+        COALESCE(rfid.rfid_card_uid, 'N/A') as qr_token,
         COUNT(ar.id)::int as total_days,
         COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::int as attended_days,
         COALESCE(ROUND((COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::numeric / GREATEST(COUNT(ar.id), 1)::numeric) * 100, 1), 0)::float as percentage
@@ -1912,10 +1957,10 @@ adminRouter.get('/attendance/export/:classId', async (req: Request, res: Respons
       ORDER BY u.last_name ASC;
     `, [classId]);
 
-    const header = 'Student Name,Email,RFID Tag,Days Present,Total Days,Attendance %,Eligibility Status\n';
+    const header = 'Student Name,Email,Student QR Token,Days Present,Total Days,Attendance %,Eligibility Status\n';
     const rows = rosterRes.rows.map((r) => {
       const eligibility = r.percentage >= 80 ? 'ELIGIBLE' : 'AT-RISK (<80%)';
-      return `"${r.first_name} ${r.last_name}","${r.email}","${r.rfid}",${r.attended_days},${r.total_days},${r.percentage}%,${eligibility}`;
+      return `"${r.first_name} ${r.last_name}","${r.email}","${r.qr_token}",${r.attended_days},${r.total_days},${r.percentage}%,${eligibility}`;
     }).join('\n');
 
     res.setHeader('Content-Type', 'text/csv');

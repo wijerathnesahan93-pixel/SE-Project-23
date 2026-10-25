@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { X, Calendar, Clock, CreditCard, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Calendar, Clock, CreditCard, QrCode, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
 import { StudentAttendance, AttendanceRecord } from './types';
 
 interface StudentAttendanceLogModalProps {
@@ -52,9 +52,9 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
         date: d.toISOString().split('T')[0],
         dayOfWeek: d.toLocaleDateString('en-US', { weekday: 'short' }),
         status: isPresent ? 'PRESENT' : 'ABSENT',
-        source: isPresent ? 'RFID Turnstile Gate A' : 'System',
+        source: isPresent ? 'QR Scanner Gate A' : 'System',
         time: isPresent ? '07:42 AM' : '-',
-        remarks: isPresent ? 'RFID Verification Successful' : 'Student Absent',
+        remarks: isPresent ? 'Webcam QR Verification Successful' : 'Student Absent',
       });
     }
     setRecords(fallback);
@@ -88,8 +88,8 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
                 <span>{student.admissionNo}</span>
                 <span>•</span>
                 <span className="flex items-center gap-1 font-mono text-[11px]">
-                  <CreditCard size={12} />
-                  {student.rfid_card_uid}
+                  <QrCode size={12} />
+                  QR: {student.rfid_card_uid}
                 </span>
               </div>
             </div>
@@ -128,13 +128,13 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
             <h4 className="text-xs font-bold text-[#24212D] uppercase tracking-wider">
               Recent Check-in Logs (Last 60 Days)
             </h4>
-            <span className="text-[11px] text-[#777386]">Source: RFID Turnstile Readers</span>
+            <span className="text-[11px] text-[#777386]">Source: Digital QR & Web Camera</span>
           </div>
 
           {isLoading ? (
             <div className="py-12 text-center text-xs text-[#777386] space-y-2">
               <div className="w-6 h-6 border-2 border-[var(--brand-primary,#7655C9)] border-t-transparent rounded-full animate-spin mx-auto" />
-              <p>Fetching turnstile scans...</p>
+              <p>Fetching digital check-in logs...</p>
             </div>
           ) : records.length === 0 ? (
             <div className="py-8 text-center text-xs text-[#777386]">

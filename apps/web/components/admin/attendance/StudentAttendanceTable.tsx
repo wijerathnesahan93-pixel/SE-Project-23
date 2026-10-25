@@ -7,12 +7,14 @@ import {
   Calendar, 
   Clock, 
   CreditCard, 
+  QrCode,
   AlertCircle, 
   CheckCircle2, 
   Edit3, 
   ShieldCheck,
   UserCheck,
-  Filter
+  Filter,
+  Zap
 } from 'lucide-react';
 import { StudentAttendance } from './types';
 
@@ -24,6 +26,7 @@ interface StudentAttendanceTableProps {
   onFilterChange: (filter: 'ALL' | 'ELIGIBLE' | 'AT_RISK') => void;
   onViewStudentLog: (student: StudentAttendance) => void;
   onRecordExcuse: (student: StudentAttendance) => void;
+  onSimulateTap?: (student: StudentAttendance) => void;
   isLoading?: boolean;
 }
 
@@ -35,6 +38,7 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
   onFilterChange,
   onViewStudentLog,
   onRecordExcuse,
+  onSimulateTap,
   isLoading = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -101,7 +105,7 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9A96A8]" />
             <input
               type="text"
-              placeholder="Search by student name, admission no, or RFID tag..."
+              placeholder="Search by student name, admission no, or QR code..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-3.5 py-2 text-xs bg-[#FAF9FD] border border-[#EAE7F0] rounded-xl text-[#24212D] placeholder-[#9A96A8] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
@@ -153,7 +157,7 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
           <thead>
             <tr className="border-b border-[#F0EDF5] bg-[#FAF9FD]/60 text-[11px] font-bold text-[#777386] uppercase tracking-wider">
               <th className="py-3 px-3">Student</th>
-              <th className="py-3 px-2.5">RFID UID</th>
+              <th className="py-3 px-2.5">Student QR</th>
               <th className="py-3 px-2.5">Today</th>
               <th className="py-3 px-2.5">Turnout Rate</th>
               <th className="py-3 px-2.5">CAIE Eligibility</th>
@@ -200,10 +204,10 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
                       </div>
                     </td>
 
-                    {/* RFID Tag */}
+                    {/* QR Code Tag */}
                     <td className="py-3 px-2.5 whitespace-nowrap">
                       <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-50 border border-gray-200 text-gray-700 text-[10px] font-mono">
-                        <CreditCard size={10} className="text-gray-400" />
+                        <QrCode size={11} className="text-gray-400" />
                         {student.rfid_card_uid}
                       </div>
                     </td>
@@ -261,6 +265,18 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
                     {/* Actions */}
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
+                        {onSimulateTap && (
+                          <button
+                            type="button"
+                            onClick={() => onSimulateTap(student)}
+                            title="Instant Simulated QR Tap"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold transition-colors shadow-2xs"
+                          >
+                            <Zap size={11} className="fill-amber-600" />
+                            Tap
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => onViewStudentLog(student)}
