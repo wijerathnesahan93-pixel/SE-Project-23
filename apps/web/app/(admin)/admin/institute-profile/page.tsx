@@ -11,7 +11,6 @@ import {
   InstituteBrandCard,
   InstituteContactCard,
   InstituteSignatoryCard,
-  LiveLetterheadPreview,
 } from '@/components/admin/institute';
 import { fetchAPI } from '@/lib/api';
 import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
@@ -199,15 +198,15 @@ export default function InstituteProfilePage() {
           </div>
         )}
 
-        <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto flex flex-col gap-6">
+        <main className="flex-1 p-6 sm:p-8 max-w-4xl w-full mx-auto flex flex-col gap-6">
           {/* Page Title & Save Action */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
-                Institute Profile & Letterhead Details
+                Institute Profile & Brand Identity
               </h1>
               <p className="text-xs sm:text-sm text-[#777386] mt-1 font-medium">
-                Official institutional identity, transcripts header, contact lines & academic year governance
+                Manage official institutional branding, contact lines, and academic governance
               </p>
             </div>
 
@@ -226,51 +225,43 @@ export default function InstituteProfilePage() {
             </button>
           </div>
 
-          {/* Form and Live Preview Split Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left Column: Configuration Cards (7 Cols) */}
-            <form onSubmit={handleSave} className="lg:col-span-7 flex flex-col gap-6">
-              {/* Card 1: Brand & Logo */}
-              <InstituteBrandCard
-                data={profile}
-                onChange={handleFieldChange}
-              />
+          {/* Configuration Form */}
+          <form onSubmit={handleSave} className="flex flex-col gap-6">
+            {/* Card 1: Brand & Logo */}
+            <InstituteBrandCard
+              data={profile}
+              onChange={handleFieldChange}
+            />
 
-              {/* Card 2: Campus Location & Contacts */}
-              <InstituteContactCard
-                data={profile}
-                onChange={handleFieldChange}
-              />
+            {/* Card 2: Campus Location & Contacts */}
+            <InstituteContactCard
+              data={profile}
+              onChange={handleFieldChange}
+            />
 
-              {/* Card 3: Signatory & Academic Year */}
-              <InstituteSignatoryCard
-                data={profile}
-                academicYears={academicYears}
-                onChange={handleFieldChange}
-              />
+            {/* Card 3: Signatory & Academic Year */}
+            <InstituteSignatoryCard
+              data={profile}
+              academicYears={academicYears}
+              onChange={handleFieldChange}
+            />
 
-              {/* Bottom Quick Save */}
-              <div className="flex items-center justify-end pb-6">
-                <button
-                  type="submit"
-                  disabled={saving || loading}
-                  className="flex items-center justify-center gap-2 px-6 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <Save size={16} />
-                  )}
-                  <span>{saving ? 'Saving...' : 'Save All Changes'}</span>
-                </button>
-              </div>
-            </form>
-
-            {/* Right Column: Live Letterhead Preview (5 Cols) */}
-            <div className="lg:col-span-5">
-              <LiveLetterheadPreview data={profile} />
+            {/* Bottom Quick Save */}
+            <div className="flex items-center justify-end pb-8">
+              <button
+                type="submit"
+                disabled={saving || loading}
+                className="flex items-center justify-center gap-2 px-6 py-2.5 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-60"
+              >
+                {saving ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Save size={16} />
+                )}
+                <span>{saving ? 'Saving...' : 'Save All Changes'}</span>
+              </button>
             </div>
-          </div>
+          </form>
         </main>
       </div>
     </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { School, Upload, Check, Link2, Trash2, Image as ImageIcon, AlertCircle } from 'lucide-react';
+import { School, Upload, Check, Trash2, Sparkles, RefreshCw, AlertCircle } from 'lucide-react';
 import { InstituteProfile } from './types';
 
 interface InstituteBrandCardProps {
@@ -9,19 +9,194 @@ interface InstituteBrandCardProps {
   onChange: (field: keyof InstituteProfile, value: string) => void;
 }
 
+/**
+ * High-performance client-side image background removal.
+ * Samples edge pixels to detect background color (white, light gray, or solid)
+ * and uses a BFS flood fill from outer boundaries to convert the outer background into transparent alpha.
+ */
+function removeImageBackground(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') {
+      resolve(dataUrl);
+      return;
+    }
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const maxDimension = 900;
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+
+        ctx.drawImage(img, 0, 0, width, height);
+        const imgData = ctx.getImageData(0, 0, width, height);
+        const pixels = imgData.data;
+
+        // Sample border coordinates to detect dominant background color
+        const samples: [number, number][] = [
+          [0, 0],
+          [width - 1, 0],
+          [0, height - 1],
+          [width - 1, height - 1],
+          [Math.floor(width / 2), 0],
+          [0, Math.floor(height / 2)],
+          [width - 1, Math.floor(height / 2)],
+          [Math.floor(width / 2), height - 1],
+          [Math.floor(width / 4), 0],
+          [Math.floor((3 * width) / 4), 0],
+          [0, Math.floor(height / 4)],
+          [0, Math.floor((3 * height) / 4)],
+        ];
+
+        let bgR = 0;
+        let bgG = 0;
+        let bgB = 0;
+        let validSamples = 0;
+
+        for (const [x, y] of samples) {
+          const idx = (y * width + x) * 4;
+          const a = pixels[idx + 3];
+          if (a > 60) {
+            bgR += pixels[idx];
+            bgG += pixels[idx + 1];
+            bgB += pixels[idx + 2];
+            validSamples++;
+          }
+        }
+
+        if (validSamples > 0) {
+          bgR = Math.round(bgR / validSamples);
+          bgG = Math.round(bgG / validSamples);
+          bgB = Math.round(bgB / validSamples);
+        } else {
+          bgR = 255;
+          bgG = 255;
+          bgB = 255;
+        }
+
+        // Color distance thresholds
+        const tolerance = 42;
+        const feather = 20;
+
+        // BFS flood fill starting from outer perimeter pixels
+        const totalPixels = width * height;
+        const visited = new Uint8Array(totalPixels);
+        const queue: number[] = [];
+
+        // Seed all border pixels
+        for (let x = 0; x < width; x++) {
+          const top = x;
+          const btm = (height - 1) * width + x;
+          queue.push(top, btm);
+          visited[top] = 1;
+          visited[btm] = 1;
+        }
+        for (let y = 1; y < height - 1; y++) {
+          const left = y * width;
+          const right = y * width + (width - 1);
+          queue.push(left, right);
+          visited[left] = 1;
+          visited[right] = 1;
+        }
+
+        let qIdx = 0;
+        while (qIdx < queue.length) {
+          const p = queue[qIdx++];
+          const px = p % width;
+          const py = Math.floor(p / width);
+          const offset = p * 4;
+
+          const r = pixels[offset];
+          const g = pixels[offset + 1];
+          const b = pixels[offset + 2];
+          const a = pixels[offset + 3];
+
+          if (a === 0) continue;
+
+          const diffR = Math.abs(r - bgR);
+          const diffG = Math.abs(g - bgG);
+          const diffB = Math.abs(b - bgB);
+          const maxDiff = Math.max(diffR, diffG, diffB);
+
+          const isWhiteOrNearWhite = r >= 238 && g >= 238 && b >= 238;
+          const isMatchingBg =
+            maxDiff <= tolerance || (isWhiteOrNearWhite && bgR >= 230 && bgG >= 230 && bgB >= 230);
+
+          if (isMatchingBg) {
+            pixels[offset + 3] = 0; // Transparent
+          } else if (maxDiff < tolerance + feather) {
+            // Smooth anti-aliased edge feathering
+            const factor = (maxDiff - tolerance) / feather;
+            pixels[offset + 3] = Math.round(a * factor);
+          } else {
+            // Hit foreground logo boundary
+            continue;
+          }
+
+          // 4-directional traversal
+          if (px > 0 && !visited[p - 1]) {
+            visited[p - 1] = 1;
+            queue.push(p - 1);
+          }
+          if (px < width - 1 && !visited[p + 1]) {
+            visited[p + 1] = 1;
+            queue.push(p + 1);
+          }
+          if (py > 0 && !visited[p - width]) {
+            visited[p - width] = 1;
+            queue.push(p - width);
+          }
+          if (py < height - 1 && !visited[p + width]) {
+            visited[p + width] = 1;
+            queue.push(p + width);
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      } catch (err) {
+        console.error('Failed to remove image background:', err);
+        resolve(dataUrl);
+      }
+    };
+
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, onChange }) => {
-  const [showUrlInput, setShowUrlInput] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [fileMeta, setFileMeta] = useState<{ name: string; size: string } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [originalBase64, setOriginalBase64] = useState<string | null>(null);
+  const [transparentBase64, setTransparentBase64] = useState<string | null>(null);
+  const [bgRemovedActive, setBgRemovedActive] = useState(true);
 
-  // Quick preset logos for convenience
-  const PRESET_LOGOS = [
-    { label: 'LPF Purple Seal', url: 'https://lpf.lk/logo.png' },
-    { label: 'Cambridge Gold Seal', url: 'https://lpf.lk/cambridge_gold_seal.png' },
-    { label: 'Royal Crest', url: 'https://lpf.lk/crest.svg' },
-  ];
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleProcessFile = (file: File) => {
     setUploadError(null);
@@ -30,27 +205,59 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
       return;
     }
 
-    // Limit to 4MB for fast transmission and DB persistence
-    if (file.size > 4 * 1024 * 1024) {
-      setUploadError('Image size exceeds 4MB limit. Please upload a smaller image.');
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError('Image size exceeds 5MB limit. Please upload a smaller image.');
       return;
     }
 
+    setIsProcessing(true);
     const reader = new FileReader();
-    reader.onload = (e) => {
-      const base64 = e.target?.result as string;
-      if (base64) {
-        onChange('logoUrl', base64);
-        setFileMeta({
-          name: file.name,
-          size: `${(file.size / 1024).toFixed(1)} KB`,
-        });
+
+    reader.onload = async (e) => {
+      const raw = e.target?.result as string;
+      if (raw) {
+        setOriginalBase64(raw);
+        try {
+          // Automatically remove background and generate clean transparent PNG
+          const transparent = await removeImageBackground(raw);
+          setTransparentBase64(transparent);
+          setBgRemovedActive(true);
+          onChange('logoUrl', transparent);
+
+          setFileMeta({
+            name: file.name,
+            size: `${(file.size / 1024).toFixed(1)} KB`,
+          });
+        } catch {
+          onChange('logoUrl', raw);
+          setFileMeta({
+            name: file.name,
+            size: `${(file.size / 1024).toFixed(1)} KB`,
+          });
+        } finally {
+          setIsProcessing(false);
+        }
       }
     };
+
     reader.onerror = () => {
       setUploadError('Failed to read image file. Please try again.');
+      setIsProcessing(false);
     };
+
     reader.readAsDataURL(file);
+  };
+
+  const handleToggleBackgroundRemoval = () => {
+    if (bgRemovedActive && originalBase64) {
+      // Revert to original
+      onChange('logoUrl', originalBase64);
+      setBgRemovedActive(false);
+    } else if (!bgRemovedActive && transparentBase64) {
+      // Re-apply transparent
+      onChange('logoUrl', transparentBase64);
+      setBgRemovedActive(true);
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -82,6 +289,8 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
   const handleClearLogo = () => {
     onChange('logoUrl', '');
     setFileMeta(null);
+    setOriginalBase64(null);
+    setTransparentBase64(null);
     setUploadError(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -178,50 +387,79 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`p-4 rounded-2xl border-2 transition-all flex flex-col sm:flex-row items-center justify-between gap-4 ${
+            className={`p-4 sm:p-5 rounded-2xl border-2 transition-all flex flex-col sm:flex-row items-center justify-between gap-4 ${
               isDragging
                 ? 'bg-[#F0EBFA] border-[#7655C9] border-dashed ring-4 ring-[#7655C9]/10'
                 : 'bg-[#FAF9FD] border-[#D1CADF] border-solid'
             }`}
           >
             {/* Logo Preview and Info */}
-            <div className="flex items-center gap-3.5 min-w-0 w-full sm:w-auto">
+            <div className="flex items-center gap-4 min-w-0 w-full sm:w-auto">
+              {/* Preview Avatar with Transparency Checkerboard */}
               <div
                 onClick={() => fileInputRef.current?.click()}
                 title="Click to choose a logo file"
-                className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-xl shadow-md shrink-0 overflow-hidden border-2 border-white cursor-pointer hover:opacity-90 transition-opacity"
+                className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl border-2 border-white shadow-md shrink-0 overflow-hidden relative cursor-pointer hover:opacity-95 transition-opacity flex items-center justify-center aspect-square"
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  backgroundImage:
+                    'linear-gradient(45deg, #F0EDF5 25%, transparent 25%), linear-gradient(-45deg, #F0EDF5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #F0EDF5 75%), linear-gradient(-45deg, transparent 75%, #F0EDF5 75%)',
+                  backgroundSize: '12px 12px',
+                  backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
+                }}
               >
                 {data.logoUrl ? (
                   <img
                     src={data.logoUrl}
                     alt={data.name || 'Institute Logo'}
-                    className="w-full h-full object-contain p-1.5 bg-white"
+                    className="w-full h-full object-contain p-2 drop-shadow-sm"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).style.display = 'none';
                     }}
                   />
                 ) : (
-                  <span>{data.name ? data.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
+                  <div className="w-full h-full bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-xl">
+                    <span>{data.name ? data.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
+                  </div>
                 )}
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-xs text-[#24212D] truncate block">
-                    {fileMeta?.name || (data.logoUrl ? (data.logoUrl.startsWith('data:') ? 'Custom Uploaded Logo' : data.logoUrl.split('/').pop()) : 'No Custom Logo Set')}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-sm text-[#24212D] truncate block">
+                    {fileMeta?.name || (data.logoUrl ? 'Official Institutional Seal' : 'No Logo Uploaded Yet')}
                   </span>
                   {data.logoUrl && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#218358] bg-[#EAF5EE] px-2 py-0.5 rounded-full">
                       <Check size={11} /> Ready
                     </span>
                   )}
+                  {data.logoUrl && bgRemovedActive && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#7655C9] bg-[#F0EBFA] px-2 py-0.5 rounded-full">
+                      <Sparkles size={11} /> Transparent Background
+                    </span>
+                  )}
                 </div>
-                <p className="text-[11px] text-[#777386] mt-0.5">
-                  {fileMeta ? `Size: ${fileMeta.size} • PNG / JPG / SVG / WEBP` : 'PNG, JPG, SVG or WEBP (Max 4MB) • Vector & Retina ready'}
+
+                <p className="text-[11px] text-[#777386] mt-1">
+                  {fileMeta
+                    ? `Size: ${fileMeta.size} • Transparent PNG output`
+                    : 'Upload PNG, JPG, or SVG • Background is automatically removed'}
                 </p>
-                <p className="text-[10px] text-[#7655C9] font-medium mt-0.5">
-                  Drag & drop image file here or click Upload below
-                </p>
+
+                {/* Background Removal Revert Option */}
+                {originalBase64 && transparentBase64 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleBackgroundRemoval}
+                    className="mt-1.5 text-[11px] font-semibold text-[#7655C9] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw size={11} />
+                    <span>
+                      {bgRemovedActive ? 'Use original background instead' : 'Re-apply transparent background'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -229,33 +467,24 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
               <button
                 type="button"
+                disabled={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
-                className="px-4 py-2.5 bg-[#7655C9] hover:bg-[#6344B0] text-white rounded-xl text-xs font-bold transition-all shadow-sm hover:shadow-md cursor-pointer flex items-center gap-2"
+                className="px-4 py-2.5 bg-[#7655C9] hover:bg-[#6344B0] text-white rounded-xl text-xs font-bold transition-all shadow-sm hover:shadow-md cursor-pointer flex items-center gap-2 disabled:opacity-60"
               >
-                <Upload size={14} />
-                <span>Upload Logo File</span>
+                <Upload size={14} className={isProcessing ? 'animate-bounce' : ''} />
+                <span>{isProcessing ? 'Processing Background...' : 'Upload Logo File'}</span>
               </button>
 
               {data.logoUrl && (
                 <button
                   type="button"
                   onClick={handleClearLogo}
-                  title="Remove custom logo and reset to monogram"
+                  title="Remove logo and reset to monogram"
                   className="p-2.5 bg-white hover:bg-rose-50 border border-[#EAE7F0] hover:border-rose-200 text-[#777386] hover:text-rose-600 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer flex items-center"
                 >
                   <Trash2 size={14} />
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={() => setShowUrlInput(!showUrlInput)}
-                title="Paste direct URL if hosted externally"
-                className="px-3 py-2 bg-white hover:bg-[#F0EBFA] border border-[#EAE7F0] hover:border-[#7655C9] text-[#7655C9] rounded-xl text-xs font-semibold transition-all shadow-2xs cursor-pointer flex items-center gap-1.5"
-              >
-                <Link2 size={13} />
-                <span className="hidden sm:inline">{showUrlInput ? 'Hide URL' : 'Use URL'}</span>
-              </button>
             </div>
           </div>
 
@@ -264,40 +493,6 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2 animate-in fade-in duration-150">
               <AlertCircle size={14} className="shrink-0" />
               <span>{uploadError}</span>
-            </div>
-          )}
-
-          {/* Collapsible Logo URL Input for Advanced Users */}
-          {showUrlInput && (
-            <div className="mt-2.5 p-3.5 bg-white border border-[#EAE7F0] rounded-xl flex flex-col gap-2 animate-in fade-in duration-150">
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={data.logoUrl}
-                  onChange={(e) => {
-                    onChange('logoUrl', e.target.value);
-                    setFileMeta(null);
-                  }}
-                  placeholder="Paste direct Logo Image URL (e.g. https://.../logo.png)"
-                  className="flex-1 px-3 py-1.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[#7655C9] focus:bg-white"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-[#777386]">Quick Presets:</span>
-                {PRESET_LOGOS.map((p) => (
-                  <button
-                    key={p.label}
-                    type="button"
-                    onClick={() => {
-                      onChange('logoUrl', p.url);
-                      setFileMeta(null);
-                    }}
-                    className="text-[11px] font-semibold text-[#7655C9] hover:underline"
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
             </div>
           )}
         </div>

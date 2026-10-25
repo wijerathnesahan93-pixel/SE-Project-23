@@ -78,20 +78,22 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
-              {institute.logoUrl ? (
+            {institute.logoUrl ? (
+              <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center shadow-2xs shrink-0 overflow-hidden border border-[#EAE7F0] aspect-square">
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Logo'}
-                  className="w-full h-full object-contain p-1 bg-white"
+                  className="w-full h-full object-contain p-1"
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.display = 'none';
                   }}
                 />
-              ) : (
+              </div>
+            ) : (
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#7655C9] to-[#5939A8] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
                 <span>{institute.name ? institute.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
-              )}
-            </div>
+              </div>
+            )}
             <div className="flex flex-col leading-tight min-w-0">
               <span className="font-bold text-sm text-[#24212D] tracking-tight truncate max-w-[145px]" title={institute.name || 'LPF IntelliLearn'}>
                 {institute.name || 'LPF IntelliLearn'}
