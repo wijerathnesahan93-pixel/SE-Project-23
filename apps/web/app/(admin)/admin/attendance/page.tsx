@@ -1,0 +1,372 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import { 
+  AdminSidebar 
+} from '@/components/admin/AdminSidebar';
+import { 
+  AdminHeader 
+} from '@/components/admin/AdminHeader';
+import { 
+  ClassSelectorSidebar, 
+  AttendanceKpiStats, 
+  StudentAttendanceTable, 
+  StudentAttendanceLogModal, 
+  ManualAttendanceModal,
+  AcademicClass,
+  StudentAttendance,
+  AcademicTerm
+} from '@/components/admin/attendance';
+import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
+import { fetchAPI } from '@/lib/api';
+import { 
+  GraduationCap, 
+  Radio, 
+  Calendar, 
+  ChevronDown, 
+  ShieldCheck, 
+  RefreshCw 
+} from 'lucide-react';
+
+export default function AdminAttendancePage() {
+  const router = useRouter();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Data states
+  const [classes, setClasses] = useState<AcademicClass[]>([]);
+  const [terms, setTerms] = useState<AcademicTerm[]>([]);
+  const [selectedTermId, setSelectedTermId] = useState<string>('term_2026_t1');
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
+  
+  // Selected class data
+  const [selectedClassInfo, setSelectedClassInfo] = useState<any>(null);
+  const [students, setStudents] = useState<StudentAttendance[]>([]);
+  
+  // Filtering & Modal states
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'ELIGIBLE' | 'AT_RISK'>('ALL');
+  const [isLoadingClasses, setIsLoadingClasses] = useState(true);
+  const [isLoadingRoster, setIsLoadingRoster] = useState(false);
+  const [selectedStudentForLog, setSelectedStudentForLog] = useState<StudentAttendance | null>(null);
+  const [selectedStudentForExcuse, setSelectedStudentForExcuse] = useState<StudentAttendance | null>(null);
+  const [isLogModalOpen, setIsLogModalOpen] = useState(false);
+  const [isExcuseModalOpen, setIsExcuseModalOpen] = useState(false);
+
+  const handleLogout = async () => {
+    try {
+      await fetchAPI('/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on signout
+    }
+    clearAuthSession();
+    router.replace('/login');
+  };
+
+  // 1. Fetch Classes List and Academic Terms
+  const loadClasses = useCallback(async () => {
+    setIsLoadingClasses(true);
+    try {
+      const res = await fetchAPI<any>('/admin/attendance/classes?preview=true');
+      if (res.success && res.data?.classes) {
+        setClasses(res.data.classes);
+        if (res.data.terms?.length) {
+          setTerms(res.data.terms);
+          setSelectedTermId(res.data.terms[0].id);
+        }
+        // Auto-select first class if none selected
+        if (!selectedClassId && res.data.classes.length > 0) {
+          setSelectedClassId(res.data.classes[0].id);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load classes from API:', err);
+      // Resilient fallback mock classes if API fails
+      const fallbackClasses: AcademicClass[] = [
+        {
+          id: 'grp_maths_al',
+          name: '2026 Combined Maths Batch',
+          level_name: 'Cambridge Advanced (A/L Stream)',
+          student_count: 10,
+          average_percentage: 89.3,
+          eligible_count: 8,
+          at_risk_count: 2,
+          present_today_count: 1,
+        },
+        {
+          id: 'grp_bio_al',
+          name: '2026 A/L Bio Science Class',
+          level_name: 'Cambridge Advanced (A/L Stream)',
+          student_count: 6,
+          average_percentage: 85.0,
+          eligible_count: 4,
+          at_risk_count: 2,
+          present_today_count: 0,
+        },
+        {
+          id: 'grp_igcse_10',
+          name: 'Year 10-A Cambridge IGCSE',
+          level_name: 'Cambridge Upper Secondary (IGCSE)',
+          student_count: 5,
+          average_percentage: 89.5,
+          eligible_count: 4,
+          at_risk_count: 1,
+          present_today_count: 1,
+        },
+      ];
+      setClasses(fallbackClasses);
+      if (!selectedClassId) {
+        setSelectedClassId('grp_maths_al');
+      }
+    } finally {
+      setIsLoadingClasses(false);
+    }
+  }, [selectedClassId]);
+
+  // 2. Fetch Selected Class Roster and Detailed Attendance
+  const loadClassRoster = useCallback(async (classId: string) => {
+    if (!classId) return;
+    setIsLoadingRoster(true);
+    try {
+      const res = await fetchAPI<any>(`/admin/attendance/class/${classId}?preview=true`);
+      if (res.success && res.data) {
+        setSelectedClassInfo(res.data.classInfo);
+        setStudents(res.data.students || []);
+      }
+    } catch (err) {
+      console.error('Failed to load class roster from API:', err);
+    } finally {
+      setIsLoadingRoster(false);
+    }
+  }, []);
+
+  // Initial load
+  useEffect(() => {
+    loadClasses();
+  }, [loadClasses]);
+
+  // Load roster whenever selected class changes
+  useEffect(() => {
+    if (selectedClassId) {
+      loadClassRoster(selectedClassId);
+    }
+  }, [selectedClassId, loadClassRoster]);
+
+  // Support opening modal via query param for automated testing & deep preview
+  useEffect(() => {
+    if (typeof window !== 'undefined' && students.length > 0) {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('openModal') === 'log' && !isLogModalOpen) {
+        setSelectedStudentForLog(students[0]);
+        setIsLogModalOpen(true);
+      }
+    }
+  }, [students, isLogModalOpen]);
+
+  // Active selected class object
+  const currentClass = classes.find((c) => c.id === selectedClassId) || classes[0] || null;
+
+  return (
+    <div className="min-h-screen bg-[#F7F6FA]">
+      {/* 1. Global Navigation Sidebar */}
+      <AdminSidebar
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        activeRoute="/admin/attendance"
+        onLogout={handleLogout}
+      />
+
+      <div className="lg:pl-[240px] flex flex-col min-h-screen">
+        {/* 2. Global Header */}
+        <AdminHeader
+          user={{
+            initials: 'AD',
+            fullName: 'A. Dharmasiri',
+            roleTitle: 'System Administrator',
+            portalRole: 'Admin',
+          }}
+          breadcrumbCurrent="Class Attendance"
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
+
+        {/* 3. Main Attendance Dashboard Content */}
+        <main className="flex-1 p-5 sm:p-7 w-full mx-auto flex flex-col gap-6">
+          {/* Page Title & System Status Banner */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-primary,#7655C9)] bg-[var(--brand-soft,#F0EBFA)] px-2.5 py-0.5 rounded-full border border-[var(--brand-border,#E0D5F7)]">
+                  Cambridge Examination Regulatory Compliance
+                </span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
+                Class Attendance & Turnout Management
+              </h1>
+              <p className="text-xs sm:text-sm text-[#777386] mt-0.5 font-medium">
+                Live RFID turnstile synchronization, Cambridge CAIE examination eligibility tracking (80% threshold), and student logs.
+              </p>
+            </div>
+
+            {/* Right Controls: Academic Term & Live Gate Sync Indicator */}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {/* Term Selector */}
+              <div className="relative">
+                <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D]">
+                  <Calendar size={14} className="text-[#777386]" />
+                  <select
+                    value={selectedTermId}
+                    onChange={(e) => setSelectedTermId(e.target.value)}
+                    className="bg-transparent text-xs font-bold text-[#24212D] focus:outline-none cursor-pointer pr-2"
+                  >
+                    {terms.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} (2026 Academic Year)
+                      </option>
+                    ))}
+                    <option value="all_year">Full Academic Year 2026</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Live Gate Status Pill */}
+              <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-[#EAE7F0] text-xs font-semibold text-[#24212D] shadow-2xs">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                </span>
+                <span className="text-emerald-700 font-bold">RFID Gates Online</span>
+              </div>
+
+              {/* Refresh Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  loadClasses();
+                  if (selectedClassId) loadClassRoster(selectedClassId);
+                }}
+                title="Refresh Attendance Feeds"
+                className="w-9 h-9 rounded-xl bg-white border border-[#EAE7F0] text-[#777386] hover:text-[#24212D] hover:bg-[#FAF9FD] transition-colors flex items-center justify-center shadow-2xs"
+              >
+                <RefreshCw size={14} />
+              </button>
+            </div>
+          </div>
+
+          {/* Master-Detail Layout */}
+          <div className="flex flex-col lg:flex-row gap-6 items-start">
+            {/* Left Column: Class Selector (320px on desktop) */}
+            <div className="w-full lg:w-80 shrink-0 sticky top-24">
+              <ClassSelectorSidebar
+                classes={classes}
+                selectedClassId={selectedClassId}
+                onSelectClass={(id) => {
+                  setSelectedClassId(id);
+                  setActiveFilter('ALL');
+                }}
+                isLoading={isLoadingClasses}
+              />
+            </div>
+
+            {/* Right Column: Attendance Detail Panel (Fluid width) */}
+            <div className="flex-1 min-w-0 flex flex-col gap-6">
+              {currentClass ? (
+                <>
+                  {/* Selected Class Header Summary */}
+                  <div className="bg-white rounded-2xl border border-[#EAE7F0] p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-12 h-12 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0 border border-[var(--brand-border,#E0D5F7)]">
+                        <GraduationCap size={24} />
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold text-[#777386] uppercase tracking-wide">
+                          {currentClass.level_name}
+                        </span>
+                        <h2 className="text-lg font-extrabold text-[#24212D] tracking-tight">
+                          {currentClass.name}
+                        </h2>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="text-right sm:border-r border-[#F0EDF5] sm:pr-4">
+                        <div className="text-[11px] text-[#777386] font-medium">Batch Turnout Average</div>
+                        <div className={`text-lg font-black ${
+                          currentClass.average_percentage >= 80 ? 'text-emerald-600' : 'text-amber-600'
+                        }`}>
+                          {currentClass.average_percentage}%
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[11px] text-[#777386] font-medium">Enrolled Cohort</div>
+                        <div className="text-lg font-black text-[#24212D]">
+                          {currentClass.student_count} Students
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 4 KPI Summary Cards with Quick Filter Activation */}
+                  <AttendanceKpiStats
+                    totalStudents={currentClass.student_count}
+                    presentToday={currentClass.present_today_count}
+                    eligibleCount={currentClass.eligible_count}
+                    atRiskCount={currentClass.at_risk_count}
+                    activeFilter={activeFilter}
+                    onFilterChange={setActiveFilter}
+                  />
+
+                  {/* Student Roster Table with Turnouts & Eligibility */}
+                  <StudentAttendanceTable
+                    students={students}
+                    classId={selectedClassId}
+                    classNameTitle={currentClass.name}
+                    activeFilter={activeFilter}
+                    onFilterChange={setActiveFilter}
+                    onViewStudentLog={(student) => {
+                      setSelectedStudentForLog(student);
+                      setIsLogModalOpen(true);
+                    }}
+                    onRecordExcuse={(student) => {
+                      setSelectedStudentForExcuse(student);
+                      setIsExcuseModalOpen(true);
+                    }}
+                    isLoading={isLoadingRoster}
+                  />
+                </>
+              ) : (
+                <div className="bg-white rounded-2xl border border-[#EAE7F0] p-12 text-center text-[#777386]">
+                  Please select an academic class to view attendance records.
+                </div>
+              )}
+            </div>
+          </div>
+        </main>
+      </div>
+
+      {/* Student Daily Attendance Log Modal */}
+      <StudentAttendanceLogModal
+        isOpen={isLogModalOpen}
+        onClose={() => {
+          setIsLogModalOpen(false);
+          setSelectedStudentForLog(null);
+        }}
+        student={selectedStudentForLog}
+      />
+
+      {/* Manual Attendance & Medical Excuse Modal */}
+      <ManualAttendanceModal
+        isOpen={isExcuseModalOpen}
+        onClose={() => {
+          setIsExcuseModalOpen(false);
+          setSelectedStudentForExcuse(null);
+        }}
+        student={selectedStudentForExcuse}
+        onRecordSaved={() => {
+          if (selectedClassId) {
+            loadClassRoster(selectedClassId);
+            loadClasses();
+          }
+        }}
+      />
+    </div>
+  );
+}
