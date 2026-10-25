@@ -22,8 +22,8 @@ export const ClassSubjectsSection: React.FC<ClassSubjectsSectionProps> = ({
   return (
     <div className="mt-8 pt-8 border-t border-[#EAE7F0]">
       {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <div>
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-4">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className="text-base font-bold text-[#24212D]">
               Class Subjects & Assigned Teachers
@@ -40,7 +40,7 @@ export const ClassSubjectsSection: React.FC<ClassSubjectsSectionProps> = ({
         <button
           type="button"
           onClick={onAddSubject}
-          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs font-bold transition-all shadow-2xs shrink-0"
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#7655C9] hover:bg-[#6543B5] text-white rounded-xl text-xs font-bold transition-all shadow-2xs shrink-0 self-start xl:self-auto cursor-pointer"
         >
           <Plus size={15} />
           <span>Add Subject to Class</span>

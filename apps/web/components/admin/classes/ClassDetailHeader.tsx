@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Users, Hash, Compass } from 'lucide-react';
 import { ClassCohort } from './types';
 
 interface ClassDetailHeaderProps {
@@ -16,33 +16,41 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
   onEnrolStudent,
 }) => {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#EAE7F0]">
+    <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-5 border-b border-[#EAE7F0]">
       {/* Title & Metadata */}
-      <div className="min-w-0">
-        <h2 className="text-xl font-bold text-[#24212D] tracking-tight">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-xl sm:text-2xl font-extrabold text-[#24212D] tracking-tight">
           {cohort.name}
         </h2>
-        <div className="text-xs text-[#777386] mt-1 flex flex-wrap sm:flex-nowrap items-center gap-2 whitespace-nowrap">
-          <span>
-            Class Code: <strong className="text-[#24212D] font-medium">{cohort.classCode}</strong>
+        
+        {/* Responsive Metadata Pills - Never overlaps */}
+        <div className="flex flex-wrap items-center gap-2 mt-2.5">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F7F6FA] text-xs text-[#777386] font-medium border border-[#EAE7F0]">
+            <Hash size={12} className="text-[#7655C9]" />
+            <span>Class Code:</span>
+            <strong className="text-[#24212D] font-bold font-mono">{cohort.classCode}</strong>
           </span>
-          <span className="text-[#EAE7F0]">|</span>
-          <span>
-            Stream: <strong className="text-[#24212D] font-medium">{cohort.stream}</strong>
+
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F7F6FA] text-xs text-[#777386] font-medium border border-[#EAE7F0]">
+            <Compass size={12} className="text-[#7655C9]" />
+            <span>Stream:</span>
+            <strong className="text-[#24212D] font-bold">{cohort.stream || 'General'}</strong>
           </span>
-          <span className="text-[#EAE7F0]">|</span>
-          <span>
-            Enrolled: <strong className="text-[#24212D] font-medium">{cohort.enrolledCount} Students</strong>
+
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F0EBFA] text-xs text-[#7655C9] font-bold border border-[#E0D5F7]">
+            <Users size={12} className="text-[#7655C9]" />
+            <span>Enrolled:</span>
+            <strong>{cohort.enrolledCount} Students</strong>
           </span>
         </div>
       </div>
 
       {/* Action Buttons */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2.5 shrink-0 self-start xl:self-auto">
         <button
           type="button"
           onClick={onAddTerm}
-          className="flex items-center gap-1.5 px-4 py-2 bg-[#F0EBFA] text-[#7655C9] hover:bg-[#E7DFF8] rounded-lg text-xs sm:text-sm font-semibold transition-colors duration-150 shadow-2xs"
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#F0EBFA] text-[#7655C9] hover:bg-[#E7DFF8] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
         >
           <Plus size={16} className="shrink-0" />
           <span>Add Term</span>
@@ -51,7 +59,7 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
         <button
           type="button"
           onClick={onEnrolStudent}
-          className="flex items-center gap-1.5 px-4 py-2 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-lg text-xs sm:text-sm font-semibold transition-colors duration-150 shadow-xs"
+          className="flex items-center gap-1.5 px-4 py-2 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer active:scale-95"
         >
           <Plus size={16} className="shrink-0" />
           <span>Enrol Student</span>
@@ -60,3 +68,5 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
     </div>
   );
 };
+
+export default ClassDetailHeader;
