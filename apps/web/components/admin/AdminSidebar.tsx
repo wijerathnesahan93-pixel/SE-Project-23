@@ -79,15 +79,16 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         <div className="h-[72px] flex items-center justify-between px-4 sm:px-5 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-3 min-w-0">
             {institute.logoUrl ? (
-              <div
-                style={{ width: '44px', height: '44px', minWidth: '44px', minHeight: '44px', maxWidth: '44px', maxHeight: '44px' }}
-                className="w-11 h-11 rounded-xl bg-white flex items-center justify-center shadow-xs shrink-0 overflow-hidden border border-[#EAE7F0] p-1 relative"
-              >
+              <div className="h-12 w-12 max-h-[48px] max-w-[48px] flex items-center justify-center shrink-0">
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Logo'}
-                  style={{ width: '100%', height: '100%', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-                  className="object-contain"
+                  className="w-full h-full object-contain"
+                  style={{
+                    maxHeight: '48px',
+                    maxWidth: '48px',
+                    filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.06))',
+                  }}
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.display = 'none';
                   }}
@@ -95,8 +96,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               </div>
             ) : (
               <div
-                style={{ width: '44px', height: '44px', minWidth: '44px', minHeight: '44px', maxWidth: '44px', maxHeight: '44px' }}
-                className="w-11 h-11 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-base shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40"
+                style={{ width: '44px', height: '44px' }}
+                className="rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-base shadow-sm shrink-0"
               >
                 <span>{institute.name ? institute.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
               </div>
