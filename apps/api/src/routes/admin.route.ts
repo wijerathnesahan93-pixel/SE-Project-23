@@ -1435,3 +1435,191 @@ adminRouter.delete('/classes/:id/subjects/:subjectId', async (req: Request, res:
     next(err);
   }
 });
+
+// ============================================================================
+// 22. GET /api/v1/admin/institute-profile
+// Fetch institutional profile, branding, contacts, and active academic year
+// ============================================================================
+adminRouter.get('/institute-profile', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const instRes = await query(`
+      SELECT 
+        i.id,
+        i.name,
+        i.logo_url,
+        i.address,
+        i.telephone,
+        i.hotline,
+        i.email,
+        i.website,
+        i.registration_number,
+        i.signatory_name,
+        i.signatory_title,
+        i.motto,
+        i.active_academic_year_id,
+        i.updated_at,
+        ay.year_name as active_year_name
+      FROM institute_settings i
+      LEFT JOIN academic_years ay ON ay.id = i.active_academic_year_id
+      LIMIT 1;
+    `);
+
+    const yearsRes = await query(`
+      SELECT id, year_name, is_active 
+      FROM academic_years 
+      ORDER BY created_at DESC;
+    `);
+
+    const institute = instRes.rows[0] || {
+      id: 'inst_lpf_01',
+      name: 'LPF Academy of Higher Education',
+      logo_url: 'https://lpf.lk/logo.png',
+      address: 'No. 45, Station Road, Colombo 03, Western Province, Sri Lanka',
+      telephone: '+94 11 258 9632',
+      hotline: '+94 77 123 4567',
+      email: 'admin@lpf.edu.lk',
+      website: 'https://lpf.lk',
+      registration_number: 'W/GA/2021/489',
+      signatory_name: 'Dr. K. Liyanage',
+      signatory_title: 'Director of Academic Affairs & Examinations',
+      motto: 'Inspiring Academic Excellence, Fostering Global Competence',
+      active_academic_year_id: 'ay_2026',
+      active_year_name: 'Academic Year 2026',
+    };
+
+    res.json({
+      success: true,
+      data: {
+        institute: {
+          id: institute.id,
+          name: institute.name,
+          logoUrl: institute.logo_url,
+          address: institute.address,
+          telephone: institute.telephone,
+          hotline: institute.hotline,
+          email: institute.email,
+          website: institute.website,
+          registrationNumber: institute.registration_number,
+          signatoryName: institute.signatory_name,
+          signatoryTitle: institute.signatory_title,
+          motto: institute.motto,
+          activeAcademicYearId: institute.active_academic_year_id,
+          activeYearName: institute.active_year_name,
+          updatedAt: institute.updated_at,
+        },
+        academicYears: yearsRes.rows.map((y) => ({
+          id: y.id,
+          yearName: y.year_name,
+          isActive: y.is_active,
+        })),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 23. PUT /api/v1/admin/institute-profile
+// Update institutional profile, branding, contacts, and letterhead configuration
+// ============================================================================
+adminRouter.put('/institute-profile', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const {
+      name,
+      logoUrl,
+      address,
+      telephone,
+      hotline,
+      email,
+      website,
+      registrationNumber,
+      signatoryName,
+      signatoryTitle,
+      motto,
+      activeAcademicYearId,
+    } = req.body;
+
+    if (!name || !name.trim()) {
+      res.status(400).json({
+        success: false,
+        error: { message: 'Institute Name is required.' },
+      });
+      return;
+    }
+
+    const checkRes = await query(`SELECT id FROM institute_settings LIMIT 1;`);
+    const instId = checkRes.rows[0]?.id || 'inst_lpf_01';
+
+    await query(
+      `UPDATE institute_settings
+       SET name = $1,
+           logo_url = $2,
+           address = $3,
+           telephone = $4,
+           hotline = $5,
+           email = $6,
+           website = $7,
+           registration_number = $8,
+           signatory_name = $9,
+           signatory_title = $10,
+           motto = $11,
+           active_academic_year_id = $12,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $13;`,
+      [
+        name.trim(),
+        logoUrl || null,
+        address ? address.trim() : null,
+        telephone ? telephone.trim() : null,
+        hotline ? hotline.trim() : null,
+        email ? email.trim().toLowerCase() : null,
+        website ? website.trim() : null,
+        registrationNumber ? registrationNumber.trim() : null,
+        signatoryName ? signatoryName.trim() : null,
+        signatoryTitle ? signatoryTitle.trim() : null,
+        motto ? motto.trim() : null,
+        activeAcademicYearId || null,
+        instId,
+      ]
+    );
+
+    // If active academic year was updated, align is_active flag in academic_years
+    if (activeAcademicYearId) {
+      await query(`UPDATE academic_years SET is_active = (id = $1);`, [activeAcademicYearId]);
+    }
+
+    // Insert audit log
+    await query(
+      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+       VALUES ($1, $2, 'INSTITUTE_PROFILE_UPDATED', 'institute_settings', $3, $4);`,
+      [
+        `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        req.user?.id || 'usr_admin_01',
+        instId,
+        JSON.stringify({ name, email, registrationNumber, activeAcademicYearId }),
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: 'Institute Profile and Letterhead details updated successfully across all portals.',
+      data: {
+        name,
+        logoUrl,
+        address,
+        telephone,
+        hotline,
+        email,
+        website,
+        registrationNumber,
+        signatoryName,
+        signatoryTitle,
+        motto,
+        activeAcademicYearId,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
