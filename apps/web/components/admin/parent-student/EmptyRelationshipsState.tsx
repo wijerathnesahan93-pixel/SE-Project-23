@@ -29,7 +29,7 @@ export const EmptyRelationshipsState: React.FC<EmptyRelationshipsStateProps> = (
         {onResetFilter && (
           <button
             onClick={onResetFilter}
-            className="px-4 py-2 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[#E5DCF8] text-xs font-semibold rounded-xl transition-colors"
+            className="px-4 py-2 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-soft,#F0EBFA)] text-xs font-semibold rounded-xl transition-colors"
           >
             Reset Filters
           </button>

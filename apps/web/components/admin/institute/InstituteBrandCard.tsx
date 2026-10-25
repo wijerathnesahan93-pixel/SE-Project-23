@@ -434,7 +434,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                     className="w-full h-full text-white flex items-center justify-center font-extrabold text-2xl"
                     style={{
                       background:
-                        'linear-gradient(135deg, var(--brand-primary, #7655C9) 0%, var(--brand-strong, #5939A8) 100%)',
+                        'linear-gradient(135deg, var(--brand-primary, #7655C9) 0%, var(--brand-strong, var(--brand-strong,#6344B0)) 100%)',
                     }}
                   >
                     <span>{data.name ? data.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>

@@ -77,7 +77,7 @@ export const UserFilterBar: React.FC<UserFilterBarProps> = ({
         {/* Filter Action Button */}
         <button
           onClick={onApplyFilter}
-          className="px-5 py-2.5 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] rounded-xl text-xs font-bold hover:bg-[#E5DBF5] transition-colors flex items-center justify-center gap-1.5 shrink-0"
+          className="px-5 py-2.5 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] rounded-xl text-xs font-bold hover:bg-[var(--brand-soft,#F0EBFA)] transition-colors flex items-center justify-center gap-1.5 shrink-0"
         >
           <span>Filter</span>
         </button>

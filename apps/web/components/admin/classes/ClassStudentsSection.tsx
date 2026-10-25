@@ -52,7 +52,7 @@ export const ClassStudentsSection: React.FC<ClassStudentsSectionProps> = ({
   const getAvatarBg = (avatarBg?: string) => {
     switch (avatarBg) {
       case 'indigo':
-        return 'bg-[#EDE9FE] text-[#7C3AED]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       case 'pink':
         return 'bg-[#FCE7F3] text-[#DB2777]';
       case 'blue':

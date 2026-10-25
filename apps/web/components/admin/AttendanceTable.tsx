@@ -97,7 +97,7 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
                   <td className="py-3.5 px-4 rounded-r-xl border-y border-r border-[#F0EDF5] text-center whitespace-nowrap">
                     <button
                       onClick={() => onViewDetails?.(group)}
-                      className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-bold hover:bg-[#E5DBF5] transition-colors"
+                      className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-bold hover:bg-[var(--brand-soft,#F0EBFA)] transition-colors"
                     >
                       Details
                     </button>

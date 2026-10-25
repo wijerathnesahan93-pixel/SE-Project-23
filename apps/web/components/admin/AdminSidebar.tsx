@@ -79,18 +79,25 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         <div className="h-[72px] flex items-center justify-between px-4 sm:px-5 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-3 min-w-0">
             {institute.logoUrl ? (
-              <div className="w-13 h-13 min-w-[52px] min-h-[52px] rounded-xl bg-white flex items-center justify-center shadow-xs shrink-0 overflow-hidden border border-[#EAE7F0] aspect-square p-1">
+              <div
+                style={{ width: '44px', height: '44px', minWidth: '44px', minHeight: '44px', maxWidth: '44px', maxHeight: '44px' }}
+                className="w-11 h-11 rounded-xl bg-white flex items-center justify-center shadow-xs shrink-0 overflow-hidden border border-[#EAE7F0] p-1 relative"
+              >
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Logo'}
-                  className="w-full h-full object-contain p-0.5"
+                  style={{ width: '100%', height: '100%', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                  className="object-contain"
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.display = 'none';
                   }}
                 />
               </div>
             ) : (
-              <div className="w-13 h-13 min-w-[52px] min-h-[52px] rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40 aspect-square">
+              <div
+                style={{ width: '44px', height: '44px', minWidth: '44px', minHeight: '44px', maxWidth: '44px', maxHeight: '44px' }}
+                className="w-11 h-11 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-base shadow-sm shrink-0 overflow-hidden border border-[#EAE7F0]/40"
+              >
                 <span>{institute.name ? institute.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
               </div>
             )}

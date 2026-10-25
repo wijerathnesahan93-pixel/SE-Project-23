@@ -76,7 +76,7 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
       {/* Filter Button */}
       <button
         onClick={onApplyFilter}
-        className="px-5 py-2.5 bg-[var(--brand-soft,#F0EBFA)] hover:bg-[#E5DCF8] text-[var(--brand-primary,#7655C9)] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0"
+        className="px-5 py-2.5 bg-[var(--brand-soft,#F0EBFA)] hover:bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0"
       >
         <Filter size={14} className="stroke-[2.2]" />
         <span>Filter</span>

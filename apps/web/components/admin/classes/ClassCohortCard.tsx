@@ -25,7 +25,7 @@ export const ClassCohortCard: React.FC<ClassCohortCardProps> = ({
     if (isSelected) return 'bg-[var(--brand-primary,#7655C9)] text-white';
     switch (cohort.badgeColor) {
       case 'amber':  return 'bg-[#FEF3C7] text-[#D97706]';
-      case 'indigo': return 'bg-[#EDE9FE] text-[#7C3AED]';
+      case 'indigo': return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       case 'purple': return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       case 'green':  return 'bg-[#DCFCE7] text-[#15803D]';
       case 'blue':   return 'bg-[#DBEAFE] text-[#1D4ED8]';

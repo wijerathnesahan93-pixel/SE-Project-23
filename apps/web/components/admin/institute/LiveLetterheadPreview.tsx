@@ -35,7 +35,7 @@ export const LiveLetterheadPreview: React.FC<LiveLetterheadPreviewProps> = ({ da
         <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-[var(--brand-primary,#7655C9)]/20">
           {/* Logo & School Name */}
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[var(--brand-primary,#7655C9)] to-[var(--brand-strong,#5939A8)] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[var(--brand-primary,#7655C9)]/20 aspect-square">
+            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[var(--brand-primary,#7655C9)] to-[var(--brand-strong,var(--brand-strong,#6344B0))] text-white flex items-center justify-center font-extrabold text-lg shadow-sm shrink-0 overflow-hidden border border-[var(--brand-primary,#7655C9)]/20 aspect-square">
               {data.logoUrl ? (
                 <img
                   src={data.logoUrl}

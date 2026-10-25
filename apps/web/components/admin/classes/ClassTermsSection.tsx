@@ -112,7 +112,7 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => onCloseTerm?.(term.id)}
-                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#5B3FA3] hover:bg-[#4C338A] rounded-lg transition-colors shadow-2xs"
+                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6344B0)] rounded-lg transition-colors shadow-2xs"
                   >
                     Close
                   </button>
