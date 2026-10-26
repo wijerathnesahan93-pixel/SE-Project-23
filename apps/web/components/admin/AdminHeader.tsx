@@ -23,7 +23,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   onSearchChange,
 }) => {
   return (
-    <header className="sticky top-0 z-30 h-[72px] bg-white border-b border-[#EAE7F0] px-6 sm:px-8 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-[72px] bg-white border-b border-[#EAE7F0] px-4 sm:px-8 flex items-center justify-between gap-3 sm:gap-4 max-w-full w-full">
       {/* Left: Mobile Drawer Trigger + Breadcrumb */}
       <div className="flex items-center gap-3 min-w-0">
         {onOpenMobileMenu && (
@@ -36,12 +36,12 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           </button>
         )}
 
-        <div className="flex items-center text-xs whitespace-nowrap">
+        <div className="flex items-center text-xs whitespace-nowrap min-w-0 overflow-hidden">
           <span className="text-[#777386] font-medium hidden sm:inline">
             Administrator Portal
           </span>
           <span className="text-[#777386]/40 mx-2 hidden sm:inline">/</span>
-          <span className="font-bold text-[#24212D]">{breadcrumbCurrent}</span>
+          <span className="font-bold text-[#24212D] truncate">{breadcrumbCurrent}</span>
         </div>
       </div>
 

@@ -171,7 +171,7 @@ export default function AdminAttendancePage() {
         onLogout={handleLogout}
       />
 
-      <div className="lg:pl-[240px] flex flex-col min-h-screen">
+      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0 overflow-x-hidden">
         {/* 2. Global Header */}
         <AdminHeader
           user={{
@@ -185,7 +185,7 @@ export default function AdminAttendancePage() {
         />
 
         {/* 3. Main Attendance Dashboard Content */}
-        <main className="flex-1 p-5 sm:p-7 w-full mx-auto flex flex-col gap-6">
+        <main className="flex-1 p-4 sm:p-7 max-w-7xl w-full mx-auto flex flex-col gap-6 min-w-0">
           {/* Page Title */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -195,7 +195,7 @@ export default function AdminAttendancePage() {
             </div>
 
             {/* Right Controls: Academic Term, Scanner & Live Status */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {/* Term Selector */}
               <div className="relative">
                 <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D]">

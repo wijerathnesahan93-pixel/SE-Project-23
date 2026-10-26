@@ -26,8 +26,8 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
       </h2>
 
       {/* Responsive Table Container */}
-      <div className="overflow-x-auto -mx-6 px-6">
-        <table className="w-full min-w-[700px] text-left border-separate border-spacing-y-2.5">
+      <div className="w-full max-w-full overflow-x-auto rounded-xl">
+        <table className="w-full min-w-[640px] text-left border-separate border-spacing-y-2.5">
           <thead>
             <tr className="text-[11px] font-bold text-[#777386] tracking-wider uppercase">
               <th className="pb-2 px-4">Academic Group</th>

@@ -43,8 +43,8 @@ export const ParentStudentTable: React.FC<ParentStudentTableProps> = ({
   return (
     <div className="bg-white rounded-2xl border border-[#EAE7F0] shadow-2xs overflow-hidden flex flex-col">
       {/* Table Container */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[900px]">
+      <div className="w-full max-w-full overflow-x-auto rounded-xl">
+        <table className="w-full min-w-[760px] text-left border-collapse">
           {/* Table Header */}
           <thead>
             <tr className="border-b border-[#EAE7F0] bg-[#F7F6FA]/50 text-[11px] font-bold tracking-wider text-[#777386] uppercase select-none">

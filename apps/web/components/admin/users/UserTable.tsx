@@ -84,8 +84,8 @@ export const UserTable: React.FC<UserTableProps> = ({
   return (
     <div className="bg-white rounded-2xl border border-[#EAE7F0] p-6 sm:p-7 shadow-sm flex flex-col gap-6">
       {/* Table Scrollable Container */}
-      <div className="overflow-x-auto -mx-6 px-6">
-        <table className="w-full min-w-[900px] text-left border-separate border-spacing-y-2.5">
+      <div className="w-full max-w-full overflow-x-auto rounded-xl">
+        <table className="w-full min-w-[760px] text-left border-separate border-spacing-y-2.5">
           <thead>
             <tr className="text-[11px] font-bold text-[#777386] tracking-wider uppercase">
               <th className="pb-2 px-4">User ID & Name</th>

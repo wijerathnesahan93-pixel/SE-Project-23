@@ -318,7 +318,7 @@ export default function ParentStudentLinkingPage() {
       />
 
       {/* 2. Main Page Area (Offset by 240px on desktop) */}
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px]">
+      <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px] w-full max-w-full overflow-x-hidden">
         {/* Top Sticky Header (72px) */}
         <AdminHeader
           user={adminUser}
@@ -329,7 +329,7 @@ export default function ParentStudentLinkingPage() {
         />
 
         {/* Page Inner Container */}
-        <main className="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+        <main className="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6 min-w-0">
           {/* Transient Feedback Alert */}
           {feedback && (
             <div

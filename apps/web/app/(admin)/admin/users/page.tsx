@@ -283,7 +283,7 @@ export default function UserManagementPage() {
         onLogout={handleLogout}
       />
 
-      <div className="lg:pl-[240px] flex flex-col min-h-screen">
+      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0 overflow-x-hidden">
         {/* 2. Global Header */}
         <AdminHeader
           user={adminUser}
@@ -310,7 +310,7 @@ export default function UserManagementPage() {
           </div>
         )}
 
-        <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto flex flex-col gap-6">
+        <main className="flex-1 p-4 sm:p-7 max-w-7xl w-full mx-auto flex flex-col gap-6 min-w-0">
           {/* Page Title & Quick Action */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
