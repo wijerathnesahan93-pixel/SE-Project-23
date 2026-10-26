@@ -16,14 +16,28 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  // 2. Redirect logged-in admin away from /login
-  if (pathname === '/login' && token && role === 'ADMIN') {
-    return NextResponse.redirect(new URL('/admin', request.url));
+  // 2. Strictly protect all /teacher routes: User MUST be authenticated AND have role === 'TEACHER' or 'ADMIN'
+  if (pathname.startsWith('/teacher')) {
+    if (!isPreview && (!token || (role !== 'TEACHER' && role !== 'ADMIN'))) {
+      const loginUrl = new URL('/login', request.url);
+      loginUrl.searchParams.set('redirect', pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+  }
+
+  // 3. Redirect logged-in users away from /login
+  if (pathname === '/login' && token) {
+    if (role === 'ADMIN') {
+      return NextResponse.redirect(new URL('/admin', request.url));
+    }
+    if (role === 'TEACHER') {
+      return NextResponse.redirect(new URL('/teacher', request.url));
+    }
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/login'],
+  matcher: ['/admin/:path*', '/teacher/:path*', '/login'],
 };

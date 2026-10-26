@@ -26,6 +26,8 @@ export default function LoginPage() {
       const token = getStoredToken();
       if (token && user?.role === 'ADMIN') {
         router.replace('/admin');
+      } else if (token && user?.role === 'TEACHER') {
+        router.replace('/teacher');
       }
     }
   }, [router]);
@@ -59,16 +61,15 @@ export default function LoginPage() {
 
       const { user, token } = response.data;
 
-      // At this stage, only the Administrator portal is active
-      if (user.role !== 'ADMIN') {
+      // At this stage, Administrator and Teacher portals are active
+      if (user.role !== 'ADMIN' && user.role !== 'TEACHER') {
         const portalNames: Record<string, string> = {
           STUDENT: 'Student Portal',
-          TEACHER: 'Teacher Portal',
           PARENT: 'Parent Portal',
         };
         const portalName = portalNames[user.role] || `${user.role} Portal`;
         setErrorMessage(
-          `The ${portalName} is currently under active development. At this stage, only Administrators can access the management platform.`
+          `The ${portalName} is currently under active development. At this stage, only Administrators and Teachers can access the platform.`
         );
         setLoading(false);
         return;
@@ -79,7 +80,11 @@ export default function LoginPage() {
 
       // Smart role-based redirection
       setTimeout(() => {
-        router.push('/admin');
+        if (user.role === 'TEACHER') {
+          router.push('/teacher');
+        } else {
+          router.push('/admin');
+        }
       }, 600);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to connect to the authentication server.');

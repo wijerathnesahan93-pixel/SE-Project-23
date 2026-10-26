@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import { healthRouter } from './routes/health.route';
 import { authRouter } from './routes/auth.route';
 import { adminRouter } from './routes/admin.route';
+import { teacherRouter } from './routes/teacher.route';
 import { errorHandler } from './middleware/error.middleware';
 
 dotenv.config({ path: '../../.env' });
@@ -50,6 +51,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(API_PREFIX, healthRouter);
 app.use(`${API_PREFIX}/auth`, authRouter);
 app.use(`${API_PREFIX}/admin`, adminRouter);
+app.use(`${API_PREFIX}/teacher`, teacherRouter);
 
 // Centralized Error Handling
 app.use(errorHandler);
