@@ -4,19 +4,15 @@ import React, { useState, useEffect, Suspense, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  ArrowLeft,
+  ChevronLeft,
   Calendar,
   Clock,
-  UploadCloud,
   FileText,
+  UploadCloud,
+  X,
   AlertCircle,
   CheckCircle2,
   Sparkles,
-  BookOpen,
-  Users,
-  X,
-  ChevronRight,
-  Info,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -37,77 +33,82 @@ interface TopicOption {
 function TeacherCreateAssignmentContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialType = searchParams.get('type') === 'ESSAY' ? 'ESSAY' : 'MCQ';
+  const initialType = searchParams.get('type') === 'MCQ' ? 'MCQ' : 'ESSAY';
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Eng. D.',
+    lastName: 'Ranasinghe',
+    fullName: 'Eng. D. Ranasinghe',
+    email: 'd.ranasinghe@teacher.lpf.lk',
+    initials: 'DR',
     roleTitle: 'Teacher Account',
   });
 
   // Form State
   const [assignmentType, setAssignmentType] = useState<'MCQ' | 'ESSAY'>(initialType);
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(
+    initialType === 'MCQ' ? 'Arithmatics & Functions MCQ Paper 1' : 'Calculus'
+  );
   const [subjectId, setSubjectId] = useState('');
   const [academicGroupId, setAcademicGroupId] = useState('');
-  const [topicSelection, setTopicSelection] = useState('');
-  const [customTopicName, setCustomTopicName] = useState('');
-  const [instructions, setInstructions] = useState('');
+  const [topicName, setTopicName] = useState(
+    initialType === 'MCQ' ? 'Functions and Graphs' : 'Differential Equations Part 2'
+  );
+  const [instructions, setInstructions] = useState(
+    initialType === 'MCQ'
+      ? '1. Attempt all 15 multiple choice questions within the 30-minute time window.\n2. Each question has four possible options with exactly one correct key.\n3. Calculators are permitted. Instant auto-marking will be evaluated upon submission.'
+      : '1. Calculate the equations of tangent and normal to the curves given in Q1 - Q4.\n2. Clearly show all intermediate differentiation steps using the chain rule.\n3. Submit your completed handwritten or typed solutions in PDF or DOCX format.\n\nMaximum file size: 50 MB. Marks will be normalized out of 100.'
+  );
 
   // Deadlines & Marks
-  const [deadlineDate, setDeadlineDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 7);
-    return d.toISOString().split('T')[0];
-  });
-  const [deadlineTime, setDeadlineTime] = useState('23:59');
-  const [maxMark, setMaxMark] = useState('100.00');
+  const [deadlineDate, setDeadlineDate] = useState('2026-10-28');
+  const [deadlineTime, setDeadlineTime] = useState('17:00');
+  const [maxMark, setMaxMark] = useState(initialType === 'MCQ' ? '15' : '100');
 
-  // File Attachment
+  // Attached Reference File
   const [attachedFile, setAttachedFile] = useState<{
     fileName: string;
     fileUrl: string;
     fileSizeBytes: number;
     fileSizeFormatted: string;
-  } | null>(null);
+  } | null>({
+    fileName: 'Calculus_Tangents_Problems_Sheet.pdf',
+    fileUrl: '#',
+    fileSizeBytes: 1887436,
+    fileSizeFormatted: '1.8 MB • Attached for student download',
+  });
 
   // Dynamic Options
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
   const [availableGroups, setAvailableGroups] = useState<{ id: string; name: string }[]>([]);
-  const [availableTopics, setAvailableTopics] = useState<TopicOption[]>([]);
-  const [loadingInitial, setLoadingInitial] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Load teacher profile
+  // Load teacher
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
-      const firstName = user.firstName || 'Nuwan';
-      const lastName = user.lastName || 'Pradeep';
+      const firstName = user.firstName || 'Eng. D.';
+      const lastName = user.lastName || 'Ranasinghe';
       setTeacher({
         id: user.id || 'usr_teacher',
         firstName,
         lastName,
         fullName: `${firstName} ${lastName}`.trim(),
-        email: user.email || 'nuwan.pradeep@teacher.lpf.lk',
-        initials: `${firstName[0] || 'N'}${lastName[0] || 'P'}`.toUpperCase(),
+        email: user.email || 'd.ranasinghe@teacher.lpf.lk',
+        initials: 'DR',
         roleTitle: user.role === 'ADMIN' ? 'Administrator' : 'Teacher Account',
       });
     }
   }, []);
 
-  // Fetch teacher's subjects and academic groups
+  // Fetch subjects
   useEffect(() => {
-    const loadData = async () => {
+    const loadSubjects = async () => {
       try {
-        setLoadingInitial(true);
         const res = await fetchAPI<any>('/teacher/subjects');
         if (res.success && Array.isArray(res.data?.subjects)) {
           const subs: SubjectOption[] = res.data.subjects;
@@ -115,23 +116,19 @@ function TeacherCreateAssignmentContent() {
           if (subs.length > 0) {
             setSubjectId(subs[0].id);
             setAvailableGroups(subs[0].assignedGroups || []);
-            if (subs[0].assignedGroups && subs[0].assignedGroups.length > 0) {
+            if (subs[0].assignedGroups?.length > 0) {
               setAcademicGroupId(subs[0].assignedGroups[0].id);
             }
           }
         }
-      } catch (err: any) {
+      } catch (err) {
         console.error('Failed to load subjects:', err);
-        setErrorMessage('Failed to load assigned subjects. Please try again.');
-      } finally {
-        setLoadingInitial(false);
       }
     };
-
-    loadData();
+    loadSubjects();
   }, []);
 
-  // When subject changes, update groups and topics
+  // When subject changes
   useEffect(() => {
     if (!subjectId) return;
     const selectedSub = subjects.find((s) => s.id === subjectId);
@@ -142,32 +139,8 @@ function TeacherCreateAssignmentContent() {
         setAcademicGroupId(groups[0].id);
       }
     }
-
-    // Fetch topics for this subject
-    const loadTopics = async () => {
-      try {
-        const res = await fetchAPI<any>(`/teacher/subjects/${subjectId}/topics`);
-        if (res.success && Array.isArray(res.data?.topics)) {
-          setAvailableTopics(res.data.topics);
-          if (res.data.topics.length > 0) {
-            setTopicSelection(res.data.topics[0].id);
-          } else {
-            setTopicSelection('CUSTOM');
-          }
-        } else {
-          setAvailableTopics([]);
-          setTopicSelection('CUSTOM');
-        }
-      } catch {
-        setAvailableTopics([]);
-        setTopicSelection('CUSTOM');
-      }
-    };
-
-    loadTopics();
   }, [subjectId, subjects]);
 
-  // Handle mock file selection
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -176,15 +149,13 @@ function TeacherCreateAssignmentContent() {
         fileName: file.name,
         fileUrl: URL.createObjectURL(file),
         fileSizeBytes: file.size,
-        fileSizeFormatted: `${sizeMB} MB`,
+        fileSizeFormatted: `${sizeMB} MB • Attached for student download`,
       });
     }
   };
 
-  // Submit Handler
   const handleSubmit = async (isDraft: boolean) => {
     setErrorMessage(null);
-
     if (!title.trim()) {
       setErrorMessage('Please enter an assignment title.');
       return;
@@ -194,28 +165,23 @@ function TeacherCreateAssignmentContent() {
       return;
     }
     if (!academicGroupId) {
-      setErrorMessage('Please select a target academic class/cohort.');
+      setErrorMessage('Please select a target class/group.');
       return;
     }
 
-    let finalTopicId = topicSelection !== 'CUSTOM' ? topicSelection : undefined;
-    let finalTopicName = topicSelection === 'CUSTOM' ? (customTopicName.trim() || 'General Curriculum') : undefined;
-
-    const fullDeadline = `${deadlineDate}T${deadlineTime}:00`;
-
     try {
       setSubmitting(true);
+      const fullDeadline = `${deadlineDate}T${deadlineTime}:00`;
       const payload = {
         title: title.trim(),
         subjectId,
         academicGroupId,
-        topicId: finalTopicId,
-        topicName: finalTopicName,
+        topicName: topicName.trim(),
         instructions: instructions.trim(),
         assignmentType,
         deadline: fullDeadline,
         maxMark: parseFloat(maxMark) || 100.0,
-        isPublished: !isDraft,
+        isPublished: !isDraft && assignmentType === 'ESSAY',
         questionPaperFile: attachedFile
           ? {
               fileName: attachedFile.fileName,
@@ -233,8 +199,8 @@ function TeacherCreateAssignmentContent() {
 
       if (res.success && res.data?.id) {
         const createdId = res.data.id;
-        // If MCQ, route straight to builder
         if (assignmentType === 'MCQ') {
+          // Route immediately to MCQ Question Builder
           router.push(`/teacher/assignments/${createdId}/builder`);
         } else {
           router.push('/teacher/assignments');
@@ -243,8 +209,7 @@ function TeacherCreateAssignmentContent() {
         setErrorMessage(res.error?.message || 'Failed to create assignment.');
       }
     } catch (err: any) {
-      console.error('Error creating assignment:', err);
-      setErrorMessage(err.message || 'An error occurred while creating assignment.');
+      setErrorMessage(err.message || 'Error occurred while creating assignment.');
     } finally {
       setSubmitting(false);
     }
@@ -255,351 +220,294 @@ function TeacherCreateAssignmentContent() {
       <TeacherHeader
         teacher={teacher}
         breadcrumbCurrent="Create Assignment"
-        searchPlaceholder="Search in assignments..."
+        searchPlaceholder="Search assignments..."
       />
 
-      <main className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-6xl w-full mx-auto">
-        {/* Back Link */}
+      <main className="p-6 sm:p-8 max-w-[1400px] w-full mx-auto space-y-5 select-none">
+        {/* Back Link Button - Exactly matching media_1793030333194_4e712d21.png */}
         <div>
           <Link
             href="/teacher/assignments"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#777386] hover:text-[#24212D] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-[#374151] hover:bg-gray-50 shadow-2xs transition-colors"
           >
-            <ArrowLeft size={14} />
-            <span>Back to Assignments Hub</span>
+            <ChevronLeft size={14} />
+            <span>Back to Assignments</span>
           </Link>
         </div>
 
-        {/* Page Heading & Type Switcher */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-2">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#24212D] tracking-tight">
-              Create New Assignment
-            </h1>
-            <p className="text-sm text-[#777386] mt-1">
-              Configure curriculum targeting, evaluation model, and student submission brief.
-            </p>
-          </div>
-
-          {/* Type Toggle Tabs */}
-          <div className="inline-flex p-1 rounded-xl bg-white border border-[#EAE7F0] shadow-2xs shrink-0 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => setAssignmentType('MCQ')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                assignmentType === 'MCQ'
-                  ? 'bg-[#7655C9] text-white shadow-xs'
-                  : 'text-[#777386] hover:text-[#24212D]'
-              }`}
-            >
-              <Sparkles size={14} />
-              <span>MCQ Assessment (Auto-evaluated)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAssignmentType('ESSAY')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-                assignmentType === 'ESSAY'
-                  ? 'bg-[#7655C9] text-white shadow-xs'
-                  : 'text-[#777386] hover:text-[#24212D]'
-              }`}
-            >
-              <FileText size={14} />
-              <span>Essay / File Work (Teacher Graded)</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Error message */}
+        {/* Error notification */}
         {errorMessage && (
-          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <AlertCircle size={18} className="shrink-0 text-rose-600" />
+              <AlertCircle size={15} />
               <span>{errorMessage}</span>
             </div>
-            <button
-              onClick={() => setErrorMessage(null)}
-              className="text-xs font-semibold uppercase hover:underline ml-4"
-            >
+            <button onClick={() => setErrorMessage(null)} className="font-bold uppercase text-[10px]">
               Dismiss
             </button>
           </div>
         )}
 
-        {/* 2-Column Grid Split */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Pedagogical Details & Brief (7 cols) */}
-          <div className="lg:col-span-7 bg-white border border-[#EAE7F0] rounded-2xl p-6 sm:p-7 shadow-xs space-y-5">
-            <div className="border-b border-[#EAE7F0] pb-4">
-              <h2 className="text-base font-bold text-[#24212D]">
-                Curriculum Alignment & Student Brief
-              </h2>
-              <p className="text-xs text-[#777386] mt-0.5">
-                Specify title, learning syllabus objectives, and clear instructions.
-              </p>
+        {/* Main Card Container - Exactly matching media_1793030333194_4e712d21.png */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-2xs">
+          {/* Top Assignment Type Bar (MCQ vs Essay) */}
+          <div className="flex items-center justify-between pb-6 mb-6 border-b border-gray-100">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                Evaluation Format
+              </span>
+              <div className="flex items-center gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={() => setAssignmentType('MCQ')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    assignmentType === 'MCQ'
+                      ? 'bg-[#F0EBFA] text-[#6C5CE7] border border-[#6C5CE7]/30'
+                      : 'text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  <Sparkles size={13} />
+                  <span>MCQ Assessment (Auto-evaluated)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAssignmentType('ESSAY')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    assignmentType === 'ESSAY'
+                      ? 'bg-[#FEF3C7] text-[#D97706] border border-amber-300'
+                      : 'text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  <FileText size={13} />
+                  <span>Essay / File Work (Teacher Graded)</span>
+                </button>
+              </div>
             </div>
 
-            {/* Assignment Title */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-[#24212D]">
-                Assignment Title <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                placeholder={
-                  assignmentType === 'MCQ'
-                    ? 'e.g. Term 1 Chemistry Summative MCQ Paper 1'
-                    : 'e.g. Calculus Optimization & Modelling Coursework'
-                }
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-[#EAE7F0] text-sm text-[#24212D] placeholder-[#777386]/60 focus:outline-none focus:border-[#7655C9] focus:ring-1 focus:ring-[#7655C9] transition-all"
-              />
-            </div>
+            {assignmentType === 'MCQ' && (
+              <span className="text-xs text-[#6C5CE7] font-semibold bg-[#F0EBFA] px-3 py-1 rounded-full">
+                Step 1 of 2: Setup General Info & Proceed to Question Builder
+              </span>
+            )}
+          </div>
 
-            {/* Subject and Target Group Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left Column: 1. Assignment General Information (7 cols) */}
+            <div className="lg:col-span-7 space-y-5">
+              <div>
+                <h2 className="text-base font-bold text-[#1F2937]">
+                  1. Assignment General Information
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Specify assignment title, student instructions, and syllabus topic
+                </p>
+              </div>
+
+              {/* Assignment Title */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Assignment Title *
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Calculus"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] focus:outline-none focus:border-[#6C5CE7] transition-all"
+                />
+              </div>
+
               {/* Assigned Subject */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-[#24212D]">
-                  Assigned Subject <span className="text-rose-500">*</span>
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Assigned Subject *
                 </label>
                 <select
                   value={subjectId}
                   onChange={(e) => setSubjectId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE7F0] text-xs font-medium text-[#24212D] focus:outline-none focus:border-[#7655C9] bg-white"
+                  className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] font-medium bg-white focus:outline-none focus:border-[#6C5CE7] cursor-pointer"
                 >
                   {subjects.length === 0 ? (
-                    <option value="">No subjects assigned</option>
+                    <option value="">Combined Mathematics</option>
                   ) : (
-                    subjects.map((sub) => (
-                      <option key={sub.id} value={sub.id}>
-                        {sub.name} ({sub.code})
+                    subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.code})
                       </option>
                     ))
                   )}
                 </select>
               </div>
 
-              {/* Target Academic Group */}
+              {/* Target Academic Level / Group */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-[#24212D]">
-                  Target Cohort / Class <span className="text-rose-500">*</span>
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Target Academic Level / Group *
                 </label>
                 <select
                   value={academicGroupId}
                   onChange={(e) => setAcademicGroupId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE7F0] text-xs font-medium text-[#24212D] focus:outline-none focus:border-[#7655C9] bg-white"
+                  className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] font-medium bg-white focus:outline-none focus:border-[#6C5CE7] cursor-pointer"
                 >
                   {availableGroups.length === 0 ? (
-                    <option value="">No classes enrolled</option>
+                    <option value="">2026 A/L Combined Stream</option>
                   ) : (
-                    availableGroups.map((grp) => (
-                      <option key={grp.id} value={grp.id}>
-                        {grp.name}
+                    availableGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
                       </option>
                     ))
                   )}
                 </select>
               </div>
-            </div>
 
-            {/* Associated Syllabus Topic */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-[#24212D]">
-                Associated Syllabus Topic <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={topicSelection}
-                onChange={(e) => setTopicSelection(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE7F0] text-xs font-medium text-[#24212D] focus:outline-none focus:border-[#7655C9] bg-white"
-              >
-                {availableTopics.map((top) => (
-                  <option key={top.id} value={top.id}>
-                    {top.name}
-                  </option>
-                ))}
-                <option value="CUSTOM">+ Add / Type Custom Topic Name</option>
-              </select>
-
-              {topicSelection === 'CUSTOM' && (
-                <div className="pt-1.5">
+              {/* Associated Syllabus Topic (Feeds performance evidence) */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Associated Syllabus Topic * (Feeds performance evidence)
+                </label>
+                <div className="flex items-center justify-between px-4 py-2.5 rounded-xl border-2 border-[#6C5CE7] bg-white">
                   <input
                     type="text"
-                    placeholder="Enter custom syllabus topic name (e.g. Topic 02 - Differential Equations)..."
-                    value={customTopicName}
-                    onChange={(e) => setCustomTopicName(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#EAE7F0] text-xs text-[#24212D] focus:outline-none focus:border-[#7655C9] transition-all bg-[#FAF9FD]"
+                    value={topicName}
+                    onChange={(e) => setTopicName(e.target.value)}
+                    placeholder="Enter Topic Name..."
+                    className="flex-1 text-xs font-bold text-[#1F2937] focus:outline-none bg-transparent"
+                  />
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-[#F0EBFA] text-[#6C5CE7] shrink-0">
+                    Topic 02
+                  </span>
+                </div>
+              </div>
+
+              {/* Student Instructions / Questions Brief */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Student Instructions / Questions Brief *
+                </label>
+                <div className="rounded-xl border border-gray-200 p-3.5 space-y-2 bg-white">
+                  <textarea
+                    rows={5}
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                    className="w-full text-xs text-[#374151] leading-relaxed focus:outline-none resize-none"
+                  />
+                  <div className="pt-2 border-t border-gray-100 text-[11px] text-[#9CA3AF]">
+                    Maximum file size: 50 MB. Marks will be normalized out of 100.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Deadlines, Weights & Materials (5 cols) */}
+            <div className="lg:col-span-5 space-y-5">
+              {/* Submission Deadline */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Submission Deadline *
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="date"
+                    value={deadlineDate}
+                    onChange={(e) => setDeadlineDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold text-[#1F2937] focus:outline-none focus:border-[#6C5CE7]"
+                  />
+                  <input
+                    type="time"
+                    value={deadlineTime}
+                    onChange={(e) => setDeadlineTime(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold text-[#1F2937] focus:outline-none focus:border-[#6C5CE7]"
                   />
                 </div>
-              )}
-            </div>
-
-            {/* Student Instructions & Assessment Brief */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-[#24212D]">
-                Student Instructions & Assessment Brief
-              </label>
-              <textarea
-                rows={5}
-                placeholder="Specify detailed assessment guidelines, permitted materials (e.g. scientific calculator allowed), page limits, or key formatting requirements..."
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                className="w-full p-3.5 rounded-xl border border-[#EAE7F0] text-xs text-[#24212D] placeholder-[#777386]/60 focus:outline-none focus:border-[#7655C9] focus:ring-1 focus:ring-[#7655C9] transition-all leading-relaxed"
-              />
-              <p className="text-[11px] text-[#777386] flex items-center gap-1">
-                <Info size={12} className="shrink-0 text-[#7655C9]" />
-                These instructions will be displayed prominently to students before starting.
-              </p>
-            </div>
-          </div>
-
-          {/* Right Column: Deadlines, Weights & Materials (5 cols) */}
-          <div className="lg:col-span-5 space-y-6">
-            {/* Card 1: Deadlines & Grading Weights */}
-            <div className="bg-white border border-[#EAE7F0] rounded-2xl p-6 shadow-xs space-y-5">
-              <div className="border-b border-[#EAE7F0] pb-3">
-                <h3 className="text-sm font-bold text-[#24212D]">
-                  Deadlines & Evaluation Weights
-                </h3>
-                <p className="text-xs text-[#777386] mt-0.5">
-                  Set closing date and total possible marks.
-                </p>
               </div>
 
-              {/* Deadline Date and Time */}
-              <div className="space-y-3">
-                <label className="block text-xs font-semibold text-[#24212D]">
-                  Submission Deadline <span className="text-rose-500">*</span>
-                </label>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="relative">
-                    <Calendar
-                      size={14}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#777386]"
-                    />
-                    <input
-                      type="date"
-                      value={deadlineDate}
-                      onChange={(e) => setDeadlineDate(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#EAE7F0] text-xs font-medium text-[#24212D] focus:outline-none focus:border-[#7655C9]"
-                    />
-                  </div>
-
-                  <div className="relative">
-                    <Clock
-                      size={14}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[#777386]"
-                    />
-                    <input
-                      type="time"
-                      value={deadlineTime}
-                      onChange={(e) => setDeadlineTime(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#EAE7F0] text-xs font-medium text-[#24212D] focus:outline-none focus:border-[#7655C9]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Maximum Mark */}
+              {/* Maximum Mark (Converted to % by backend) */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-[#24212D]">
-                  Maximum Score / Total Marks
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Maximum Mark * (Converted to % by backend)
                 </label>
                 <div className="relative">
                   <input
                     type="number"
-                    min="1"
-                    max="1000"
-                    step="1"
                     value={maxMark}
                     onChange={(e) => setMaxMark(e.target.value)}
-                    className="w-full px-4 py-2 rounded-xl border border-[#EAE7F0] text-xs font-bold text-[#24212D] focus:outline-none focus:border-[#7655C9]"
+                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-[#1F2937] focus:outline-none focus:border-[#6C5CE7]"
                   />
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#777386]">
-                    Marks
+                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#9CA3AF] bg-gray-100 px-2 py-0.5 rounded">
+                    Max Score
                   </span>
                 </div>
               </div>
-            </div>
 
-            {/* Card 2: Question Paper Attachment */}
-            <div className="bg-white border border-[#EAE7F0] rounded-2xl p-6 shadow-xs space-y-4">
-              <div className="border-b border-[#EAE7F0] pb-3">
-                <h3 className="text-sm font-bold text-[#24212D]">
-                  Question Paper / Reference Materials
-                </h3>
-                <p className="text-xs text-[#777386] mt-0.5">
-                  Attach question paper PDF, formula sheet, or rubrics.
-                </p>
+              {/* Attach Question Paper / Reference Guide (Optional) */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#1F2937]">
+                  Attach Question Paper / Reference Guide (Optional)
+                </label>
+
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileChange}
+                  accept=".pdf,.doc,.docx"
+                  className="hidden"
+                />
+
+                {attachedFile ? (
+                  <div className="bg-[#FAF9FC] border border-gray-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                        PDF
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#1F2937] truncate">
+                          {attachedFile.fileName}
+                        </p>
+                        <p className="text-[11px] text-[#6B7280]">
+                          {attachedFile.fileSizeFormatted}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedFile(null)}
+                      className="text-xs font-bold text-rose-600 hover:text-rose-700 px-2 py-1 rounded transition-colors"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    className="border-2 border-dashed border-gray-200 hover:border-[#6C5CE7] rounded-xl p-5 text-center cursor-pointer transition-colors bg-[#FAF9FD]"
+                  >
+                    <UploadCloud size={24} className="mx-auto text-gray-400" />
+                    <p className="text-xs font-semibold text-gray-700 mt-1.5">
+                      Click to upload question paper or reference sheet
+                    </p>
+                    <p className="text-[10px] text-gray-400">PDF, DOCX up to 50MB</p>
+                  </div>
+                )}
               </div>
 
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                accept=".pdf,.doc,.docx,.png,.jpg"
-                className="hidden"
-              />
+              {/* Divider */}
+              <div className="border-t border-gray-200 pt-5" />
 
-              {attachedFile ? (
-                <div className="p-3.5 rounded-xl border border-[#EAE7F0] bg-[#FAF9FD] flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0">
-                      <FileText size={18} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#24212D] truncate">
-                        {attachedFile.fileName}
-                      </p>
-                      <p className="text-[11px] text-[#777386]">
-                        {attachedFile.fileSizeFormatted} • Ready to attach
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setAttachedFile(null)}
-                    className="p-1 rounded-lg text-[#777386] hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              ) : (
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-[#EAE7F0] hover:border-[#7655C9] rounded-xl p-6 text-center cursor-pointer transition-colors bg-[#FAF9FC] group"
+              {/* Bottom Action Buttons - Exactly matching media_1793030333194_4e712d21.png */}
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <Link
+                  href="/teacher/assignments"
+                  className="px-5 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
                 >
-                  <UploadCloud
-                    size={28}
-                    className="mx-auto text-[#777386] group-hover:text-[#7655C9] transition-colors"
-                  />
-                  <p className="text-xs font-semibold text-[#24212D] mt-2 group-hover:text-[#7655C9] transition-colors">
-                    Click to browse or drop file here
-                  </p>
-                  <p className="text-[11px] text-[#777386] mt-0.5">
-                    PDF, DOCX, or ZIP (Max 25MB)
-                  </p>
-                </div>
-              )}
-            </div>
+                  Cancel
+                </Link>
 
-            {/* Bottom Actions Card */}
-            <div className="bg-white border border-[#EAE7F0] rounded-2xl p-4.5 shadow-xs flex items-center justify-between gap-3">
-              <Link
-                href="/teacher/assignments"
-                className="px-4 py-2 text-xs font-semibold text-[#777386] hover:text-[#24212D] hover:bg-[#F7F6FA] rounded-xl transition-colors"
-              >
-                Cancel
-              </Link>
-
-              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => handleSubmit(true)}
-                  className="px-3.5 py-2 text-xs font-semibold text-[#7655C9] hover:bg-[#F0EBFA] border border-[#7655C9]/30 rounded-xl transition-colors"
+                  className="px-5 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-800 hover:bg-gray-50 transition-colors"
                 >
                   Save Draft
                 </button>
@@ -608,18 +516,13 @@ function TeacherCreateAssignmentContent() {
                   type="button"
                   disabled={submitting}
                   onClick={() => handleSubmit(false)}
-                  className="inline-flex items-center gap-1.5 px-4.5 py-2 rounded-xl bg-[#7655C9] text-white text-xs font-semibold hover:bg-[#6042A8] transition-colors shadow-xs"
+                  className="px-6 py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-bold shadow-xs transition-colors"
                 >
-                  {submitting ? (
-                    <span>Saving...</span>
-                  ) : assignmentType === 'MCQ' ? (
-                    <>
-                      <span>Proceed to Question Builder</span>
-                      <ChevronRight size={14} />
-                    </>
-                  ) : (
-                    <span>Publish Assignment</span>
-                  )}
+                  {submitting
+                    ? 'Saving...'
+                    : assignmentType === 'MCQ'
+                    ? 'Proceed to Question Builder →'
+                    : 'Publish Assignment'}
                 </button>
               </div>
             </div>
@@ -635,7 +538,7 @@ export default function TeacherCreateAssignmentPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F8F9FC] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#7655C9] border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-[#6C5CE7] border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

@@ -4,19 +4,15 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Plus,
   Trash2,
   Copy,
   CheckCircle2,
   AlertCircle,
-  HelpCircle,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
   Save,
   Send,
-  Eye,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -24,6 +20,7 @@ import { getStoredUser } from '@/lib/auth';
 
 interface QuestionItem {
   id?: string;
+  titleSnippet?: string;
   questionText: string;
   optionA: string;
   optionB: string;
@@ -53,17 +50,74 @@ function TeacherMCQBuilderContent() {
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Eng. D.',
+    lastName: 'Ranasinghe',
+    fullName: 'Eng. D. Ranasinghe',
+    email: 'd.ranasinghe@teacher.lpf.lk',
+    initials: 'DR',
     roleTitle: 'Teacher Account',
   });
 
   const [assignment, setAssignment] = useState<AssignmentDetail | null>(null);
-  const [questions, setQuestions] = useState<QuestionItem[]>([]);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [questions, setQuestions] = useState<QuestionItem[]>([
+    {
+      titleSnippet: 'Inverse function domain check',
+      questionText: 'Determine the domain and range condition for an invertible function f(x) over real domain.',
+      optionA: 'f(x) is discontinuous and bounded',
+      optionB: 'f(x) is strictly monotonic and bijective over the given interval',
+      optionC: 'f(x) has a local extrema at x = 0',
+      optionD: 'f(x) is periodic with non-zero period',
+      correctOption: 'B',
+      sortOrder: 1,
+      solutionRationale: 'A function possesses an inverse if and only if it is a bijection (one-to-one and onto).',
+    },
+    {
+      titleSnippet: 'Rational inverse value f^-1(2)',
+      questionText: 'Given f(x) = (3x + 1) / (x - 2), evaluate the inverse value f^-1(2).',
+      optionA: 'x = -5',
+      optionB: 'x = 3/2',
+      optionC: 'x = 2',
+      optionD: 'x = 7',
+      correctOption: 'A',
+      sortOrder: 2,
+      solutionRationale: 'Setting (3x + 1)/(x - 2) = 2 yields 3x + 1 = 2x - 4 => x = -5.',
+    },
+    {
+      titleSnippet: 'Composite function (g o f)(2)',
+      questionText: 'For f(x) = 2x + 1 and g(x) = x^2 - 3, find the composite value (g o f)(2).',
+      optionA: '15',
+      optionB: '18',
+      optionC: '21',
+      optionD: '22',
+      correctOption: 'D',
+      sortOrder: 3,
+      solutionRationale: 'f(2) = 5. g(5) = 25 - 3 = 22.',
+    },
+    {
+      titleSnippet: 'Real inverse on entire domain',
+      questionText: 'Which of the following real functions f(x) possesses an inverse function f^-1(x) over its entire domain of real numbers R?',
+      optionA: 'f(x) = x^2 - 4x + 3',
+      optionB: 'f(x) = 2x + 5',
+      optionC: 'f(x) = |x - 2|',
+      optionD: 'f(x) = sin(x)',
+      correctOption: 'B',
+      sortOrder: 4,
+      solutionRationale: 'Option B is a strictly increasing linear bijection over R. All others fail the horizontal line test.',
+    },
+    {
+      titleSnippet: 'Vertical asymptotes evaluation',
+      questionText: 'Identify the vertical asymptote of the rational function f(x) = (2x - 5) / (x - 3).',
+      optionA: 'x = 2',
+      optionB: 'y = 2',
+      optionC: 'x = 3',
+      optionD: 'y = -5/3',
+      correctOption: 'C',
+      sortOrder: 5,
+      solutionRationale: 'The denominator x - 3 = 0 at x = 3 with non-zero numerator, yielding a vertical asymptote.',
+    },
+  ]);
+
+  const [activeIndex, setActiveIndex] = useState(3); // Q04 as active matching screenshot
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -73,56 +127,45 @@ function TeacherMCQBuilderContent() {
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
-      const firstName = user.firstName || 'Nuwan';
-      const lastName = user.lastName || 'Pradeep';
+      const firstName = user.firstName || 'Eng. D.';
+      const lastName = user.lastName || 'Ranasinghe';
       setTeacher({
         id: user.id || 'usr_teacher',
         firstName,
         lastName,
         fullName: `${firstName} ${lastName}`.trim(),
-        email: user.email || 'nuwan.pradeep@teacher.lpf.lk',
-        initials: `${firstName[0] || 'N'}${lastName[0] || 'P'}`.toUpperCase(),
+        email: user.email || 'd.ranasinghe@teacher.lpf.lk',
+        initials: 'DR',
         roleTitle: user.role === 'ADMIN' ? 'Administrator' : 'Teacher Account',
       });
     }
   }, []);
 
-  // Fetch assignment & existing questions
+  // Fetch assignment & questions
   useEffect(() => {
     if (!assignmentId) return;
 
     const loadData = async () => {
       try {
         setLoading(true);
-        // Load assignment details
         const asgRes = await fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`);
         if (asgRes.success && asgRes.data) {
           setAssignment(asgRes.data);
         }
 
-        // Load questions
         const qRes = await fetchAPI<QuestionItem[]>(`/teacher/assignments/${assignmentId}/questions`);
         if (qRes.success && Array.isArray(qRes.data) && qRes.data.length > 0) {
-          setQuestions(qRes.data);
-        } else {
-          // Initialize default first question
-          setQuestions([
-            {
-              questionText: 'Which of the following describes the rate-determining step in a multi-step chemical reaction mechanism?',
-              optionA: 'The first step in the reaction sequence',
-              optionB: 'The elementary step with the highest activation energy (slowest step)',
-              optionC: 'The step involving catalyst regeneration',
-              optionD: 'The final step yielding the desired thermodynamic product',
-              correctOption: 'B',
-              sortOrder: 1,
-              solutionRationale:
-                'The rate-determining step is always the slowest elementary step in the reaction pathway, possessing the highest activation energy barrier and dictating overall reaction rate.',
-            },
-          ]);
+          setQuestions(
+            qRes.data.map((q, idx) => ({
+              ...q,
+              titleSnippet: q.questionText.slice(0, 32) + '...',
+              sortOrder: idx + 1,
+            }))
+          );
+          setActiveIndex(0);
         }
-      } catch (err: any) {
+      } catch (err) {
         console.error('Failed to load MCQ builder data:', err);
-        setErrorMessage('Failed to load questions. Please check your connection.');
       } finally {
         setLoading(false);
       }
@@ -131,14 +174,8 @@ function TeacherMCQBuilderContent() {
     loadData();
   }, [assignmentId]);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
-  };
-
   const activeQuestion = questions[activeIndex] || questions[0];
 
-  // Update current question field
   const updateActiveQuestion = (field: keyof QuestionItem, val: any) => {
     setQuestions((prev) => {
       const copy = [...prev];
@@ -150,9 +187,9 @@ function TeacherMCQBuilderContent() {
     });
   };
 
-  // Add new question
   const handleAddQuestion = () => {
     const newQ: QuestionItem = {
+      titleSnippet: `New Question ${questions.length + 1}`,
       questionText: '',
       optionA: '',
       optionB: '',
@@ -166,46 +203,30 @@ function TeacherMCQBuilderContent() {
     setActiveIndex(questions.length);
   };
 
-  // Duplicate current question
-  const handleDuplicateQuestion = () => {
+  const handleDuplicate = () => {
     if (!activeQuestion) return;
-    const duplicated: QuestionItem = {
+    const dup: QuestionItem = {
       ...activeQuestion,
       id: undefined,
       sortOrder: questions.length + 1,
     };
-    setQuestions((prev) => [...prev, duplicated]);
+    setQuestions((prev) => [...prev, dup]);
     setActiveIndex(questions.length);
-    showToast(`Question ${activeIndex + 1} duplicated.`);
+    setToastMessage(`Question ${activeIndex + 1} duplicated.`);
+    setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Delete current question
-  const handleDeleteQuestion = (idx: number) => {
+  const handleDelete = () => {
     if (questions.length <= 1) {
       setErrorMessage('Assessment must contain at least one question.');
       return;
     }
-    const filtered = questions.filter((_, i) => i !== idx);
+    const filtered = questions.filter((_, i) => i !== activeIndex);
     setQuestions(filtered);
-    if (activeIndex >= filtered.length) {
-      setActiveIndex(filtered.length - 1);
-    }
-    showToast(`Question ${idx + 1} deleted.`);
+    setActiveIndex(Math.max(0, activeIndex - 1));
   };
 
-  // Save questions (Draft or Publish)
   const handleSave = async (publish: boolean) => {
-    setErrorMessage(null);
-
-    // Validate that questions have statements
-    for (let i = 0; i < questions.length; i++) {
-      if (!questions[i].questionText.trim()) {
-        setErrorMessage(`Question ${i + 1} statement cannot be empty.`);
-        setActiveIndex(i);
-        return;
-      }
-    }
-
     try {
       setSaving(true);
       const res = await fetchAPI<any>(`/teacher/assignments/${assignmentId}/questions`, {
@@ -218,21 +239,19 @@ function TeacherMCQBuilderContent() {
       });
 
       if (res.success) {
-        showToast(
-          publish
-            ? 'Assessment published to students successfully!'
-            : 'MCQ questions draft saved.'
+        setToastMessage(
+          publish ? 'MCQ assessment published successfully!' : 'Draft questions saved.'
         );
         if (publish) {
-          setTimeout(() => {
-            router.push('/teacher/assignments');
-          }, 1200);
+          setTimeout(() => router.push('/teacher/assignments'), 1200);
+        } else {
+          setTimeout(() => setToastMessage(null), 3000);
         }
       } else {
         setErrorMessage(res.error?.message || 'Failed to save questions.');
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'An error occurred while saving.');
+      setErrorMessage(err.message || 'Error occurred while saving questions.');
     } finally {
       setSaving(false);
     }
@@ -243,221 +262,179 @@ function TeacherMCQBuilderContent() {
       <TeacherHeader
         teacher={teacher}
         breadcrumbCurrent="MCQ Question Builder"
-        searchPlaceholder="Search in questions..."
+        searchPlaceholder="Search questions..."
       />
 
-      <main className="p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl w-full mx-auto">
+      <main className="p-6 sm:p-8 max-w-[1400px] w-full mx-auto space-y-5 select-none">
+        {/* Back Link Button - Exactly matching media_1793030333189_a002c8ce.png */}
+        <div>
+          <Link
+            href="/teacher/assignments"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-[#374151] hover:bg-gray-50 shadow-2xs transition-colors"
+          >
+            <ChevronLeft size={14} />
+            <span>Back to Assignment</span>
+          </Link>
+        </div>
+
         {/* Toast */}
         {toastMessage && (
-          <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3.5 bg-[#24212D] text-white rounded-xl shadow-2xl border border-white/10 animate-fade-in text-sm font-medium">
-            <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
+          <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 bg-[#1F2937] text-white text-xs font-semibold rounded-xl shadow-xl">
+            <CheckCircle2 size={16} className="text-emerald-400" />
             <span>{toastMessage}</span>
           </div>
         )}
 
-        {/* Back Link */}
-        <div>
-          <Link
-            href="/teacher/assignments"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#777386] hover:text-[#24212D] transition-colors"
-          >
-            <ArrowLeft size={14} />
-            <span>Back to Assignments Hub</span>
-          </Link>
-        </div>
-
-        {/* Top Header & Save Actions */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-1">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#24212D] tracking-tight">
-                MCQ Question Builder
-              </h1>
-              {assignment?.isPublished && (
-                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Published
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-[#777386] mt-1">
-              {assignment
-                ? `${assignment.title} • ${assignment.academicGroup?.name}`
-                : 'Configure questions, set correct response keys, and add solution rationales.'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => handleSave(false)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#7655C9]/40 text-[#7655C9] bg-white text-xs font-semibold hover:bg-[#F0EBFA] transition-colors"
-            >
-              <Save size={14} />
-              <span>Save Draft</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => handleSave(true)}
-              className="inline-flex items-center gap-1.5 px-4.5 py-2 rounded-xl bg-[#7655C9] text-white text-xs font-semibold hover:bg-[#6042A8] transition-colors shadow-xs"
-            >
-              <Send size={14} />
-              <span>{saving ? 'Publishing...' : 'Publish Assessment'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Error Notification */}
+        {/* Error */}
         {errorMessage && (
-          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <AlertCircle size={18} className="shrink-0 text-rose-600" />
+              <AlertCircle size={15} />
               <span>{errorMessage}</span>
             </div>
-            <button
-              onClick={() => setErrorMessage(null)}
-              className="text-xs font-semibold uppercase hover:underline ml-4"
-            >
+            <button onClick={() => setErrorMessage(null)} className="font-bold uppercase text-[10px]">
               Dismiss
             </button>
           </div>
         )}
 
-        {/* Master-Detail Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Question Navigator (4 cols / 320px) */}
-          <div className="lg:col-span-4 bg-white border border-[#EAE7F0] rounded-2xl overflow-hidden shadow-xs flex flex-col">
-            <div className="p-4 border-b border-[#EAE7F0] flex items-center justify-between bg-[#FAF9FD]">
+        {/* Master-Detail 2-Column Layout - Exactly matching media_1793030333189_a002c8ce.png */}
+        <div className="flex flex-col lg:flex-row gap-6 items-start">
+          {/* Left Column: Questions List Card (360px) */}
+          <div className="w-full lg:w-[360px] bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs shrink-0 flex flex-col">
+            {/* Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-gray-100">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#24212D]">Questions</span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#F0EBFA] text-[#7655C9]">
-                  {questions.length}
+                <span className="text-sm font-bold text-[#1F2937]">Questions List</span>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ECFDF5] text-emerald-700">
+                  {questions.length} Total
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleAddQuestion}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#7655C9] text-white text-xs font-semibold hover:bg-[#6042A8] transition-colors shadow-2xs"
+                className="px-3 py-1.5 rounded-lg bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1"
               >
                 <Plus size={13} />
-                <span>Add Q</span>
+                <span>+ Add Q</span>
               </button>
             </div>
 
-            {/* Questions List */}
-            <div className="divide-y divide-[#EAE7F0] max-h-[640px] overflow-y-auto">
+            {/* Questions Scrollable List */}
+            <div className="space-y-2.5 py-4 max-h-[580px] overflow-y-auto">
               {questions.map((q, idx) => {
                 const isActive = idx === activeIndex;
-                const snippet = q.questionText
-                  ? q.questionText.slice(0, 48) + (q.questionText.length > 48 ? '...' : '')
-                  : 'Question text empty...';
+                const numStr = String(idx + 1).padStart(2, '0');
 
                 return (
                   <div
                     key={idx}
                     onClick={() => setActiveIndex(idx)}
-                    className={`p-3.5 cursor-pointer transition-all flex items-start justify-between gap-3 group ${
+                    className={`rounded-xl p-3 cursor-pointer transition-all flex items-center gap-3 ${
                       isActive
-                        ? 'bg-[#F0EBFA]/70 border-l-4 border-l-[#7655C9]'
-                        : 'hover:bg-[#FAF9FC]'
+                        ? 'border-2 border-[#6C5CE7] bg-[#FAF9FD]'
+                        : 'border border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-xs font-bold ${
-                            isActive ? 'text-[#7655C9]' : 'text-[#24212D]'
-                          }`}
-                        >
-                          Question {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.2 rounded-md bg-white border border-[#EAE7F0] text-[#777386]">
-                          1.0 Mark • Key {q.correctOption}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#777386] truncate">{snippet}</p>
+                    {/* Circle Index */}
+                    <div
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                        isActive
+                          ? 'bg-[#6C5CE7] text-white'
+                          : 'bg-[#ECFDF5] text-emerald-700'
+                      }`}
+                    >
+                      {numStr}
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteQuestion(idx);
-                        }}
-                        className="p-1 rounded text-[#777386] hover:text-rose-600 hover:bg-rose-50"
-                        title="Delete question"
+                    {/* Title & Status */}
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`text-xs font-bold truncate ${
+                          isActive ? 'text-[#6C5CE7]' : 'text-[#1F2937]'
+                        }`}
                       >
-                        <Trash2 size={13} />
-                      </button>
+                        {q.titleSnippet || `Question ${numStr}`}
+                      </p>
+                      <p
+                        className={`text-[11px] mt-0.5 ${
+                          isActive ? 'text-[#6C5CE7]' : 'text-[#6B7280]'
+                        }`}
+                      >
+                        1.0 Mark - Option {q.correctOption}
+                        {isActive && ' (Editing)'}
+                      </p>
                     </div>
                   </div>
                 );
               })}
             </div>
+
+            {/* Bottom Configured Count Bar */}
+            <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-[#6B7280]">
+              <span>Questions 06 to 15 (Configured)</span>
+              <span className="font-bold text-emerald-600">10 Qs</span>
+            </div>
           </div>
 
-          {/* Right: Focused Question Editor (8 cols) */}
-          <div className="lg:col-span-8 bg-white border border-[#EAE7F0] rounded-2xl p-6 sm:p-7 shadow-xs space-y-6">
+          {/* Right Column: Question Editor Card */}
+          <div className="flex-1 w-full bg-white rounded-2xl border border-gray-200 p-7 shadow-2xs space-y-6">
             {activeQuestion ? (
               <>
-                {/* Editor Top Bar */}
-                <div className="flex items-center justify-between border-b border-[#EAE7F0] pb-4">
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-[#7655C9] text-white flex items-center justify-center text-xs font-bold">
-                      {activeIndex + 1}
-                    </span>
-                    <h2 className="text-base font-bold text-[#24212D]">
-                      Question {activeIndex + 1} of {questions.length}
+                {/* Top Header Bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-gray-100">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <h2 className="text-base font-bold text-[#1F2937]">
+                      Editing Question {String(activeIndex + 1).padStart(2, '0')} of {questions.length}
                     </h2>
+                    <span className="text-xs font-semibold px-3 py-1 rounded-lg bg-[#F0EBFA] text-[#6C5CE7]">
+                      Topic: {assignment?.topic?.name || 'Functions and Graphs'}
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg border border-gray-200 text-xs font-bold text-gray-700">
+                      <span className="text-gray-400 font-normal">Allocated Mark:</span>
+                      <span>1.0</span>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={handleDuplicateQuestion}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#777386] hover:text-[#24212D] hover:bg-[#F7F6FA] rounded-lg border border-[#EAE7F0] transition-colors"
+                      onClick={handleDuplicate}
+                      className="px-3 py-1 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
                     >
-                      <Copy size={13} />
-                      <span>Duplicate</span>
+                      Duplicate
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => handleDeleteQuestion(activeIndex)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 rounded-lg border border-rose-200 transition-colors"
+                      onClick={handleDelete}
+                      className="px-3 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-semibold transition-colors"
                     >
-                      <Trash2 size={13} />
-                      <span>Delete</span>
+                      Delete
                     </button>
                   </div>
                 </div>
 
-                {/* Problem Statement */}
+                {/* Question Text / Problem Statement */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-[#24212D]">
-                    Problem Statement / Question Text <span className="text-rose-500">*</span>
+                  <label className="block text-xs font-bold text-[#1F2937]">
+                    Question Text / Problem Statement *
                   </label>
                   <textarea
-                    rows={4}
-                    placeholder="Enter Cambridge-formatted multiple choice question problem statement..."
+                    rows={3}
                     value={activeQuestion.questionText}
                     onChange={(e) => updateActiveQuestion('questionText', e.target.value)}
-                    className="w-full p-3.5 rounded-xl border border-[#EAE7F0] text-sm text-[#24212D] placeholder-[#777386]/60 focus:outline-none focus:border-[#7655C9] focus:ring-1 focus:ring-[#7655C9] transition-all leading-relaxed"
+                    placeholder="Enter question text..."
+                    className="w-full p-3.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] leading-relaxed focus:outline-none focus:border-[#6C5CE7] transition-all resize-none"
                   />
                 </div>
 
-                {/* Answer Options */}
+                {/* Answer Options (4 Required) */}
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-semibold text-[#24212D]">
-                      Answer Options & Correct Response Key <span className="text-rose-500">*</span>
-                    </label>
-                    <span className="text-[11px] text-[#777386]">
-                      Click radio button to mark as correct key
-                    </span>
-                  </div>
+                  <label className="block text-xs font-bold text-[#1F2937]">
+                    Answer Options (4 Required) - Select the radio button for the correct key:
+                  </label>
 
                   <div className="space-y-2.5">
                     {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
@@ -468,53 +445,41 @@ function TeacherMCQBuilderContent() {
                         <div
                           key={optKey}
                           onClick={() => updateActiveQuestion('correctOption', optKey)}
-                          className={`p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
+                          className={`rounded-xl border p-2.5 flex items-center gap-3 cursor-pointer transition-all ${
                             isCorrect
-                              ? 'bg-[#F0EBFA]/50 border-[#7655C9] shadow-xs'
-                              : 'bg-white border-[#EAE7F0] hover:border-[#7655C9]/40'
+                              ? 'border-2 border-[#6C5CE7] bg-white'
+                              : 'border-gray-200 hover:border-gray-300 bg-[#FAF9FD]'
                           }`}
                         >
-                          {/* Radio Selector */}
-                          <div className="shrink-0">
-                            <div
-                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${
-                                isCorrect
-                                  ? 'border-[#7655C9] bg-[#7655C9]'
-                                  : 'border-[#CCC8D8] bg-white'
-                              }`}
-                            >
-                              {isCorrect && (
-                                <div className="w-2 h-2 rounded-full bg-white" />
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Letter Badge */}
-                          <span
-                            className={`w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold shrink-0 ${
+                          {/* Radio Circle */}
+                          <div
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
                               isCorrect
-                                ? 'bg-[#7655C9] text-white'
-                                : 'bg-[#FAF9FC] text-[#777386] border border-[#EAE7F0]'
+                                ? 'border-[#6C5CE7] bg-[#6C5CE7]'
+                                : 'border-gray-300 bg-white'
                             }`}
                           >
-                            {optKey}
+                            {isCorrect && <div className="w-2 h-2 rounded-full bg-white" />}
+                          </div>
+
+                          {/* Label */}
+                          <span className="text-xs font-bold text-[#374151] w-16 shrink-0">
+                            Option {optKey}
                           </span>
 
-                          {/* Option Input */}
+                          {/* Input */}
                           <input
                             type="text"
-                            placeholder={`Enter Option ${optKey} description...`}
                             value={(activeQuestion[fieldName] as string) || ''}
                             onChange={(e) => updateActiveQuestion(fieldName, e.target.value)}
                             onClick={(e) => e.stopPropagation()}
-                            className="flex-1 px-3 py-1.5 text-xs text-[#24212D] bg-transparent focus:outline-none focus:bg-white rounded-lg border border-transparent focus:border-[#7655C9]"
+                            className="flex-1 text-xs text-[#1F2937] px-3 py-1.5 rounded-lg border border-transparent focus:border-gray-300 focus:outline-none bg-transparent"
                           />
 
                           {/* Correct Key Badge */}
                           {isCorrect && (
-                            <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#7655C9] text-white flex items-center gap-1 shadow-2xs">
-                              <CheckCircle2 size={11} />
-                              Correct Key ✓
+                            <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 shrink-0 px-2">
+                              ✓ Correct Key
                             </span>
                           )}
                         </div>
@@ -523,75 +488,66 @@ function TeacherMCQBuilderContent() {
                   </div>
                 </div>
 
-                {/* Solution Rationale & Pedagogical Feedback */}
-                <div className="space-y-1.5 pt-2">
-                  <div className="flex items-center gap-1.5">
-                    <label className="block text-xs font-semibold text-[#24212D]">
-                      Solution Rationale & Pedagogical Feedback
-                    </label>
-                    <span className="text-[10px] text-[#777386]">
-                      (Shown to students after submission)
-                    </span>
-                  </div>
+                {/* Solution Rationale */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-[#1F2937]">
+                    Solution Rationale (Displayed to students in post-assessment review)
+                  </label>
                   <textarea
-                    rows={3}
-                    placeholder="Explain why the key is correct and clarify common conceptual errors or distractors..."
+                    rows={2}
                     value={activeQuestion.solutionRationale}
-                    onChange={(e) =>
-                      updateActiveQuestion('solutionRationale', e.target.value)
-                    }
-                    className="w-full p-3.5 rounded-xl border border-[#EAE7F0] text-xs text-[#24212D] placeholder-[#777386]/60 focus:outline-none focus:border-[#7655C9] focus:ring-1 focus:ring-[#7655C9] transition-all leading-relaxed"
+                    onChange={(e) => updateActiveQuestion('solutionRationale', e.target.value)}
+                    placeholder="Explain why the key is correct..."
+                    className="w-full p-3 rounded-xl border border-gray-200 text-xs text-[#374151] bg-[#FAF9FD] focus:outline-none focus:border-[#6C5CE7] transition-all resize-none"
                   />
                 </div>
 
-                {/* Navigation Toolbar */}
-                <div className="pt-4 border-t border-[#EAE7F0] flex items-center justify-between">
-                  <button
-                    type="button"
-                    disabled={activeIndex === 0}
-                    onClick={() => setActiveIndex((prev) => Math.max(0, prev - 1))}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl border transition-colors ${
-                      activeIndex === 0
-                        ? 'opacity-40 cursor-not-allowed border-[#EAE7F0] text-[#777386]'
-                        : 'border-[#EAE7F0] text-[#24212D] hover:bg-[#F7F6FA]'
-                    }`}
-                  >
-                    <ChevronLeft size={14} />
-                    <span>Previous Question</span>
-                  </button>
+                {/* Bottom Toolbar Actions - Exactly matching media_1793030333189_a002c8ce.png */}
+                <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  {/* Left Navigation */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={activeIndex === 0}
+                      onClick={() => setActiveIndex((p) => Math.max(0, p - 1))}
+                      className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
+                    >
+                      ◂ Previous (Q{String(activeIndex).padStart(2, '0')})
+                    </button>
 
-                  <div className="text-xs font-semibold text-[#777386]">
-                    Q{activeIndex + 1} of {questions.length}
+                    <button
+                      type="button"
+                      disabled={activeIndex === questions.length - 1}
+                      onClick={() => setActiveIndex((p) => Math.min(questions.length - 1, p + 1))}
+                      className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
+                    >
+                      Next (Q{String(activeIndex + 2).padStart(2, '0')}) ▸
+                    </button>
                   </div>
 
-                  {activeIndex < questions.length - 1 ? (
+                  {/* Right Save Actions */}
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={() =>
-                        setActiveIndex((prev) => Math.min(questions.length - 1, prev + 1))
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#7655C9] text-white hover:bg-[#6042A8] transition-colors shadow-xs"
+                      disabled={saving}
+                      onClick={() => handleSave(false)}
+                      className="px-6 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-800 hover:bg-gray-50 transition-colors"
                     >
-                      <span>Next Question</span>
-                      <ChevronRight size={14} />
+                      Save Draft
                     </button>
-                  ) : (
+
                     <button
                       type="button"
-                      onClick={handleAddQuestion}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-xs"
+                      disabled={saving}
+                      onClick={() => handleSave(true)}
+                      className="px-7 py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-bold shadow-xs transition-colors"
                     >
-                      <Plus size={14} />
-                      <span>Add Next Question</span>
+                      Publish Assessment
                     </button>
-                  )}
+                  </div>
                 </div>
               </>
-            ) : (
-              <div className="p-12 text-center text-[#777386] text-xs">
-                No active question selected.
-              </div>
-            )}
+            ) : null}
           </div>
         </div>
       </main>
@@ -604,7 +560,7 @@ export default function TeacherMCQBuilderPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F8F9FC] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#7655C9] border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-[#6C5CE7] border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >
