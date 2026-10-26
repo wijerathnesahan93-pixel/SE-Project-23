@@ -308,7 +308,7 @@ export default function ParentStudentLinkingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex">
+    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex w-full max-w-full overflow-x-hidden">
       {/* 1. Left Fixed Sidebar (240px) */}
       <AdminSidebar
         user={adminUser}
@@ -366,7 +366,7 @@ export default function ParentStudentLinkingPage() {
 
             <button
               onClick={() => setIsLinkModalOpen(true)}
-              className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white font-semibold text-xs transition-all shadow-sm shrink-0 active:scale-[0.99]"
+              className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white font-semibold text-xs transition-all shadow-sm w-full sm:w-auto shrink-0 active:scale-[0.99]"
             >
               <Plus size={16} className="stroke-[2.5]" />
               <span>Link Parent to Student</span>

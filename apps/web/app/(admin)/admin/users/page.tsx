@@ -274,7 +274,7 @@ export default function UserManagementPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA]">
+    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-hidden">
       {/* 1. Global Navigation Sidebar */}
       <AdminSidebar
         mobileOpen={mobileMenuOpen}
@@ -321,7 +321,7 @@ export default function UserManagementPage() {
 
             <button
               onClick={() => setIsCreateModalOpen(true)}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0"
+              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 w-full sm:w-auto shrink-0"
             >
               <UserPlus size={16} />
               <span>Register New User</span>

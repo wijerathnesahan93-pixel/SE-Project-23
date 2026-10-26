@@ -33,7 +33,7 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
   onClearFilters,
 }) => {
   return (
-    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-3 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center gap-3">
+    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-3 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full max-w-full min-w-0">
       {/* Search Input Box */}
       <div className="relative flex-1 flex items-center bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl px-3.5 py-2.5 transition-all focus-within:border-[var(--brand-primary,#7655C9)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--brand-ring,rgba(118,85,201,0.2))]">
         <Search size={16} className="text-[#777386] shrink-0 mr-2.5" />
@@ -58,11 +58,11 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
       </div>
 
       {/* Group Selector Dropdown */}
-      <div className="relative shrink-0 flex items-center">
+      <div className="relative w-full sm:w-auto shrink-0 flex items-center">
         <select
           value={selectedGroup}
           onChange={(e) => onGroupChange(e.target.value)}
-          className="appearance-none bg-[#F7F6FA] border border-[#EAE7F0] hover:border-[#D1CBDD] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white text-xs font-semibold text-[#24212D] rounded-xl px-3.5 py-2.5 pr-8 outline-none transition-all cursor-pointer"
+          className="appearance-none w-full bg-[#F7F6FA] border border-[#EAE7F0] hover:border-[#D1CBDD] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white text-xs font-semibold text-[#24212D] rounded-xl px-3.5 py-2.5 pr-8 outline-none transition-all cursor-pointer"
         >
           {groupOptions.map((grp) => (
             <option key={grp} value={grp}>
@@ -76,7 +76,7 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
       {/* Filter Button */}
       <button
         onClick={onApplyFilter}
-        className="px-5 py-2.5 bg-[var(--brand-soft,#F0EBFA)] hover:bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0"
+        className="w-full sm:w-auto px-5 py-2.5 bg-[var(--brand-soft,#F0EBFA)] hover:bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0"
       >
         <Filter size={14} className="stroke-[2.2]" />
         <span>Filter</span>

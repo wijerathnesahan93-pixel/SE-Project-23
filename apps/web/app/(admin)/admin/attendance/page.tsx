@@ -162,7 +162,7 @@ export default function AdminAttendancePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA]">
+    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-hidden">
       {/* 1. Global Navigation Sidebar */}
       <AdminSidebar
         mobileOpen={mobileMenuOpen}
@@ -195,62 +195,67 @@ export default function AdminAttendancePage() {
             </div>
 
             {/* Right Controls: Academic Term, Scanner & Live Status */}
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              {/* Term Selector */}
-              <div className="relative">
-                <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D]">
-                  <Calendar size={13} className="text-[#777386]" />
-                  <select
-                    value={selectedTermId}
-                    onChange={(e) => setSelectedTermId(e.target.value)}
-                    className="bg-transparent text-xs font-bold text-[#24212D] focus:outline-none cursor-pointer pr-1"
-                  >
-                    {terms.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} (2026 Academic Year)
-                      </option>
-                    ))}
-                    <option value="all_year">Full Academic Year 2026</option>
-                  </select>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                {/* Term Selector */}
+                <div className="relative w-full sm:w-auto">
+                  <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D] w-full sm:w-auto">
+                    <Calendar size={13} className="text-[#777386] shrink-0" />
+                    <select
+                      value={selectedTermId}
+                      onChange={(e) => setSelectedTermId(e.target.value)}
+                      className="bg-transparent text-xs font-bold text-[#24212D] focus:outline-none cursor-pointer pr-1 w-full truncate"
+                    >
+                      {terms.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} (2026 Academic Year)
+                        </option>
+                      ))}
+                      <option value="all_year">Full Academic Year 2026</option>
+                    </select>
+                  </div>
                 </div>
+
+                {/* 📷 Scan Student QR Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsScannerModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:opacity-90 transition-all shadow-xs active:scale-95 w-full sm:w-auto shrink-0"
+                >
+                  <Camera size={14} className="shrink-0" />
+                  <span>Scan Student QR</span>
+                </button>
               </div>
 
-              {/* 📷 Scan Student QR Button */}
-              <button
-                type="button"
-                onClick={() => setIsScannerModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:opacity-90 transition-all shadow-xs active:scale-95"
-              >
-                <Camera size={14} />
-                <span>Scan Student QR</span>
-              </button>
+              {/* Status & Refresh in a mobile-friendly row */}
+              <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
+                {/* Live Gate Status Pill */}
+                <div className="inline-flex items-center justify-center sm:justify-start gap-2 px-3 py-2 rounded-xl bg-white border border-[#EAE7F0] text-xs font-semibold text-[#24212D] shadow-2xs flex-1 sm:flex-initial">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                  </span>
+                  <span className="text-emerald-700 font-bold">QR Gate Active</span>
+                </div>
 
-              {/* Live Gate Status Pill */}
-              <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-[#EAE7F0] text-xs font-semibold text-[#24212D] shadow-2xs">
-                <span className="relative flex h-2.5 w-2.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                </span>
-                <span className="text-emerald-700 font-bold">QR Gate Active</span>
+                {/* Refresh Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadClasses();
+                    if (selectedClassId) loadClassRoster(selectedClassId);
+                  }}
+                  title="Refresh Attendance Feeds"
+                  className="w-9 h-9 rounded-xl bg-white border border-[#EAE7F0] text-[#777386] hover:text-[#24212D] hover:bg-[#FAF9FD] transition-colors flex items-center justify-center shadow-2xs shrink-0"
+                >
+                  <RefreshCw size={14} />
+                </button>
               </div>
-
-              {/* Refresh Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  loadClasses();
-                  if (selectedClassId) loadClassRoster(selectedClassId);
-                }}
-                title="Refresh Attendance Feeds"
-                className="w-9 h-9 rounded-xl bg-white border border-[#EAE7F0] text-[#777386] hover:text-[#24212D] hover:bg-[#FAF9FD] transition-colors flex items-center justify-center shadow-2xs"
-              >
-                <RefreshCw size={14} />
-              </button>
             </div>
           </div>
 
           {/* Master-Detail Layout */}
-          <div className="flex flex-col lg:flex-row gap-6 items-start">
+          <div className="flex flex-col lg:flex-row gap-6 items-start w-full max-w-full min-w-0">
             {/* Left Column: Class Selector (320px on desktop) */}
             <div className="w-full lg:w-80 shrink-0 sticky top-24">
               <ClassSelectorSidebar
@@ -265,20 +270,20 @@ export default function AdminAttendancePage() {
             </div>
 
             {/* Right Column: Attendance Detail Panel (Fluid width) */}
-            <div className="flex-1 min-w-0 flex flex-col gap-6">
+            <div className="flex-1 min-w-0 max-w-full w-full flex flex-col gap-6">
               {currentClass ? (
                 <>
                   {/* Selected Class Header Summary */}
-                  <div className="bg-white rounded-2xl border border-[#EAE7F0] p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
+                  <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full max-w-full min-w-0">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <div className="w-12 h-12 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0 border border-[var(--brand-border,#E0D5F7)]">
                         <GraduationCap size={24} />
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold text-[#777386] uppercase tracking-wide">
+                        <span className="text-[11px] font-bold text-[#777386] uppercase tracking-wide block truncate">
                           {currentClass.level_name}
                         </span>
-                        <h2 className="text-lg font-extrabold text-[#24212D] tracking-tight">
+                        <h2 className="text-lg font-extrabold text-[#24212D] tracking-tight truncate">
                           {currentClass.name}
                         </h2>
                       </div>

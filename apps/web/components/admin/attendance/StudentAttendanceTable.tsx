@@ -154,7 +154,7 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
       </div>
 
       {/* Roster Table */}
-      <div className="w-full max-w-full overflow-x-auto rounded-xl">
+      <div className="w-full max-w-full min-w-0 overflow-x-auto rounded-xl">
         <table className="w-full min-w-[640px] text-left border-collapse">
           <thead>
             <tr className="border-b border-[#F0EDF5] bg-[#FAF9FD]/60 text-[11px] font-bold text-[#777386] uppercase tracking-wider">

@@ -41,9 +41,12 @@ export const ParentStudentTable: React.FC<ParentStudentTableProps> = ({
   const endIndex = Math.min(totalCount, currentPage * pageSize);
 
   return (
-    <div className="bg-white rounded-2xl border border-[#EAE7F0] shadow-2xs overflow-hidden flex flex-col">
+    <div className="bg-white rounded-2xl border border-[#EAE7F0] shadow-2xs overflow-hidden flex flex-col w-full max-w-full min-w-0">
+      <div className="sm:hidden flex items-center justify-between px-4 py-2 border-b border-[#EAE7F0] text-[11px] text-[#777386] font-medium bg-[#FAF9FD]">
+        <span>← Swipe horizontally to view full table columns →</span>
+      </div>
       {/* Table Container */}
-      <div className="w-full max-w-full overflow-x-auto rounded-xl">
+      <div className="w-full max-w-full min-w-0 overflow-x-auto rounded-xl">
         <table className="w-full min-w-[760px] text-left border-collapse">
           {/* Table Header */}
           <thead>

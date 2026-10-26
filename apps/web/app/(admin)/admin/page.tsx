@@ -159,7 +159,7 @@ export default function AdminDashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex">
+    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex w-full max-w-full overflow-x-hidden">
       {/* 1. Left Fixed Sidebar (240px) */}
       <AdminSidebar
         user={adminUser}

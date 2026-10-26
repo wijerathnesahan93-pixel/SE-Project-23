@@ -29,8 +29,8 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; max-width: 100%; overflow-x: hidden; scroll-padding-top: calc(var(--header-height) + 18px); }
-body { margin: 0; max-width: 100%; overflow-x: hidden; background: var(--page); color: var(--text); font-family: Inter, 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; -webkit-font-smoothing: antialiased; }
+html { scroll-behavior: smooth; width: 100%; max-width: 100vw; overflow-x: hidden; scroll-padding-top: calc(var(--header-height) + 18px); }
+body { margin: 0; width: 100%; max-width: 100vw; overflow-x: hidden; background: var(--page); color: var(--text); font-family: Inter, 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; }
 button { color: inherit; }
 button:focus-visible, input:focus-visible { outline: 3px solid rgba(118, 85, 201, .25); outline-offset: 2px; }

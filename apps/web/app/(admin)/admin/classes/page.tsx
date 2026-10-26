@@ -569,7 +569,7 @@ export default function AdminClassesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA]">
+    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-hidden">
       {/* 1. Global Navigation Sidebar */}
       <AdminSidebar
         mobileOpen={mobileMenuOpen}
@@ -602,7 +602,7 @@ export default function AdminClassesPage() {
             <button
               type="button"
               onClick={() => setIsCreateClassOpen(true)}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0"
+              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 w-full sm:w-auto shrink-0"
             >
               <Plus size={16} />
               <span>Create New Class</span>
@@ -610,7 +610,7 @@ export default function AdminClassesPage() {
           </div>
 
           {/* Master-Detail Split Layout */}
-          <div className="flex flex-col lg:flex-row gap-6 items-start">
+          <div className="flex flex-col lg:flex-row gap-6 items-start w-full max-w-full min-w-0">
             {/* Left Column: Class Cohorts List */}
             <ClassListSidebar
               cohorts={cohorts}
@@ -628,7 +628,7 @@ export default function AdminClassesPage() {
 
             {/* Right Column: Selected Class Cohort Details */}
             {selectedCohort ? (
-              <section className="bg-white border border-[#EAE7F0] rounded-2xl p-5 sm:p-6 shadow-2xs flex-1 min-w-0 w-full">
+              <section className="bg-white border border-[#EAE7F0] rounded-2xl p-4 sm:p-6 shadow-2xs flex-1 min-w-0 max-w-full w-full overflow-hidden">
                 {/* Cohort Header */}
                 <ClassDetailHeader
                   cohort={selectedCohort}

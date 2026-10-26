@@ -46,11 +46,11 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
       </div>
 
       {/* Action Buttons */}
-      <div className="flex items-center gap-2.5 shrink-0 self-start xl:self-auto">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5 w-full xl:w-auto shrink-0">
         <button
           type="button"
           onClick={onAddTerm}
-          className="flex items-center gap-1.5 px-3.5 py-2 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[#E7DFF8] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
+          className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[#E7DFF8] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs cursor-pointer active:scale-95 w-full sm:w-auto"
         >
           <Plus size={16} className="shrink-0" />
           <span>Add Term</span>
@@ -59,7 +59,7 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
         <button
           type="button"
           onClick={onEnrolStudent}
-          className="flex items-center gap-1.5 px-4 py-2 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+          className="flex items-center justify-center gap-1.5 px-4 py-2 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer active:scale-95 w-full sm:w-auto"
         >
           <Plus size={16} className="shrink-0" />
           <span>Enrol Student</span>

@@ -19,14 +19,17 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
   onManageGroups,
 }) => {
   return (
-    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-6 sm:p-7 shadow-sm flex flex-col gap-6">
+    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4 sm:p-7 shadow-sm flex flex-col gap-4 sm:gap-6 w-full max-w-full min-w-0 overflow-hidden">
+      <div className="sm:hidden flex items-center justify-between px-1 text-[11px] text-[#777386] font-medium">
+        <span>← Swipe horizontally to view full attendance details →</span>
+      </div>
       {/* Table Title */}
       <h2 className="text-xl font-bold text-[#24212D] tracking-tight">
         Attendance by Academic Level and Group
       </h2>
 
       {/* Responsive Table Container */}
-      <div className="w-full max-w-full overflow-x-auto rounded-xl">
+      <div className="w-full max-w-full min-w-0 overflow-x-auto rounded-xl">
         <table className="w-full min-w-[640px] text-left border-separate border-spacing-y-2.5">
           <thead>
             <tr className="text-[11px] font-bold text-[#777386] tracking-wider uppercase">

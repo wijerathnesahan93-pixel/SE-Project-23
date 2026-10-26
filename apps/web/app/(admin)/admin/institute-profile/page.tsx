@@ -178,7 +178,7 @@ export default function InstituteProfilePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA]">
+    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-hidden">
       {/* 1. Global Navigation Sidebar */}
       <AdminSidebar
         mobileOpen={mobileMenuOpen}
