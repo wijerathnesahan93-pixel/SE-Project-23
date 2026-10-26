@@ -1083,10 +1083,11 @@ adminRouter.get('/parent-student-links', async (req: Request, res: Response, nex
       pObj.linkedStudents.push({
         linkId: r.link_id,
         studentId: r.student_id,
+        studentCode: `LPF-ST-${r.student_id.replace(/[^0-9]/g, '').slice(-4) || '1001'}`,
         studentName: sName,
         studentEmail: r.student_email,
         studentInitials: sInitials,
-        academicGroup: r.academic_group_name || r.academic_level_name || 'Year 10-A Cambridge IGCSE',
+        academicGroup: r.academic_group_name || r.academic_level_name || 'Unassigned',
       });
       if (pObj.linkedStudents.length > 1) {
         pObj.linkStatus = `${pObj.linkedStudents.length} Children OK`;
@@ -1101,8 +1102,9 @@ adminRouter.get('/parent-student-links', async (req: Request, res: Response, nex
       ORDER BY first_name ASC;
     `);
 
-    const candidateParents = candidateParentsRes.rows.map((u) => ({
+    const candidateParents = candidateParentsRes.rows.map((u, idx) => ({
       id: u.id,
+      userCode: `LPF-P-${u.id.replace(/[^0-9]/g, '').slice(-4) || String(1001 + idx).padStart(4, '0')}`,
       firstName: u.first_name,
       lastName: u.last_name,
       email: u.email,
@@ -1124,29 +1126,23 @@ adminRouter.get('/parent-student-links', async (req: Request, res: Response, nex
       ORDER BY u.first_name ASC;
     `);
 
-    const candidateStudents = candidateStudentsRes.rows.map((u) => ({
+    const candidateStudents = candidateStudentsRes.rows.map((u, idx) => ({
       id: u.id,
+      userCode: `LPF-ST-${u.id.replace(/[^0-9]/g, '').slice(-4) || String(1001 + idx).padStart(4, '0')}`,
       firstName: u.first_name,
       lastName: u.last_name,
       email: u.email,
       role: u.role,
-      academicGroup: u.academic_group || 'Year 10-A Cambridge IGCSE',
+      academicGroup: u.academic_group || 'Unassigned',
     }));
 
-    // 3. Query all available active Cambridge academic groups from database
+    // 3. Query ONLY the academic classes actually created by admin in the database
     const groupsRes = await query(`
       SELECT id, custom_name as name, class_code 
       FROM academic_groups 
       ORDER BY custom_name ASC;
     `);
-    const dbGroups = groupsRes.rows.map((g) => g.name).filter(Boolean);
-    const standardCambridgeGroups = [
-      'Year 10-A Cambridge IGCSE',
-      'Year 11-A Cambridge IGCSE',
-      'Year 12-A Cambridge A Level',
-      'Year 13-A Cambridge A Level',
-    ];
-    const availableGroups = Array.from(new Set([...dbGroups, ...standardCambridgeGroups]));
+    const availableGroups = groupsRes.rows.map((g: any) => g.name).filter(Boolean);
 
     res.json({
       success: true,
@@ -1188,30 +1184,8 @@ adminRouter.post('/parent-student-links', async (req: Request, res: Response, ne
       `, [actualParentId, fName, lName, email, tempHash]);
     }
 
-    const studentsToLink: string[] = Array.isArray(studentIds) ? [...studentIds] : [];
-
-    // If manual student names provided
-    if (Array.isArray(studentNames) && studentNames.length > 0) {
-      for (const sName of studentNames) {
-        if (!sName || !sName.trim()) continue;
-        const sParts = sName.trim().split(' ');
-        const sfName = sParts[0] || 'Student';
-        const slName = sParts.slice(1).join(' ') || 'Enrolled';
-        const sEmail = `${sfName.toLowerCase()}.${slName.toLowerCase()}_${Date.now().toString().slice(-4)}@lpf-student.lk`;
-        const tempHash = await bcrypt.hash('Student@LPF2026!', 10);
-        const sId = `usr_stu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-        const insStudent = await query(`
-          INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
-          VALUES ($1, $2, $3, $4, $5, 'STUDENT', true)
-          RETURNING id;
-        `, [sId, sfName, slName, sEmail, tempHash]);
-
-        if (insStudent.rows[0]?.id) {
-          studentsToLink.push(insStudent.rows[0].id);
-        }
-      }
-    }
+    // Strictly link system registered students
+    const studentsToLink: string[] = Array.isArray(studentIds) ? [...studentIds].filter(Boolean) : [];
 
     // Insert into parent_student_links
     for (const sId of studentsToLink) {
@@ -1240,7 +1214,7 @@ adminRouter.post('/parent-student-links', async (req: Request, res: Response, ne
 adminRouter.put('/parent-student-links/:parentId', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { parentId } = req.params;
-    const { unlinkStudentId, newStudentName } = req.body;
+    const { unlinkStudentId, addStudentId, addStudentIds } = req.body;
 
     if (unlinkStudentId) {
       await query(`
@@ -1249,25 +1223,17 @@ adminRouter.put('/parent-student-links/:parentId', async (req: Request, res: Res
       `, [parentId, unlinkStudentId]);
     }
 
-    if (newStudentName && newStudentName.trim()) {
-      const sParts = newStudentName.trim().split(' ');
-      const sfName = sParts[0] || 'Student';
-      const slName = sParts.slice(1).join(' ') || 'Enrolled';
-      const sEmail = `${sfName.toLowerCase()}.${slName.toLowerCase()}_${Date.now().toString().slice(-4)}@lpf-student.lk`;
-      const tempHash = await bcrypt.hash('Student@LPF2026!', 10);
-      const sId = `usr_stu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const studentsToAdd: string[] = [];
+    if (addStudentId && typeof addStudentId === 'string') studentsToAdd.push(addStudentId);
+    if (Array.isArray(addStudentIds)) studentsToAdd.push(...addStudentIds.filter(Boolean));
 
-      await query(`
-        INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
-        VALUES ($1, $2, $3, $4, $5, 'STUDENT', true);
-      `, [sId, sfName, slName, sEmail, tempHash]);
-
+    for (const sid of studentsToAdd) {
       const linkId = `psl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       await query(`
         INSERT INTO parent_student_links (id, parent_id, student_id)
         VALUES ($1, $2, $3)
         ON CONFLICT (parent_id, student_id) DO NOTHING;
-      `, [linkId, parentId, sId]);
+      `, [linkId, parentId, sid]);
     }
 
     res.json({ success: true, message: 'Parent relationship updated successfully.' });

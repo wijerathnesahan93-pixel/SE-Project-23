@@ -1,6 +1,7 @@
 export interface LinkedStudentInfo {
   linkId: string;
   studentId: string;
+  studentCode?: string;
   studentName: string;
   studentEmail?: string;
   studentInitials: string;
@@ -24,6 +25,7 @@ export interface ParentStudentRelationship {
 
 export interface CandidateUser {
   id: string;
+  userCode?: string;
   firstName: string;
   lastName: string;
   email: string;

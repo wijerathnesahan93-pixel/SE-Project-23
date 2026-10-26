@@ -125,6 +125,11 @@ export const ParentStudentTable: React.FC<ParentStudentTableProps> = ({
                             </div>
                             <span className="text-xs font-semibold text-[var(--brand-primary,#7655C9)] whitespace-nowrap">
                               {isMultiChild && `${sIndex + 1}. `}
+                              {stu.studentCode && (
+                                <span className="font-mono text-[10px] text-[#777386] font-medium mr-1.5 bg-white px-1.5 py-0.5 rounded border border-[#EAE7F0]">
+                                  {stu.studentCode}
+                                </span>
+                              )}
                               {stu.studentName}
                             </span>
                           </div>

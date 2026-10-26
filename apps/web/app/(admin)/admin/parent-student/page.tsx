@@ -42,12 +42,7 @@ export default function ParentStudentLinkingPage() {
   const [relationships, setRelationships] = useState<ParentStudentRelationship[]>([]);
   const [candidateParents, setCandidateParents] = useState<CandidateUser[]>([]);
   const [candidateStudents, setCandidateStudents] = useState<CandidateUser[]>([]);
-  const [availableGroups, setAvailableGroups] = useState<string[]>([
-    'Year 10-A Cambridge IGCSE',
-    'Year 11-A Cambridge IGCSE',
-    'Year 12-A Cambridge A Level',
-    'Year 13-A Cambridge A Level',
-  ]);
+  const [availableGroups, setAvailableGroups] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
@@ -74,7 +69,6 @@ export default function ParentStudentLinkingPage() {
       if (res.success && res.data) {
         if (Array.isArray(res.data.relationships)) {
           setRelationships(res.data.relationships);
-          // Persist in localStorage
           try {
             localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(res.data.relationships));
           } catch {}
@@ -85,7 +79,7 @@ export default function ParentStudentLinkingPage() {
         if (Array.isArray(res.data.candidateStudents)) {
           setCandidateStudents(res.data.candidateStudents);
         }
-        if (Array.isArray(res.data.availableGroups) && res.data.availableGroups.length > 0) {
+        if (Array.isArray(res.data.availableGroups)) {
           setAvailableGroups(res.data.availableGroups);
         }
       } else {
@@ -98,6 +92,20 @@ export default function ParentStudentLinkingPage() {
           }
         }
       }
+
+      // Also query classes to enrich available academic groups
+      try {
+        const classesRes = await fetchAPI<any>('/admin/classes');
+        if (classesRes.success && classesRes.data) {
+          const list = Array.isArray(classesRes.data)
+            ? classesRes.data
+            : (classesRes.data.cohorts || classesRes.data.classes || []);
+          const names = list.map((c: any) => c.name).filter(Boolean);
+          if (names.length > 0) {
+            setAvailableGroups((prev) => Array.from(new Set([...prev, ...names])));
+          }
+        }
+      } catch {}
     } catch {
       // Offline / API error fallback
       const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -109,19 +117,6 @@ export default function ParentStudentLinkingPage() {
           }
         } catch {}
       }
-      // Also query classes to enrich available academic groups
-      try {
-        const classesRes = await fetchAPI<any>('/admin/classes');
-        if (classesRes.success && classesRes.data) {
-          const list = Array.isArray(classesRes.data)
-            ? classesRes.data
-            : (classesRes.data.cohorts || classesRes.data.classes || []);
-          const names = list.map((c: any) => c.name).filter(Boolean);
-          if (names.length > 0) {
-            setAvailableGroups((prev) => Array.from(new Set([...names, ...prev])));
-          }
-        }
-      } catch {}
     } finally {
       setLoading(false);
     }
@@ -131,10 +126,16 @@ export default function ParentStudentLinkingPage() {
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('modal=edit') && relationships.length > 0 && !selectedRelToEdit) {
+      setSelectedRelToEdit(relationships[0]);
+    }
+  }, [relationships, selectedRelToEdit]);
+
   // 2. Filter & Search Logic
   const filteredRelationships = useMemo(() => {
     return relationships.filter((rel) => {
-      // Search matching (Parent Name, Parent Email, Parent Phone, Student Name)
+      // Search matching (Parent Name, Parent Email, Parent Phone, Student Name, Student Code)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchesParent =
@@ -145,6 +146,7 @@ export default function ParentStudentLinkingPage() {
         const matchesStudents = rel.linkedStudents.some(
           (s) =>
             s.studentName.toLowerCase().includes(q) ||
+            (s.studentCode && s.studentCode.toLowerCase().includes(q)) ||
             (s.studentEmail && s.studentEmail.toLowerCase().includes(q)) ||
             (s.academicGroup && s.academicGroup.toLowerCase().includes(q))
         );
@@ -178,7 +180,6 @@ export default function ParentStudentLinkingPage() {
     parentEmail?: string;
     parentPhone?: string;
     studentIds: string[];
-    studentNames?: string[];
     academicGroup?: string;
     isVerified: boolean;
   }) => {
@@ -189,37 +190,22 @@ export default function ParentStudentLinkingPage() {
       (parts[0]?.[0] || 'P') + (parts[1]?.[0] || parts[0]?.[1] || 'A')
     ).toUpperCase();
 
-    // Map linked students
+    // Map linked students from registered candidates
     const newStudents = data.studentIds.map((sid, idx) => {
       const candidate = candidateStudents.find((c) => c.id === sid);
-      const sName = candidate ? `${candidate.firstName} ${candidate.lastName}` : (data.studentNames?.[idx] || 'Enrolled Student');
+      const sName = candidate ? `${candidate.firstName} ${candidate.lastName}` : 'Enrolled Student';
       const sParts = sName.split(' ');
       const sInitials = ((sParts[0]?.[0] || 'S') + (sParts[1]?.[0] || '')).toUpperCase();
       return {
         linkId: `lnk_${Date.now()}_${idx}`,
         studentId: sid,
+        studentCode: candidate?.userCode,
         studentName: sName,
         studentEmail: candidate?.email || '',
         studentInitials: sInitials,
-        academicGroup: candidate?.academicGroup || data.academicGroup || availableGroups[0] || 'Year 10-A Cambridge IGCSE',
+        academicGroup: candidate?.academicGroup || data.academicGroup || availableGroups[0] || 'General',
       };
     });
-
-    // If manual student names given
-    if (data.studentNames && data.studentNames.length > 0 && newStudents.length === 0) {
-      data.studentNames.forEach((sName, idx) => {
-        const sParts = sName.split(' ');
-        const sInitials = ((sParts[0]?.[0] || 'S') + (sParts[1]?.[0] || '')).toUpperCase();
-        newStudents.push({
-          linkId: `lnk_${Date.now()}_manual_${idx}`,
-          studentId: `stu_manual_${Date.now()}_${idx}`,
-          studentName: sName,
-          studentEmail: '',
-          studentInitials: sInitials,
-          academicGroup: data.academicGroup || availableGroups[0] || 'Year 10-A Cambridge IGCSE',
-        });
-      });
-    }
 
     const newRel: ParentStudentRelationship = {
       id: `rel_${data.parentId}_${Date.now()}`,
@@ -229,7 +215,7 @@ export default function ParentStudentLinkingPage() {
       parentEmail: data.parentEmail || `${pName.toLowerCase().replace(/\s+/g, '.')}@gmail.com`,
       parentPhone: data.parentPhone || '+94 77 123 4567',
       linkedStudents: newStudents,
-      academicGroupDisplay: data.academicGroup || availableGroups[0] || 'Year 10-A Cambridge IGCSE',
+      academicGroupDisplay: data.academicGroup || newStudents[0]?.academicGroup || availableGroups[0] || 'General',
       linkStatus: newStudents.length > 1 ? `${newStudents.length} Children OK` : 'Verified Link',
       verified: data.isVerified,
       createdAt: new Date().toISOString(),
@@ -245,7 +231,6 @@ export default function ParentStudentLinkingPage() {
           parentEmail: data.parentEmail,
           parentPhone: data.parentPhone,
           studentIds: data.studentIds,
-          studentNames: data.studentNames,
           academicGroup: data.academicGroup,
           isVerified: data.isVerified,
         }),
@@ -268,8 +253,9 @@ export default function ParentStudentLinkingPage() {
     parentId: string;
     parentPhone: string;
     academicGroup: string;
-    newStudentName?: string;
     unlinkStudentId?: string;
+    addStudentId?: string;
+    addStudentIds?: string[];
   }) => {
     try {
       await fetchAPI(`/admin/parent-student-links/${updated.parentId}`, {
@@ -285,22 +271,33 @@ export default function ParentStudentLinkingPage() {
       if (updated.unlinkStudentId) {
         students = students.filter((s) => s.studentId !== updated.unlinkStudentId);
       }
-      if (updated.newStudentName) {
-        const sParts = updated.newStudentName.split(' ');
-        const sInitials = ((sParts[0]?.[0] || 'S') + (sParts[1]?.[0] || '')).toUpperCase();
-        students.push({
-          linkId: `lnk_${Date.now()}`,
-          studentId: `stu_manual_${Date.now()}`,
-          studentName: updated.newStudentName,
-          studentInitials: sInitials,
-          academicGroup: updated.academicGroup,
-        });
+
+      const toAdd: string[] = [];
+      if (updated.addStudentId) toAdd.push(updated.addStudentId);
+      if (Array.isArray(updated.addStudentIds)) toAdd.push(...updated.addStudentIds);
+
+      for (const sid of toAdd) {
+        if (!students.some((s) => s.studentId === sid)) {
+          const candidate = candidateStudents.find((c) => c.id === sid);
+          const sName = candidate ? `${candidate.firstName} ${candidate.lastName}` : 'Enrolled Student';
+          const sParts = sName.split(' ');
+          const sInitials = ((sParts[0]?.[0] || 'S') + (sParts[1]?.[0] || '')).toUpperCase();
+          students.push({
+            linkId: `lnk_${Date.now()}_${sid}`,
+            studentId: sid,
+            studentCode: candidate?.userCode,
+            studentName: sName,
+            studentEmail: candidate?.email || '',
+            studentInitials: sInitials,
+            academicGroup: candidate?.academicGroup || updated.academicGroup || rel.academicGroupDisplay || (availableGroups[0] || 'General'),
+          });
+        }
       }
 
       return {
         ...rel,
         parentPhone: updated.parentPhone || rel.parentPhone,
-        academicGroupDisplay: updated.academicGroup,
+        academicGroupDisplay: updated.academicGroup || rel.academicGroupDisplay,
         linkedStudents: students,
         linkStatus: students.length > 1 ? `${students.length} Children OK` : 'Verified Link',
       };
@@ -450,6 +447,7 @@ export default function ParentStudentLinkingPage() {
         onClose={() => setSelectedRelToEdit(null)}
         relationship={selectedRelToEdit}
         academicGroups={availableGroups}
+        candidateStudents={candidateStudents}
         onUpdate={handleUpdateRelationship}
       />
 

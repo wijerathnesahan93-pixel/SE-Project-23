@@ -18,13 +18,7 @@ export const ParentStudentFilterBar: React.FC<ParentStudentFilterBarProps> = ({
   onSearchChange,
   selectedGroup,
   onGroupChange,
-  groupOptions = [
-    'All Academic Groups',
-    'Year 10-A Cambridge IGCSE',
-    'Year 11-A Cambridge IGCSE',
-    'Year 12-A Cambridge A Level',
-    'Year 13-A Cambridge A Level',
-  ],
+  groupOptions = ['All Academic Groups'],
   onApplyFilter,
   onClearFilters,
 }) => {
