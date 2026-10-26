@@ -498,3 +498,101 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
     next(error);
   }
 });
+
+
+// ============================================================================
+// 5. Topic & Subtopic Management (Edit / Delete)
+// ============================================================================
+teacherRouter.put('/topics/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { name } = req.body;
+    if (!name || !name.trim()) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Topic name is required.' } });
+      return;
+    }
+    await query('UPDATE topics SET name = $1 WHERE id = $2', [name.trim(), id]);
+    res.json({ success: true, data: { id, name: name.trim(), message: 'Topic updated successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+teacherRouter.delete('/topics/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await query('DELETE FROM topics WHERE id = $1', [id]);
+    res.json({ success: true, data: { message: 'Topic deleted successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+teacherRouter.put('/subtopics/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { name } = req.body;
+    if (!name || !name.trim()) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Subtopic name is required.' } });
+      return;
+    }
+    await query('UPDATE subtopics SET name = $1 WHERE id = $2', [name.trim(), id]);
+    res.json({ success: true, data: { id, name: name.trim(), message: 'Subtopic updated successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+teacherRouter.delete('/subtopics/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await query('DELETE FROM subtopics WHERE id = $1', [id]);
+    res.json({ success: true, data: { message: 'Subtopic deleted successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ============================================================================
+// 6. Learning Material & File Management (Edit / Delete)
+// ============================================================================
+teacherRouter.put('/materials/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { title, description } = req.body;
+    if (!title || !title.trim()) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Material title is required.' } });
+      return;
+    }
+    await query(
+      'UPDATE learning_materials SET title = $1, description = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3',
+      [title.trim(), description ? description.trim() : '', id]
+    );
+    res.json({
+      success: true,
+      data: { id, title: title.trim(), description, message: 'Learning material updated successfully.' },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+teacherRouter.delete('/materials/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await query('DELETE FROM learning_materials WHERE id = $1', [id]);
+    res.json({ success: true, data: { message: 'Learning material deleted successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+teacherRouter.delete('/materials/files/:fileId', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { fileId } = req.params;
+    await query('DELETE FROM learning_material_files WHERE id = $1', [fileId]);
+    res.json({ success: true, data: { message: 'File deleted successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
