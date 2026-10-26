@@ -1069,7 +1069,7 @@ adminRouter.get('/parent-student-links', async (req: Request, res: Response, nex
           parentEmail: r.parent_email,
           parentPhone: '+94 77 123 4567',
           linkedStudents: [],
-          academicGroupDisplay: r.academic_group_name || r.academic_level_name || 'Grade 11',
+          academicGroupDisplay: r.academic_group_name || r.academic_level_name || 'Year 10-A Cambridge IGCSE',
           linkStatus: 'Verified Link',
           verified: true,
           createdAt: r.link_created_at,
@@ -1086,40 +1086,67 @@ adminRouter.get('/parent-student-links', async (req: Request, res: Response, nex
         studentName: sName,
         studentEmail: r.student_email,
         studentInitials: sInitials,
-        academicGroup: r.academic_group_name || r.academic_level_name || 'Grade 11',
+        academicGroup: r.academic_group_name || r.academic_level_name || 'Year 10-A Cambridge IGCSE',
       });
       if (pObj.linkedStudents.length > 1) {
         pObj.linkStatus = `${pObj.linkedStudents.length} Children OK`;
       }
     });
 
-    // 2. Query Candidate Parents and Students for modal dropdowns
-    const candidatesRes = await query(`
+    // 2. Query Candidate Parents and Students with enrolled Cambridge classes
+    const candidateParentsRes = await query(`
       SELECT id, first_name, last_name, email, role 
       FROM users 
-      WHERE role IN ('PARENT', 'STUDENT') AND is_active = true 
+      WHERE role = 'PARENT' AND is_active = true 
       ORDER BY first_name ASC;
     `);
 
-    const candidateParents = candidatesRes.rows
-      .filter((u) => u.role === 'PARENT')
-      .map((u) => ({
-        id: u.id,
-        firstName: u.first_name,
-        lastName: u.last_name,
-        email: u.email,
-        role: u.role,
-      }));
+    const candidateParents = candidateParentsRes.rows.map((u) => ({
+      id: u.id,
+      firstName: u.first_name,
+      lastName: u.last_name,
+      email: u.email,
+      role: u.role,
+    }));
 
-    const candidateStudents = candidatesRes.rows
-      .filter((u) => u.role === 'STUDENT')
-      .map((u) => ({
-        id: u.id,
-        firstName: u.first_name,
-        lastName: u.last_name,
-        email: u.email,
-        role: u.role,
-      }));
+    const candidateStudentsRes = await query(`
+      SELECT 
+        u.id, 
+        u.first_name, 
+        u.last_name, 
+        u.email, 
+        u.role,
+        ag.custom_name as academic_group
+      FROM users u
+      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+      WHERE u.role = 'STUDENT' AND u.is_active = true
+      ORDER BY u.first_name ASC;
+    `);
+
+    const candidateStudents = candidateStudentsRes.rows.map((u) => ({
+      id: u.id,
+      firstName: u.first_name,
+      lastName: u.last_name,
+      email: u.email,
+      role: u.role,
+      academicGroup: u.academic_group || 'Year 10-A Cambridge IGCSE',
+    }));
+
+    // 3. Query all available active Cambridge academic groups from database
+    const groupsRes = await query(`
+      SELECT id, custom_name as name, class_code 
+      FROM academic_groups 
+      ORDER BY custom_name ASC;
+    `);
+    const dbGroups = groupsRes.rows.map((g) => g.name).filter(Boolean);
+    const standardCambridgeGroups = [
+      'Year 10-A Cambridge IGCSE',
+      'Year 11-A Cambridge IGCSE',
+      'Year 12-A Cambridge A Level',
+      'Year 13-A Cambridge A Level',
+    ];
+    const availableGroups = Array.from(new Set([...dbGroups, ...standardCambridgeGroups]));
 
     res.json({
       success: true,
@@ -1127,6 +1154,7 @@ adminRouter.get('/parent-student-links', async (req: Request, res: Response, nex
         relationships: Array.from(parentMap.values()),
         candidateParents,
         candidateStudents,
+        availableGroups,
       },
     });
   } catch (err) {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Plus, CheckCircle2, Search, Link2, AlertCircle } from 'lucide-react';
 import { CandidateUser } from './types';
 
@@ -9,6 +9,7 @@ interface LinkParentModalProps {
   onClose: () => void;
   candidateParents: CandidateUser[];
   candidateStudents: CandidateUser[];
+  academicGroups?: string[];
   onSubmitLink: (data: {
     parentId: string;
     parentName?: string;
@@ -26,6 +27,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
   onClose,
   candidateParents,
   candidateStudents,
+  academicGroups,
   onSubmitLink,
 }) => {
   const [selectedParentId, setSelectedParentId] = useState<string>('');
@@ -35,7 +37,19 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
   
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [manualStudentName, setManualStudentName] = useState<string>('');
-  const [academicGroup, setAcademicGroup] = useState<string>('Grade 11');
+  const groupsToUse = (academicGroups && academicGroups.length > 0) ? academicGroups : [
+    'Year 10-A Cambridge IGCSE',
+    'Year 11-A Cambridge IGCSE',
+    'Year 12-A Cambridge A Level',
+    'Year 13-A Cambridge A Level',
+  ];
+  const [academicGroup, setAcademicGroup] = useState<string>(groupsToUse[0] || 'Year 10-A Cambridge IGCSE');
+
+  useEffect(() => {
+    if (academicGroups && academicGroups.length > 0 && (!academicGroup || !academicGroups.includes(academicGroup))) {
+      setAcademicGroup(academicGroups[0]);
+    }
+  }, [academicGroups]);
   const [isVerified, setIsVerified] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorText, setErrorText] = useState<string>('');
@@ -80,7 +94,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
         parentPhone: parentPhone.trim() || '+94 77 123 4567',
         studentIds: selectedStudentIds,
         studentNames: studentNames.length > 0 ? studentNames : undefined,
-        academicGroup: academicGroup || 'Grade 11',
+        academicGroup: academicGroup || groupsToUse[0] || 'Year 10-A Cambridge IGCSE',
         isVerified,
       });
 
@@ -221,7 +235,7 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
                         </span>
                       </div>
                       <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-[#EAE7F0] text-[#777386]">
-                        {s.academicGroup || 'Grade 11'}
+                        {s.academicGroup || groupsToUse[0] || 'Year 10-A Cambridge IGCSE'}
                       </span>
                     </label>
                   );
@@ -249,16 +263,13 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
             <select
               value={academicGroup}
               onChange={(e) => setAcademicGroup(e.target.value)}
-              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2.5 outline-none font-medium"
+              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2.5 outline-none font-medium text-xs text-[#24212D]"
             >
-              <option value="Grade 6">Grade 6</option>
-              <option value="Grade 7">Grade 7</option>
-              <option value="Grade 8">Grade 8</option>
-              <option value="Grade 9">Grade 9</option>
-              <option value="Grade 10">Grade 10</option>
-              <option value="Grade 11">Grade 11</option>
-              <option value="Grade 12">Grade 12</option>
-              <option value="Grade 13">Grade 13</option>
+              {groupsToUse.map((grp) => (
+                <option key={grp} value={grp}>
+                  {grp}
+                </option>
+              ))}
             </select>
           </div>
 

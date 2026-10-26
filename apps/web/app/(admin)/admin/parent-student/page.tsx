@@ -28,7 +28,7 @@ export default function ParentStudentLinkingPage() {
   const [adminUser, setAdminUser] = useState<AdminUserProfile>(DEFAULT_ADMIN_USER);
 
   // Modals state
-  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState(() => (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('modal') === 'link' : false));
   const [selectedRelToEdit, setSelectedRelToEdit] = useState<ParentStudentRelationship | null>(null);
   const [selectedRelToUnlink, setSelectedRelToUnlink] = useState<ParentStudentRelationship | null>(null);
 
@@ -42,6 +42,12 @@ export default function ParentStudentLinkingPage() {
   const [relationships, setRelationships] = useState<ParentStudentRelationship[]>([]);
   const [candidateParents, setCandidateParents] = useState<CandidateUser[]>([]);
   const [candidateStudents, setCandidateStudents] = useState<CandidateUser[]>([]);
+  const [availableGroups, setAvailableGroups] = useState<string[]>([
+    'Year 10-A Cambridge IGCSE',
+    'Year 11-A Cambridge IGCSE',
+    'Year 12-A Cambridge A Level',
+    'Year 13-A Cambridge A Level',
+  ]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
@@ -62,6 +68,7 @@ export default function ParentStudentLinkingPage() {
         relationships: ParentStudentRelationship[];
         candidateParents?: CandidateUser[];
         candidateStudents?: CandidateUser[];
+        availableGroups?: string[];
       }>(`/admin/parent-student-links${isPreview ? '?preview=true' : ''}`);
 
       if (res.success && res.data) {
@@ -77,6 +84,9 @@ export default function ParentStudentLinkingPage() {
         }
         if (Array.isArray(res.data.candidateStudents)) {
           setCandidateStudents(res.data.candidateStudents);
+        }
+        if (Array.isArray(res.data.availableGroups) && res.data.availableGroups.length > 0) {
+          setAvailableGroups(res.data.availableGroups);
         }
       } else {
         // Fallback to localStorage if available
@@ -99,6 +109,19 @@ export default function ParentStudentLinkingPage() {
           }
         } catch {}
       }
+      // Also query classes to enrich available academic groups
+      try {
+        const classesRes = await fetchAPI<any>('/admin/classes');
+        if (classesRes.success && classesRes.data) {
+          const list = Array.isArray(classesRes.data)
+            ? classesRes.data
+            : (classesRes.data.cohorts || classesRes.data.classes || []);
+          const names = list.map((c: any) => c.name).filter(Boolean);
+          if (names.length > 0) {
+            setAvailableGroups((prev) => Array.from(new Set([...names, ...prev])));
+          }
+        }
+      } catch {}
     } finally {
       setLoading(false);
     }
@@ -178,7 +201,7 @@ export default function ParentStudentLinkingPage() {
         studentName: sName,
         studentEmail: candidate?.email || '',
         studentInitials: sInitials,
-        academicGroup: candidate?.academicGroup || data.academicGroup || 'Grade 11',
+        academicGroup: candidate?.academicGroup || data.academicGroup || availableGroups[0] || 'Year 10-A Cambridge IGCSE',
       };
     });
 
@@ -193,7 +216,7 @@ export default function ParentStudentLinkingPage() {
           studentName: sName,
           studentEmail: '',
           studentInitials: sInitials,
-          academicGroup: data.academicGroup || 'Grade 11',
+          academicGroup: data.academicGroup || availableGroups[0] || 'Year 10-A Cambridge IGCSE',
         });
       });
     }
@@ -206,7 +229,7 @@ export default function ParentStudentLinkingPage() {
       parentEmail: data.parentEmail || `${pName.toLowerCase().replace(/\s+/g, '.')}@gmail.com`,
       parentPhone: data.parentPhone || '+94 77 123 4567',
       linkedStudents: newStudents,
-      academicGroupDisplay: data.academicGroup || 'Grade 11',
+      academicGroupDisplay: data.academicGroup || availableGroups[0] || 'Year 10-A Cambridge IGCSE',
       linkStatus: newStudents.length > 1 ? `${newStudents.length} Children OK` : 'Verified Link',
       verified: data.isVerified,
       createdAt: new Date().toISOString(),
@@ -379,6 +402,7 @@ export default function ParentStudentLinkingPage() {
             onSearchChange={setSearchQuery}
             selectedGroup={selectedGroup}
             onGroupChange={setSelectedGroup}
+            groupOptions={['All Academic Groups', ...availableGroups]}
             onClearFilters={() => {
               setSearchQuery('');
               setSelectedGroup('All Academic Groups');
@@ -417,6 +441,7 @@ export default function ParentStudentLinkingPage() {
         onClose={() => setIsLinkModalOpen(false)}
         candidateParents={candidateParents}
         candidateStudents={candidateStudents}
+        academicGroups={availableGroups}
         onSubmitLink={handleCreateLink}
       />
 
@@ -424,6 +449,7 @@ export default function ParentStudentLinkingPage() {
         isOpen={Boolean(selectedRelToEdit)}
         onClose={() => setSelectedRelToEdit(null)}
         relationship={selectedRelToEdit}
+        academicGroups={availableGroups}
         onUpdate={handleUpdateRelationship}
       />
 

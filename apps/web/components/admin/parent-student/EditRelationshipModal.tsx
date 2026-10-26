@@ -8,6 +8,7 @@ interface EditRelationshipModalProps {
   isOpen: boolean;
   onClose: () => void;
   relationship: ParentStudentRelationship | null;
+  academicGroups?: string[];
   onUpdate: (updated: {
     parentId: string;
     parentPhone: string;
@@ -21,10 +22,17 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
   isOpen,
   onClose,
   relationship,
+  academicGroups,
   onUpdate,
 }) => {
   const [phone, setPhone] = useState('');
-  const [academicGroup, setAcademicGroup] = useState('Grade 11');
+  const groupsToUse = (academicGroups && academicGroups.length > 0) ? academicGroups : [
+    'Year 10-A Cambridge IGCSE',
+    'Year 11-A Cambridge IGCSE',
+    'Year 12-A Cambridge A Level',
+    'Year 13-A Cambridge A Level',
+  ];
+  const [academicGroup, setAcademicGroup] = useState(relationship?.academicGroupDisplay || groupsToUse[0] || 'Year 10-A Cambridge IGCSE');
   const [newStudentName, setNewStudentName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorText, setErrorText] = useState('');
@@ -32,7 +40,7 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
   useEffect(() => {
     if (relationship) {
       setPhone(relationship.parentPhone || '');
-      setAcademicGroup(relationship.academicGroupDisplay || 'Grade 11');
+      setAcademicGroup(relationship.academicGroupDisplay || groupsToUse[0] || 'Year 10-A Cambridge IGCSE');
       setNewStudentName('');
       setErrorText('');
     }
@@ -129,16 +137,13 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
             <select
               value={academicGroup}
               onChange={(e) => setAcademicGroup(e.target.value)}
-              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium"
+              className="w-full bg-[#F7F6FA] border border-[#EAE7F0] focus:border-[var(--brand-primary,#7655C9)] focus:bg-white rounded-xl px-3.5 py-2 outline-none font-medium text-xs text-[#24212D]"
             >
-              <option value="Grade 6">Grade 6</option>
-              <option value="Grade 7">Grade 7</option>
-              <option value="Grade 8">Grade 8</option>
-              <option value="Grade 9">Grade 9</option>
-              <option value="Grade 10">Grade 10</option>
-              <option value="Grade 11">Grade 11</option>
-              <option value="Grade 12">Grade 12</option>
-              <option value="Grade 13">Grade 13</option>
+              {groupsToUse.map((grp) => (
+                <option key={grp} value={grp}>
+                  {grp}
+                </option>
+              ))}
             </select>
           </div>
 
