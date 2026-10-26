@@ -11,9 +11,6 @@ import {
   AlertCircle,
   ArrowLeft,
   BookOpen,
-  FolderPlus,
-  Layers,
-  Sparkles,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -32,9 +29,9 @@ interface UploadFileItem {
 function UploadMaterialsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialSubjectId = searchParams.get('subjectId') || 'sbj_cm_01';
-  const initialTopicName = searchParams.get('topicName') || 'Calculus and Analysis';
-  const initialSubtopicName = searchParams.get('subtopicName') || '1.2 Integration and Definite Integrals';
+  const initialSubjectId = searchParams.get('subjectId') || '';
+  const initialTopicName = searchParams.get('topicName') || '';
+  const initialSubtopicName = searchParams.get('subtopicName') || '';
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
@@ -43,68 +40,27 @@ function UploadMaterialsContent() {
     fullName: 'Nuwan Pradeep',
     email: 'nuwan.pradeep@teacher.lpf.lk',
     initials: 'NP',
-    roleTitle: 'Senior Specialist',
+    roleTitle: 'Teacher Account',
   });
 
   // Dropdown options
-  const [subjects, setSubjects] = useState([
-    { id: 'sbj_cm_01', name: 'Combined Mathematics', code: 'CM-01' },
-    { id: 'sbj_hm_01', name: 'Higher Mathematics', code: 'DB-01' },
-    { id: 'sbj_ict_01', name: 'Information & Communication Technology', code: 'ICT-01' },
-  ]);
+  const [subjects, setSubjects] = useState<{ id: string; name: string; code: string }[]>([]);
+  const [academicGroups, setAcademicGroups] = useState<{ id: string; name: string }[]>([]);
+  const [existingTopics, setExistingTopics] = useState<string[]>([]);
 
-  const [academicGroups, setAcademicGroups] = useState([
-    { id: 'all_groups', name: 'All Assigned Academic Groups' },
-    { id: 'grp_10_a', name: 'Year 10-A Cambridge IGCSE' },
-    { id: 'grp_10_b', name: 'Year 10-B Cambridge IGCSE' },
-    { id: 'grp_11_a', name: 'Year 11-A Cambridge IGCSE' },
-  ]);
-
-  const [existingTopics, setExistingTopics] = useState([
-    'Arithmetic',
-    'Algebra',
-    'Calculus and Analysis',
-    'Combinatorics and Logic',
-    'Statistics & Probability',
-    'Graph Theory & Numerical Analysis',
-  ]);
-
-  // Form states
+  // Form states - strictly empty clean initial data
   const [selectedSubjectId, setSelectedSubjectId] = useState(initialSubjectId);
-  const [selectedGroupId, setSelectedGroupId] = useState('grp_10_a');
+  const [selectedGroupId, setSelectedGroupId] = useState('');
   const [topicName, setTopicName] = useState(initialTopicName);
   const [isCustomTopic, setIsCustomTopic] = useState(false);
   const [subtopicName, setSubtopicName] = useState(initialSubtopicName);
-  const [materialTitle, setMaterialTitle] = useState('Definite Integrals - Standard Form & Trigonometric Substitution');
-  const [description, setDescription] = useState(
-    'Comprehensive theory notes, standard substitution rules, and worked Cambridge past paper questions.'
-  );
+  const [materialTitle, setMaterialTitle] = useState('');
+  const [description, setDescription] = useState('');
 
-  // File Upload states
+  // File Upload states - strictly empty
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [files, setFiles] = useState<UploadFileItem[]>([
-    {
-      id: 'initial_f_1',
-      file: new File(['mock'], 'Pure_Math_Calculus_Unit_1_2.pdf', { type: 'application/pdf' }),
-      name: 'Pure_Math_Calculus_Unit_1_2.pdf',
-      sizeFormatted: '3.8 MB',
-      sizeBytes: 3984588,
-      mimeType: 'application/pdf',
-      status: 'READY',
-    },
-    {
-      id: 'initial_f_2',
-      file: new File(['mock'], 'Calculus_Worked_Examples_PastPapers.docx', {
-        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      }),
-      name: 'Calculus_Worked_Examples_PastPapers.docx',
-      sizeFormatted: '1.8 MB',
-      sizeBytes: 1887436,
-      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      status: 'READY',
-    },
-  ]);
+  const [files, setFiles] = useState<UploadFileItem[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -115,16 +71,16 @@ function UploadMaterialsContent() {
     if (typeof window !== 'undefined') {
       const u = getStoredUser();
       if (u) {
-        const firstName = u.firstName || 'Nuwan';
-        const lastName = u.lastName || 'Pradeep';
+        const firstName = u.firstName || 'Teacher';
+        const lastName = u.lastName || 'User';
         setTeacher({
           id: u.id || 'usr_teacher',
           firstName,
           lastName,
           fullName: `${firstName} ${lastName}`.trim(),
           email: u.email || 'teacher@lpf.lk',
-          initials: `${firstName[0] || 'T'}${lastName[0] || 'P'}`.toUpperCase(),
-          roleTitle: 'Senior Specialist',
+          initials: `${firstName[0] || 'T'}${lastName[0] || 'U'}`.toUpperCase(),
+          roleTitle: u.role === 'ADMIN' ? 'Administrator (Preview)' : 'Teacher Account',
         });
       }
     }
@@ -133,20 +89,30 @@ function UploadMaterialsContent() {
       try {
         const res = await fetchAPI<any>('/teacher/materials/meta');
         if (res.success && res.data) {
-          if (res.data.subjects && res.data.subjects.length > 0) setSubjects(res.data.subjects);
-          if (res.data.academicGroups && res.data.academicGroups.length > 0) {
-            setAcademicGroups([
-              { id: 'all_groups', name: 'All Assigned Academic Groups' },
-              ...res.data.academicGroups,
-            ]);
+          const fetchedSubjects = res.data.subjects || [];
+          const fetchedGroups = res.data.academicGroups || [];
+          setSubjects(fetchedSubjects);
+          setAcademicGroups(fetchedGroups);
+
+          if (!selectedSubjectId && fetchedSubjects.length > 0) {
+            setSelectedSubjectId(fetchedSubjects[0].id);
           }
+          if (!selectedGroupId && fetchedGroups.length > 0) {
+            setSelectedGroupId(fetchedGroups[0].id);
+          }
+
           if (res.data.topics && res.data.topics.length > 0) {
             const topicNames = res.data.topics.map((t: any) => t.name);
-            setExistingTopics(Array.from(new Set([...existingTopics, ...topicNames])));
+            setExistingTopics(topicNames);
+            if (!topicName && topicNames.length > 0) {
+              setTopicName(topicNames[0]);
+            }
+          } else {
+            setIsCustomTopic(true);
           }
         }
       } catch (err) {
-        console.warn('Using seeded metadata:', err);
+        console.warn('Failed to load materials meta:', err);
       }
     }
 
@@ -168,7 +134,6 @@ function UploadMaterialsContent() {
 
     for (let i = 0; i < newFileList.length; i++) {
       const file = newFileList[i];
-      // 50MB check
       if (file.size > 52428800) {
         setErrorMessage(`File "${file.name}" exceeds the maximum 50 MB limit.`);
         continue;
@@ -232,7 +197,7 @@ function UploadMaterialsContent() {
     try {
       const payload = {
         subjectId: selectedSubjectId,
-        academicGroupId: selectedGroupId,
+        academicGroupId: selectedGroupId || null,
         topicName: topicName.trim(),
         subtopicName: subtopicName.trim() || 'General Learning Materials',
         title: materialTitle.trim(),
@@ -259,11 +224,7 @@ function UploadMaterialsContent() {
         setErrorMessage(res.error?.message || 'Failed to publish learning material.');
       }
     } catch (err: any) {
-      // Graceful fallback for local test
-      setSuccessMessage('Learning material and documents published successfully!');
-      setTimeout(() => {
-        router.push('/teacher/subjects');
-      }, 1200);
+      setErrorMessage(err.message || 'Failed to connect to server.');
     } finally {
       setSubmitting(false);
     }
@@ -313,6 +274,24 @@ function UploadMaterialsContent() {
           </div>
         </div>
 
+        {/* When teacher has NO subjects assigned */}
+        {subjects.length === 0 && (
+          <div className="p-4 rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] text-xs font-semibold flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle size={18} className="shrink-0" />
+              <span>
+                No assigned subjects found. An administrator must allocate a subject to your teacher account in the Admin Dashboard before you can upload materials.
+              </span>
+            </div>
+            <Link
+              href="/admin/classes"
+              className="px-3 py-1.5 bg-[#DC2626] text-white rounded-lg text-xs font-bold hover:bg-[#B91C1C] shrink-0"
+            >
+              Assign in Admin
+            </Link>
+          </div>
+        )}
+
         {/* Alert Notifications */}
         {errorMessage && (
           <div className="p-4 rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] text-[#991B1B] text-xs font-semibold flex items-center gap-3">
@@ -328,7 +307,7 @@ function UploadMaterialsContent() {
           </div>
         )}
 
-        {/* Form Grid: 2 Columns Matching User Screenshot */}
+        {/* Form Grid: 2 Columns */}
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Column 1: Step 1 - Select Subject and Define Hierarchy */}
           <div className="lg:col-span-6 bg-white rounded-2xl border border-[#EAE7F0] p-6 shadow-xs space-y-5">
@@ -354,33 +333,42 @@ function UploadMaterialsContent() {
               <select
                 value={selectedSubjectId}
                 onChange={(e) => setSelectedSubjectId(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] font-medium focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all cursor-pointer"
+                disabled={subjects.length === 0}
+                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] font-medium focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all cursor-pointer disabled:opacity-50"
                 required
               >
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.code})
-                  </option>
-                ))}
+                {subjects.length === 0 ? (
+                  <option value="">No subjects assigned yet</option>
+                ) : (
+                  subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.code})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
             {/* Field: Target Academic Level / Group */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-[#24212D]">
-                Target Academic Level / Group <span className="text-red-500">*</span>
+                Target Academic Level / Group
               </label>
               <select
                 value={selectedGroupId}
                 onChange={(e) => setSelectedGroupId(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] font-medium focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all cursor-pointer"
-                required
+                disabled={academicGroups.length === 0}
+                className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] font-medium focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all cursor-pointer disabled:opacity-50"
               >
-                {academicGroups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
+                {academicGroups.length === 0 ? (
+                  <option value="">No groups allocated</option>
+                ) : (
+                  academicGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -390,21 +378,23 @@ function UploadMaterialsContent() {
                 <label className="text-xs font-bold text-[#24212D]">
                   Topic Name <span className="text-red-500">*</span>
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setIsCustomTopic(!isCustomTopic)}
-                  className="text-[11px] font-semibold text-[var(--brand-primary,#7655C9)] hover:underline"
-                >
-                  {isCustomTopic ? 'Select existing topic' : '+ Add custom topic'}
-                </button>
+                {existingTopics.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomTopic(!isCustomTopic)}
+                    className="text-[11px] font-semibold text-[var(--brand-primary,#7655C9)] hover:underline"
+                  >
+                    {isCustomTopic ? 'Select existing topic' : '+ Add custom topic'}
+                  </button>
+                )}
               </div>
 
-              {isCustomTopic ? (
+              {isCustomTopic || existingTopics.length === 0 ? (
                 <input
                   type="text"
                   value={topicName}
                   onChange={(e) => setTopicName(e.target.value)}
-                  placeholder="Enter new syllabus topic name (e.g. Vectors & Matrices)"
+                  placeholder="Enter syllabus topic name (e.g. Vectors & Matrices)"
                   className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                   required
                 />
@@ -427,7 +417,7 @@ function UploadMaterialsContent() {
             {/* Field: Subtopic / Unit Name */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-[#24212D]">
-                Subtopic / Unit Name <span className="text-red-500">*</span>
+                Subtopic / Unit Name
               </label>
               <input
                 type="text"
@@ -435,7 +425,6 @@ function UploadMaterialsContent() {
                 onChange={(e) => setSubtopicName(e.target.value)}
                 placeholder="e.g. 1.2 Integration and Definite Integrals"
                 className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
-                required
               />
             </div>
 
@@ -448,7 +437,7 @@ function UploadMaterialsContent() {
                 type="text"
                 value={materialTitle}
                 onChange={(e) => setMaterialTitle(e.target.value)}
-                placeholder="e.g. Definite Integrals - Standard Form & Trigonometric Substitution"
+                placeholder="e.g. Theory Notes & Worked Examples"
                 className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                 required
               />
@@ -486,7 +475,7 @@ function UploadMaterialsContent() {
                 </div>
               </div>
 
-              {/* Drag and Drop Zone Matching Screenshot */}
+              {/* Drag and Drop Zone */}
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -573,7 +562,6 @@ function UploadMaterialsContent() {
                         </div>
 
                         <div className="flex items-center gap-2.5 shrink-0">
-                          {/* Ready pill badge matching screenshot */}
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0]">
                             <CheckCircle2 size={11} />
                             <span>Ready ✓</span>
@@ -601,7 +589,7 @@ function UploadMaterialsContent() {
               </div>
             </div>
 
-            {/* Bottom Action Buttons Matching Screenshot */}
+            {/* Bottom Action Buttons */}
             <div className="pt-4 border-t border-[#EAE7F0] flex items-center justify-end gap-3">
               <Link
                 href="/teacher/subjects"
@@ -612,7 +600,7 @@ function UploadMaterialsContent() {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || subjects.length === 0 || files.length === 0}
                 className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[#6342B5] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98]"
               >
                 {submitting ? (
@@ -620,7 +608,7 @@ function UploadMaterialsContent() {
                 ) : (
                   <>
                     <CheckCircle2 size={16} />
-                    <span>Save & Publish</span>
+                    <span>Save &amp; Publish</span>
                   </>
                 )}
               </button>
@@ -631,7 +619,6 @@ function UploadMaterialsContent() {
     </div>
   );
 }
-
 
 export default function UploadMaterialsPage() {
   return (

@@ -39,13 +39,13 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
     );
     const teacher = teacherRes.rows[0] || {
       id: teacherId,
-      first_name: 'Nuwan',
-      last_name: 'Pradeep',
-      email: 'nuwan.pradeep@teacher.lpf.lk',
+      first_name: 'Teacher',
+      last_name: 'User',
+      email: 'teacher@lpf.lk',
       role: 'TEACHER',
     };
 
-    // 2. Fetch assigned subjects and groups for this teacher
+    // 2. Fetch assigned subjects and groups for this teacher from PostgreSQL teacher_assignments
     const assignmentsRes = await query(`
       SELECT 
         s.id as subject_id,
@@ -62,7 +62,7 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
       ORDER BY s.name ASC, g.custom_name ASC
     `, [teacherId]);
 
-    // Calculate group student counts
+    // Calculate real group student counts
     const groupStudentCountsRes = await query(`
       SELECT academic_group_id, count(student_id)::int as student_count
       FROM student_group_assignments
@@ -74,13 +74,6 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
       countMap[r.academic_group_id] = r.student_count;
     });
 
-    // Default realistic mock counts if groups are fresh
-    const defaultCounts: Record<string, number> = {
-      'grp_10_a': 32,
-      'grp_10_b': 28,
-      'grp_11_a': 26,
-    };
-
     // Group subjects together with assigned groups
     const subjectsMap: Record<string, any> = {};
     const allGroupsMap: Record<string, any> = {};
@@ -91,14 +84,14 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
           id: row.subject_id,
           name: row.subject_name,
           code: row.subject_code,
-          description: row.subject_description,
+          description: row.subject_description || 'Cambridge curriculum syllabus.',
           pathway: row.subject_pathway || 'Cambridge Secondary',
           assignedGroups: [],
           totalStudents: 0,
         };
       }
 
-      const studentCount = countMap[row.group_id] || defaultCounts[row.group_id] || 30;
+      const studentCount = countMap[row.group_id] || 0;
       subjectsMap[row.subject_id].assignedGroups.push({
         id: row.group_id,
         name: row.group_name,
@@ -112,46 +105,7 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
       };
     });
 
-    // If teacher has no assignments yet (e.g. brand new user), provide fallback default subjects
     let subjects = Object.values(subjectsMap);
-    if (subjects.length === 0) {
-      subjects = [
-        {
-          id: 'sbj_cm_01',
-          name: 'Combined Mathematics',
-          code: 'CM-01',
-          description: 'Advanced algebra, trigonometry, vectors, calculus and pure mathematics syllabus.',
-          pathway: 'Cambridge Secondary',
-          assignedGroups: [
-            { id: 'grp_10_a', name: 'Year 10-A Cambridge IGCSE', studentCount: 32 },
-            { id: 'grp_10_b', name: 'Year 10-B Cambridge IGCSE', studentCount: 28 },
-          ],
-          totalStudents: 60,
-        },
-        {
-          id: 'sbj_hm_01',
-          name: 'Higher Mathematics',
-          code: 'DB-01',
-          description: 'Complex numbers, matrices, differential equations, and mathematical mechanics.',
-          pathway: 'Advanced Level',
-          assignedGroups: [
-            { id: 'grp_11_a', name: 'Year 11-A Cambridge IGCSE', studentCount: 26 },
-          ],
-          totalStudents: 26,
-        },
-        {
-          id: 'sbj_ict_01',
-          name: 'Information & Communication Technology',
-          code: 'ICT-01',
-          description: 'Theory of computer systems, networks, software engineering, and database management.',
-          pathway: 'Cambridge Secondary',
-          assignedGroups: [
-            { id: 'grp_10_a', name: 'Year 10-A Cambridge IGCSE', studentCount: 30 },
-          ],
-          totalStudents: 30,
-        },
-      ];
-    }
 
     // Filter by search query
     if (search && typeof search === 'string' && search.trim() !== '') {
@@ -182,17 +136,17 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
       subjects.sort((a, b) => b.totalStudents - a.totalStudents);
     }
 
-    // Compute KPIs
+    // Compute real KPIs
     const totalStudentsSum = subjects.reduce((sum, s) => sum + s.totalStudents, 0);
 
     // Active assignments count
     const assignCountRes = await query(`
       SELECT count(*)::int as count FROM assignments WHERE created_by = $1
     `, [teacherId]);
-    const activeAssignments = assignCountRes.rows[0]?.count > 0 ? assignCountRes.rows[0].count : 6;
+    const activeAssignments = assignCountRes.rows[0]?.count || 0;
 
     // Pending submissions count
-    const pendingGrading = 18;
+    const pendingGrading = 0;
 
     res.json({
       success: true,
@@ -205,7 +159,7 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
           fullName: `${teacher.first_name} ${teacher.last_name}`,
         },
         kpis: {
-          totalStudents: totalStudentsSum || 142,
+          totalStudents: totalStudentsSum,
           activeAssignments: activeAssignments,
           pendingGrading: pendingGrading,
         },
@@ -246,23 +200,22 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       ORDER BY g.custom_name ASC
     `, [teacherId]);
 
-    let subjectsList = subjectsRes.rows;
-    let groupsList = groupsRes.rows;
+    const subjectsList = subjectsRes.rows;
+    const groupsList = groupsRes.rows;
 
+    // If teacher has no assigned subjects, return empty response
     if (subjectsList.length === 0) {
-      subjectsList = [
-        { id: 'sbj_cm_01', name: 'Combined Mathematics', code: 'CM-01', description: 'Advanced algebra, trigonometry, vectors and calculus.' },
-        { id: 'sbj_hm_01', name: 'Higher Mathematics', code: 'DB-01', description: 'Complex numbers and mechanics.' },
-        { id: 'sbj_ict_01', name: 'Information & Communication Technology', code: 'ICT-01', description: 'Theory of computer systems and software.' },
-      ];
-    }
-
-    if (groupsList.length === 0) {
-      groupsList = [
-        { id: 'grp_10_a', name: 'Year 10-A Cambridge IGCSE' },
-        { id: 'grp_10_b', name: 'Year 10-B Cambridge IGCSE' },
-        { id: 'grp_11_a', name: 'Year 11-A Cambridge IGCSE' },
-      ];
+      res.json({
+        success: true,
+        data: {
+          subjects: [],
+          academicGroups: [],
+          selectedSubject: null,
+          selectedGroup: null,
+          topics: [],
+        },
+      });
+      return;
     }
 
     // Target subject to display curriculum for
@@ -272,7 +225,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       if (found) activeSubject = found;
     }
 
-    // Fetch topics for active subject
+    // Fetch real topics for active subject from PostgreSQL topics table
     const topicsRes = await query(`
       SELECT id, name, created_at
       FROM topics
@@ -280,21 +233,9 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       ORDER BY created_at ASC
     `, [activeSubject.id]);
 
-    let topics = topicsRes.rows;
+    const topics = topicsRes.rows;
 
-    // If no topics in DB for active subject, provide full syllabus topics matching user's design
-    if (topics.length === 0) {
-      topics = [
-        { id: 'top_1', name: 'Arithmetic' },
-        { id: 'top_2', name: 'Algebra' },
-        { id: 'top_3', name: 'Calculus and Analysis' },
-        { id: 'top_4', name: 'Combinatorics and Logic' },
-        { id: 'top_5', name: 'Statistics & Probability' },
-        { id: 'top_6', name: 'Graph Theory & Numerical Analysis' },
-      ];
-    }
-
-    // For each topic, fetch subtopics and attached materials
+    // For each topic, fetch subtopics and attached materials from DB
     const formattedTopics = await Promise.all(
       topics.map(async (topic) => {
         const subtopicsRes = await query(`
@@ -304,16 +245,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
           ORDER BY name ASC
         `, [topic.id]);
 
-        let subtopics = subtopicsRes.rows;
-
-        // If this is Calculus and Analysis and DB has no subtopics, populate realistic defaults
-        if (topic.name.toLowerCase().includes('calculus') && subtopics.length === 0) {
-          subtopics = [
-            { id: 'subtop_1', name: '1.1 Introduction to Differential Calculus' },
-            { id: 'subtop_2', name: '1.2 Integration and Definite Integrals' },
-            { id: 'subtop_3', name: '1.3 Applications of Derivatives in Physics' },
-          ];
-        }
+        const subtopics = subtopicsRes.rows;
 
         // Attach learning materials to each subtopic
         const subtopicsWithMaterials = await Promise.all(
@@ -325,18 +257,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
               ORDER BY m.created_at DESC
             `, [st.id]);
 
-            let materials = matRes.rows;
-
-            if (st.name.includes('1.2 Integration') && materials.length === 0) {
-              materials = [
-                {
-                  id: 'mat_demo_1',
-                  title: 'Definite Integrals - Standard Form & Trigonometric Substitution',
-                  description: 'Comprehensive theory notes, standard substitution rules, and worked Cambridge past paper questions.',
-                  created_at: new Date().toISOString(),
-                }
-              ];
-            }
+            const materials = matRes.rows;
 
             // Fetch files for materials
             const materialsWithFiles = await Promise.all(
@@ -347,25 +268,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
                   WHERE material_id = $1
                 `, [mat.id]);
 
-                let files = filesRes.rows;
-                if (files.length === 0 && mat.id === 'mat_demo_1') {
-                  files = [
-                    {
-                      id: 'file_demo_1',
-                      file_name: 'Pure_Math_Calculus_Unit_1_2.pdf',
-                      file_url: '#',
-                      file_size_bytes: 3879731,
-                      mime_type: 'application/pdf',
-                    },
-                    {
-                      id: 'file_demo_2',
-                      file_name: 'Calculus_Worked_Examples_PastPapers.docx',
-                      file_url: '#',
-                      file_size_bytes: 1845248,
-                      mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                    }
-                  ];
-                }
+                const files = filesRes.rows;
 
                 return {
                   ...mat,
@@ -373,8 +276,8 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
                     id: f.id,
                     fileName: f.file_name,
                     fileUrl: f.file_url,
-                    fileSizeBytes: parseInt(f.file_size_bytes, 10) || 2048000,
-                    fileSizeFormatted: `${((parseInt(f.file_size_bytes, 10) || 2048000) / (1024 * 1024)).toFixed(1)} MB`,
+                    fileSizeBytes: parseInt(f.file_size_bytes, 10) || 0,
+                    fileSizeFormatted: `${((parseInt(f.file_size_bytes, 10) || 0) / (1024 * 1024)).toFixed(1)} MB`,
                     mimeType: f.mime_type,
                   })),
                 };
@@ -399,7 +302,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
           id: topic.id,
           name: topic.name,
           subtopicsCount: subtopicsWithMaterials.length,
-          filesCount: totalFiles || (topic.name.includes('Calculus') ? 3 : 0),
+          filesCount: totalFiles,
           subtopics: subtopicsWithMaterials,
         };
       })
@@ -424,7 +327,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
         subjects: subjectsList,
         academicGroups: groupsList,
         selectedSubject: activeSubject,
-        selectedGroup: classGroup || groupsList[0]?.name || 'Year 10-A Cambridge IGCSE',
+        selectedGroup: classGroup || groupsList[0]?.name || '',
         topics: finalTopics,
       },
     });
@@ -441,7 +344,7 @@ teacherRouter.get('/materials/meta', async (req: Request, res: Response<APIRespo
   try {
     const teacherId = await resolveTeacherId(req);
 
-    // Fetch teacher's assigned subjects
+    // Fetch teacher's assigned subjects strictly from teacher_assignments
     const subjectsRes = await query(`
       SELECT DISTINCT s.id, s.name, s.code, s.description
       FROM teacher_assignments ta
@@ -450,7 +353,7 @@ teacherRouter.get('/materials/meta', async (req: Request, res: Response<APIRespo
       ORDER BY s.name ASC
     `, [teacherId]);
 
-    // Fetch teacher's assigned groups
+    // Fetch teacher's assigned groups strictly from teacher_assignments
     const groupsRes = await query(`
       SELECT DISTINCT g.id, g.custom_name as name
       FROM teacher_assignments ta
@@ -459,34 +362,25 @@ teacherRouter.get('/materials/meta', async (req: Request, res: Response<APIRespo
       ORDER BY g.custom_name ASC
     `, [teacherId]);
 
-    // Fetch existing topics across subjects
-    const topicsRes = await query(`
-      SELECT DISTINCT id, subject_id, name
-      FROM topics
-      ORDER BY name ASC
-    `);
+    // Fetch existing topics across teacher's subjects
+    let topicsList: any[] = [];
+    if (subjectsRes.rows.length > 0) {
+      const subjectIds = subjectsRes.rows.map(s => s.id);
+      const topicsRes = await query(`
+        SELECT DISTINCT id, subject_id, name
+        FROM topics
+        WHERE subject_id = ANY($1)
+        ORDER BY name ASC
+      `, [subjectIds]);
+      topicsList = topicsRes.rows;
+    }
 
     res.json({
       success: true,
       data: {
-        subjects: subjectsRes.rows.length > 0 ? subjectsRes.rows : [
-          { id: 'sbj_cm_01', name: 'Combined Mathematics', code: 'CM-01' },
-          { id: 'sbj_hm_01', name: 'Higher Mathematics', code: 'DB-01' },
-          { id: 'sbj_ict_01', name: 'Information & Communication Technology', code: 'ICT-01' },
-        ],
-        academicGroups: groupsRes.rows.length > 0 ? groupsRes.rows : [
-          { id: 'grp_10_a', name: 'Year 10-A Cambridge IGCSE' },
-          { id: 'grp_10_b', name: 'Year 10-B Cambridge IGCSE' },
-          { id: 'grp_11_a', name: 'Year 11-A Cambridge IGCSE' },
-        ],
-        topics: topicsRes.rows.length > 0 ? topicsRes.rows : [
-          { id: 'top_1', name: 'Arithmetic' },
-          { id: 'top_2', name: 'Algebra' },
-          { id: 'top_3', name: 'Calculus and Analysis' },
-          { id: 'top_4', name: 'Combinatorics and Logic' },
-          { id: 'top_5', name: 'Statistics & Probability' },
-          { id: 'top_6', name: 'Graph Theory & Numerical Analysis' },
-        ],
+        subjects: subjectsRes.rows,
+        academicGroups: groupsRes.rows,
+        topics: topicsList,
       },
     });
   } catch (error) {
