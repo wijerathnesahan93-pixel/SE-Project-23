@@ -316,7 +316,7 @@ function TeacherMCQBuilderContent() {
                 className="px-3 py-1.5 rounded-lg bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1"
               >
                 <Plus size={13} />
-                <span>+ Add Q</span>
+                <span>Add Q</span>
               </button>
             </div>
 

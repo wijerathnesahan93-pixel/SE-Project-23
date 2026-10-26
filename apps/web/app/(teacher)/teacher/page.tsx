@@ -165,7 +165,7 @@ export default function TeacherDashboardPage() {
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[#6342B5] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all hover:shadow-md shrink-0 active:scale-[0.98]"
               >
                 <Plus size={16} className="stroke-[2.5]" />
-                <span>+ Create Assignment</span>
+                <span>Create Assignment</span>
               </Link>
             )}
           </div>

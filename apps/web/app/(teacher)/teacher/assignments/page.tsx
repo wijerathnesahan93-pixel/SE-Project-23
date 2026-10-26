@@ -178,7 +178,7 @@ function TeacherAssignmentsContent() {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-sm font-semibold shadow-xs transition-colors"
             >
               <Plus size={16} />
-              <span>+ Create MCQ Assignment</span>
+              <span>Create MCQ Assignment</span>
             </Link>
 
             <Link
@@ -186,7 +186,7 @@ function TeacherAssignmentsContent() {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-sm font-semibold shadow-xs transition-colors"
             >
               <Plus size={16} />
-              <span>+ Create Eassy Assignment</span>
+              <span>Create Essay Assignment</span>
             </Link>
           </div>
         </div>

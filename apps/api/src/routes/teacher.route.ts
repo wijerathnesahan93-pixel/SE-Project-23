@@ -841,6 +841,60 @@ teacherRouter.post('/assignments', async (req: Request, res: Response<APIRespons
   }
 });
 
+teacherRouter.get('/assignments/meta', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const teacherId = await resolveTeacherId(req);
+
+    // 1. Fetch teacher's assigned subjects
+    const subjectsRes = await query(`
+      SELECT DISTINCT s.id, s.name, s.code, s.description
+      FROM teacher_assignments ta
+      JOIN subjects s ON ta.subject_id = s.id
+      WHERE ta.teacher_id = $1
+      ORDER BY s.name ASC
+    `, [teacherId]);
+
+    // 2. Fetch teacher's assigned academic groups (Admin created & assigned)
+    const groupsRes = await query(`
+      SELECT DISTINCT g.id, g.custom_name as name, ta.subject_id
+      FROM teacher_assignments ta
+      JOIN academic_groups g ON ta.academic_group_id = g.id
+      WHERE ta.teacher_id = $1
+      ORDER BY g.custom_name ASC
+    `, [teacherId]);
+
+    // 3. Fetch teacher's created topics across these subjects
+    const subjectIds = subjectsRes.rows.map(s => s.id);
+    let topicsList: any[] = [];
+    if (subjectIds.length > 0) {
+      const topRes = await query(`
+        SELECT id, subject_id, name, created_at
+        FROM topics
+        WHERE subject_id = ANY($1)
+        ORDER BY created_at ASC
+      `, [subjectIds]);
+
+      topicsList = topRes.rows.map((t, idx) => ({
+        id: t.id,
+        subjectId: t.subject_id,
+        name: t.name,
+        code: `TOP-${String(idx + 1).padStart(2, '0')}`,
+      }));
+    }
+
+    res.json({
+      success: true,
+      data: {
+        subjects: subjectsRes.rows,
+        assignedClasses: groupsRes.rows,
+        topics: topicsList,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 teacherRouter.get('/assignments/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const { id } = req.params;

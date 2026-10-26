@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense, useRef } from 'react';
+import React, { useState, useEffect, Suspense, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -13,6 +13,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Sparkles,
+  BookOpen,
+  Users,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -22,12 +24,20 @@ interface SubjectOption {
   id: string;
   name: string;
   code: string;
-  assignedGroups: { id: string; name: string; studentCount: number }[];
+  description?: string;
+}
+
+interface AssignedClassOption {
+  id: string;
+  name: string;
+  subject_id?: string;
 }
 
 interface TopicOption {
   id: string;
+  subjectId: string;
   name: string;
+  code: string;
 }
 
 function TeacherCreateAssignmentContent() {
@@ -52,12 +62,15 @@ function TeacherCreateAssignmentContent() {
   );
   const [subjectId, setSubjectId] = useState('');
   const [academicGroupId, setAcademicGroupId] = useState('');
-  const [topicName, setTopicName] = useState(
-    initialType === 'MCQ' ? 'Functions and Graphs' : 'Differential Equations Part 2'
-  );
+
+  // Teacher-created topic state
+  const [selectedTopicId, setSelectedTopicId] = useState('');
+  const [customTopicName, setCustomTopicName] = useState('');
+  const [isCustomTopic, setIsCustomTopic] = useState(false);
+
   const [instructions, setInstructions] = useState(
     initialType === 'MCQ'
-      ? '1. Attempt all 15 multiple choice questions within the 30-minute time window.\n2. Each question has four possible options with exactly one correct key.\n3. Calculators are permitted. Instant auto-marking will be evaluated upon submission.'
+      ? '1. Attempt all 15 multiple choice questions within the 30 minute time window.\n2. Each question has four possible options with exactly one correct key.\n3. Calculators are permitted. Instant auto-marking will be evaluated upon submission.'
       : '1. Calculate the equations of tangent and normal to the curves given in Q1 - Q4.\n2. Clearly show all intermediate differentiation steps using the chain rule.\n3. Submit your completed handwritten or typed solutions in PDF or DOCX format.\n\nMaximum file size: 50 MB. Marks will be normalized out of 100.'
   );
 
@@ -79,9 +92,10 @@ function TeacherCreateAssignmentContent() {
     fileSizeFormatted: '1.8 MB • Attached for student download',
   });
 
-  // Dynamic Options
+  // Dynamic Options from API
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
-  const [availableGroups, setAvailableGroups] = useState<{ id: string; name: string }[]>([]);
+  const [assignedClasses, setAssignedClasses] = useState<AssignedClassOption[]>([]);
+  const [topics, setTopics] = useState<TopicOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -105,41 +119,95 @@ function TeacherCreateAssignmentContent() {
     }
   }, []);
 
-  // Fetch subjects
+  // Fetch teacher's assigned subjects, admin-assigned classes, and teacher-created topics
   useEffect(() => {
-    const loadSubjects = async () => {
+    const loadMetadata = async () => {
       try {
-        const res = await fetchAPI<any>('/teacher/subjects');
-        if (res.success && Array.isArray(res.data?.subjects)) {
-          const subs: SubjectOption[] = res.data.subjects;
+        const res = await fetchAPI<any>('/teacher/assignments/meta');
+        if (res.success && res.data) {
+          const subs: SubjectOption[] = res.data.subjects || [];
+          const classes: AssignedClassOption[] = res.data.assignedClasses || [];
+          const topList: TopicOption[] = res.data.topics || [];
+
           setSubjects(subs);
+          setAssignedClasses(classes);
+          setTopics(topList);
+
           if (subs.length > 0) {
-            setSubjectId(subs[0].id);
-            setAvailableGroups(subs[0].assignedGroups || []);
-            if (subs[0].assignedGroups?.length > 0) {
-              setAcademicGroupId(subs[0].assignedGroups[0].id);
+            const firstSubId = subs[0].id;
+            setSubjectId(firstSubId);
+
+            // Filter classes for first subject or use first class
+            const subClasses = classes.filter((c) => !c.subject_id || c.subject_id === firstSubId);
+            if (subClasses.length > 0) {
+              setAcademicGroupId(subClasses[0].id);
+            } else if (classes.length > 0) {
+              setAcademicGroupId(classes[0].id);
+            }
+
+            // Filter topics for first subject
+            const subTopics = topList.filter((t) => t.subjectId === firstSubId);
+            if (subTopics.length > 0) {
+              setSelectedTopicId(subTopics[0].id);
+              setIsCustomTopic(false);
+            } else {
+              setIsCustomTopic(true);
+              setCustomTopicName('Atomic Structure & Bonding');
             }
           }
         }
       } catch (err) {
-        console.error('Failed to load subjects:', err);
+        console.error('Failed to load assignment metadata:', err);
       }
     };
-    loadSubjects();
+    loadMetadata();
   }, []);
 
-  // When subject changes
+  // When subject changes, re-filter assigned classes and topics
   useEffect(() => {
     if (!subjectId) return;
-    const selectedSub = subjects.find((s) => s.id === subjectId);
-    if (selectedSub) {
-      const groups = selectedSub.assignedGroups || [];
-      setAvailableGroups(groups);
-      if (groups.length > 0 && !groups.some((g) => g.id === academicGroupId)) {
-        setAcademicGroupId(groups[0].id);
-      }
+
+    // Filter admin-assigned classes for this subject
+    const filteredClasses = assignedClasses.filter(
+      (c) => !c.subject_id || c.subject_id === subjectId
+    );
+    if (filteredClasses.length > 0) {
+      setAcademicGroupId(filteredClasses[0].id);
+    } else if (assignedClasses.length > 0) {
+      setAcademicGroupId(assignedClasses[0].id);
+    } else {
+      setAcademicGroupId('');
     }
-  }, [subjectId, subjects]);
+
+    // Filter teacher-created topics for this subject
+    const filteredTopics = topics.filter((t) => t.subjectId === subjectId);
+    if (filteredTopics.length > 0) {
+      setSelectedTopicId(filteredTopics[0].id);
+      setIsCustomTopic(false);
+    } else {
+      setIsCustomTopic(true);
+      setCustomTopicName('Atomic Structure & Bonding');
+    }
+  }, [subjectId, subjects, assignedClasses, topics]);
+
+  // Active topic code
+  const activeTopicCode = useMemo(() => {
+    if (isCustomTopic) {
+      const idx = topics.filter((t) => t.subjectId === subjectId).length + 1;
+      return `TOP-${String(idx).padStart(2, '0')}`;
+    }
+    const current = topics.find((t) => t.id === selectedTopicId);
+    return current?.code || 'TOP-01';
+  }, [isCustomTopic, selectedTopicId, topics, subjectId]);
+
+  // Active topic name
+  const activeTopicName = useMemo(() => {
+    if (isCustomTopic) {
+      return customTopicName.trim() || 'New Topic';
+    }
+    const current = topics.find((t) => t.id === selectedTopicId);
+    return current?.name || 'Functions and Graphs';
+  }, [isCustomTopic, customTopicName, selectedTopicId, topics]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -156,18 +224,23 @@ function TeacherCreateAssignmentContent() {
 
   const handleSubmit = async (isDraft: boolean) => {
     setErrorMessage(null);
+
     if (!title.trim()) {
       setErrorMessage('Please enter an assignment title.');
       return;
     }
     if (!subjectId) {
-      setErrorMessage('Please select a subject.');
+      setErrorMessage('Please select an assigned subject.');
       return;
     }
     if (!academicGroupId) {
-      setErrorMessage('Please select a target class/group.');
+      setErrorMessage('Please select an admin-assigned class.');
       return;
     }
+
+    const finalTopicName = isCustomTopic
+      ? customTopicName.trim() || 'General Topic'
+      : activeTopicName;
 
     try {
       setSubmitting(true);
@@ -176,7 +249,8 @@ function TeacherCreateAssignmentContent() {
         title: title.trim(),
         subjectId,
         academicGroupId,
-        topicName: topicName.trim(),
+        topicId: isCustomTopic ? undefined : selectedTopicId,
+        topicName: finalTopicName,
         instructions: instructions.trim(),
         assignmentType,
         deadline: fullDeadline,
@@ -200,7 +274,6 @@ function TeacherCreateAssignmentContent() {
       if (res.success && res.data?.id) {
         const createdId = res.data.id;
         if (assignmentType === 'MCQ') {
-          // Route immediately to MCQ Question Builder
           router.push(`/teacher/assignments/${createdId}/builder`);
         } else {
           router.push('/teacher/assignments');
@@ -224,7 +297,7 @@ function TeacherCreateAssignmentContent() {
       />
 
       <main className="p-6 sm:p-8 max-w-[1400px] w-full mx-auto space-y-5 select-none">
-        {/* Back Link Button - Exactly matching media_1793030333194_4e712d21.png */}
+        {/* Back Link Button - Matching media_1793030333194_4e712d21.png */}
         <div>
           <Link
             href="/teacher/assignments"
@@ -248,7 +321,7 @@ function TeacherCreateAssignmentContent() {
           </div>
         )}
 
-        {/* Main Card Container - Exactly matching media_1793030333194_4e712d21.png */}
+        {/* Main Card Container */}
         <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-2xs">
           {/* Top Assignment Type Bar (MCQ vs Essay) */}
           <div className="flex items-center justify-between pb-6 mb-6 border-b border-gray-100">
@@ -310,7 +383,11 @@ function TeacherCreateAssignmentContent() {
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Calculus"
+                  placeholder={
+                    assignmentType === 'MCQ'
+                      ? 'e.g. Arithmatics & Functions MCQ Paper 1'
+                      : 'e.g. Calculus Tangents Coursework'
+                  }
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] focus:outline-none focus:border-[#6C5CE7] transition-all"
@@ -328,7 +405,7 @@ function TeacherCreateAssignmentContent() {
                   className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] font-medium bg-white focus:outline-none focus:border-[#6C5CE7] cursor-pointer"
                 >
                   {subjects.length === 0 ? (
-                    <option value="">Combined Mathematics</option>
+                    <option value="">No subjects assigned by Admin</option>
                   ) : (
                     subjects.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -339,44 +416,92 @@ function TeacherCreateAssignmentContent() {
                 </select>
               </div>
 
-              {/* Target Academic Level / Group */}
+              {/* Assigned Class / Cohort (Admin-Created & Assigned ONLY) */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-[#1F2937]">
-                  Target Academic Level / Group *
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-[#1F2937]">
+                    Assigned Class / Cohort (Admin Assigned) *
+                  </label>
+                  <span className="text-[11px] text-[#6C5CE7] font-semibold flex items-center gap-1">
+                    <Users size={11} /> Admin-Created Only
+                  </span>
+                </div>
                 <select
                   value={academicGroupId}
                   onChange={(e) => setAcademicGroupId(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] font-medium bg-white focus:outline-none focus:border-[#6C5CE7] cursor-pointer"
                 >
-                  {availableGroups.length === 0 ? (
-                    <option value="">2026 A/L Combined Stream</option>
+                  {assignedClasses.length === 0 ? (
+                    <option value="">No classes assigned to this teacher by Admin yet</option>
                   ) : (
-                    availableGroups.map((g) => (
+                    assignedClasses.map((g) => (
                       <option key={g.id} value={g.id}>
                         {g.name}
                       </option>
                     ))
                   )}
                 </select>
+                {assignedClasses.length === 0 && (
+                  <p className="text-[11px] text-rose-500">
+                    An administrator must assign a class to you in the Admin Portal (/admin/classes) before you can publish assignments.
+                  </p>
+                )}
               </div>
 
-              {/* Associated Syllabus Topic (Feeds performance evidence) */}
+              {/* Teacher-Created Topic with Topic ID */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-[#1F2937]">
-                  Associated Syllabus Topic * (Feeds performance evidence)
-                </label>
-                <div className="flex items-center justify-between px-4 py-2.5 rounded-xl border-2 border-[#6C5CE7] bg-white">
-                  <input
-                    type="text"
-                    value={topicName}
-                    onChange={(e) => setTopicName(e.target.value)}
-                    placeholder="Enter Topic Name..."
-                    className="flex-1 text-xs font-bold text-[#1F2937] focus:outline-none bg-transparent"
-                  />
-                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-[#F0EBFA] text-[#6C5CE7] shrink-0">
-                    Topic 02
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-[#1F2937]">
+                    Teacher-Created Topic * (Feeds performance evidence)
+                  </label>
+                  <span className="text-[11px] text-[#6C5CE7] font-semibold flex items-center gap-1">
+                    <BookOpen size={11} /> With Topic ID
                   </span>
+                </div>
+
+                <div className="space-y-2">
+                  <select
+                    value={isCustomTopic ? 'CUSTOM' : selectedTopicId}
+                    onChange={(e) => {
+                      if (e.target.value === 'CUSTOM') {
+                        setIsCustomTopic(true);
+                      } else {
+                        setIsCustomTopic(false);
+                        setSelectedTopicId(e.target.value);
+                      }
+                    }}
+                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] font-medium bg-white focus:outline-none focus:border-[#6C5CE7] cursor-pointer"
+                  >
+                    {topics
+                      .filter((t) => t.subjectId === subjectId)
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} (Topic ID: {t.code || 'TOP-01'})
+                        </option>
+                      ))}
+                    <option value="CUSTOM">+ Add / Type New Topic Name</option>
+                  </select>
+
+                  {/* Topic Box with Purple Border and Topic ID Badge matching screenshot */}
+                  <div className="flex items-center justify-between px-4 py-2.5 rounded-xl border-2 border-[#6C5CE7] bg-white">
+                    {isCustomTopic ? (
+                      <input
+                        type="text"
+                        value={customTopicName}
+                        onChange={(e) => setCustomTopicName(e.target.value)}
+                        placeholder="Type new topic name (e.g. Chemical Reactions & Energetics)..."
+                        className="flex-1 text-xs font-bold text-[#1F2937] focus:outline-none bg-transparent"
+                      />
+                    ) : (
+                      <span className="text-xs font-bold text-[#1F2937]">
+                        {activeTopicName}
+                      </span>
+                    )}
+
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-[#F0EBFA] text-[#6C5CE7] shrink-0 font-mono">
+                      {activeTopicCode}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -494,7 +619,7 @@ function TeacherCreateAssignmentContent() {
               {/* Divider */}
               <div className="border-t border-gray-200 pt-5" />
 
-              {/* Bottom Action Buttons - Exactly matching media_1793030333194_4e712d21.png */}
+              {/* Bottom Action Buttons */}
               <div className="flex items-center justify-end gap-3 pt-2">
                 <Link
                   href="/teacher/assignments"
