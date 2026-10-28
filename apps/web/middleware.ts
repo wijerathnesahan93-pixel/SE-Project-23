@@ -25,7 +25,16 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  // 3. Redirect logged-in users away from /login
+  // 3. Protect all /student routes: User MUST be authenticated AND have role === 'STUDENT' or 'ADMIN'
+  if (pathname.startsWith('/student')) {
+    if (!isPreview && (!token || (role !== 'STUDENT' && role !== 'ADMIN'))) {
+      const loginUrl = new URL('/login', request.url);
+      loginUrl.searchParams.set('redirect', pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+  }
+
+  // 4. Redirect logged-in users away from /login
   if (pathname === '/login' && token) {
     if (role === 'ADMIN') {
       return NextResponse.redirect(new URL('/admin', request.url));
@@ -33,11 +42,14 @@ export function middleware(request: NextRequest) {
     if (role === 'TEACHER') {
       return NextResponse.redirect(new URL('/teacher', request.url));
     }
+    if (role === 'STUDENT') {
+      return NextResponse.redirect(new URL('/student/assignments', request.url));
+    }
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/teacher/:path*', '/login'],
+  matcher: ['/admin/:path*', '/teacher/:path*', '/student/:path*', '/login'],
 };
