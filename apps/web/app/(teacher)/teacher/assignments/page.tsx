@@ -152,6 +152,21 @@ function TeacherAssignmentsContent() {
     }
   };
 
+  const handleDeleteAssignment = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!confirm('Are you sure you want to delete this assignment?')) return;
+    try {
+      const res = await fetchAPI<any>(`/teacher/assignments/${id}`, {
+        method: 'DELETE',
+      });
+      if (res.success) {
+        setAssignments((prev) => prev.filter((a) => a.id !== id));
+      }
+    } catch (err) {
+      console.error('Failed to delete assignment:', err);
+    }
+  };
+
   return (
     <>
       <TeacherHeader
@@ -285,9 +300,9 @@ function TeacherAssignmentsContent() {
             </div>
           ) : filteredAssignments.length === 0 ? (
             <div className="bg-white rounded-xl border border-gray-200 p-16 text-center space-y-3">
-              <p className="text-sm font-semibold text-gray-800">No assignments found</p>
+              <p className="text-sm font-semibold text-gray-800">No assignments created yet</p>
               <p className="text-xs text-gray-500">
-                Click "+ Create MCQ Assignment" or "+ Create Eassy Assignment" to get started.
+                Click &quot;Create MCQ Assignment&quot; or &quot;Create Essay Assignment&quot; to get started.
               </p>
             </div>
           ) : (
@@ -317,17 +332,17 @@ function TeacherAssignmentsContent() {
                       {asg.title}
                     </p>
                     <p className="text-xs text-[#6B7280] mt-0.5">
-                      Topic: {asg.topic?.name || 'Functions and Graphs'}
+                      Topic: {asg.topic?.name || 'General Curriculum'}
                     </p>
                   </div>
 
                   {/* Academic Group */}
                   <div className="md:col-span-2">
                     <p className="text-sm font-bold text-[#1F2937]">
-                      {asg.academicGroup?.name || 'Grade 11'}
+                      {asg.academicGroup?.name || 'Assigned Group'}
                     </p>
                     <p className="text-xs text-[#6B7280] mt-0.5">
-                      {asg.academicGroup?.totalEnrolled || 42} Students Enrolled
+                      {asg.academicGroup?.totalEnrolled ?? 0} Students Enrolled
                     </p>
                   </div>
 
@@ -349,7 +364,7 @@ function TeacherAssignmentsContent() {
                     {isMCQ ? (
                       <div>
                         <p className="text-sm font-bold text-emerald-600">
-                          {asg.submissionsCount || 39} / {asg.academicGroup?.totalEnrolled || 42} Completed
+                          {asg.submissionsCount ?? 0} / {asg.academicGroup?.totalEnrolled ?? 0} Completed
                         </p>
                         <p className="text-xs text-[#6B7280] mt-0.5">
                           Auto-marked by backend
@@ -358,10 +373,10 @@ function TeacherAssignmentsContent() {
                     ) : (
                       <div>
                         <p className="text-sm font-bold text-[#D97706]">
-                          {asg.submissionsCount || 34} Submitted
+                          {asg.submissionsCount ?? 0} Submitted
                         </p>
                         <p className="text-xs text-[#D97706] mt-0.5">
-                          {asg.pendingGradingCount || 12} Pending Grading
+                          {asg.pendingGradingCount ?? 0} Pending Grading
                         </p>
                       </div>
                     )}
@@ -377,8 +392,8 @@ function TeacherAssignmentsContent() {
                     </p>
                   </div>
 
-                  {/* Status */}
-                  <div className="md:col-span-1 md:text-right">
+                  {/* Status & Actions */}
+                  <div className="md:col-span-1 flex items-center justify-end gap-2">
                     {asg.status === 'Active' ? (
                       <span className="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#ECFDF5] text-emerald-700">
                         Active
@@ -392,6 +407,17 @@ function TeacherAssignmentsContent() {
                         Draft
                       </span>
                     )}
+
+                    {asg.status === 'Draft' && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteAssignment(e, asg.id)}
+                        title="Delete Draft"
+                        className="p-1 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -399,10 +425,10 @@ function TeacherAssignmentsContent() {
           )}
         </div>
 
-        {/* Pagination - Exactly matching screenshot */}
+        {/* Pagination */}
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B7280]">
           <p>
-            Showing 1 to {filteredAssignments.length} of {assignments.length || 6} assignments
+            Showing {filteredAssignments.length === 0 ? 0 : 1} to {filteredAssignments.length} of {assignments.length} assignments
           </p>
 
           <div className="flex items-center gap-1.5">
