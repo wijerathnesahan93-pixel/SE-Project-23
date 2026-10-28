@@ -32,7 +32,7 @@ interface SubmissionItem {
     fileType: 'PDF' | 'DOC';
     fileSizeFormatted: string;
     fileUrl: string;
-  };
+  } | null;
   submittedAt: string;
   onTime: boolean;
   awardedMark: number | null;
@@ -49,6 +49,7 @@ interface AssignmentDetail {
   title: string;
   instructions: string;
   maxMark: number;
+  deadline?: string;
   academicGroup: { id: string; name: string };
   subject: { id: string; name: string; code: string };
 }
@@ -69,185 +70,18 @@ function TeacherEssayMarkingContent() {
   });
 
   const [assignment, setAssignment] = useState<AssignmentDetail | null>(null);
+  const [submissions, setSubmissions] = useState<SubmissionItem[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Exact dataset matching media_1793030333181_2368df21.png
-  const [submissions, setSubmissions] = useState<SubmissionItem[]>([
-    {
-      id: 'sub_01',
-      student: {
-        id: 'usr_kp',
-        fullName: 'Kavindi Perera',
-        initials: 'KP',
-        studentCode: 'LPF-ST-0284',
-        avatarBg: 'bg-[#6C5CE7]',
-        avatarColor: 'text-white',
-      },
-      status: 'AWAITING',
-      submittedFile: {
-        fileName: 'Calculus_HW3_KP.pdf',
-        fileType: 'PDF',
-        fileSizeFormatted: '12.4 MB • 4 Pages',
-        fileUrl: '#',
-      },
-      submittedAt: '14 Oct, 09:24 PM',
-      onTime: true,
-      awardedMark: 85,
-      maxMark: 100,
-      percentage: 85.0,
-      tierLabel: 'Very Good',
-      tierColor: 'green',
-      studentNote: 'Detailed normal line proofs on page 3.',
-      feedback:
-        'Excellent work on tangent equations in Q1 and Q2. Make sure to verify normal gradient signs when working with fractional exponents on Question 4.',
-    },
-    {
-      id: 'sub_02',
-      student: {
-        id: 'usr_sw',
-        fullName: 'S. Wickramasinghe',
-        initials: 'SW',
-        studentCode: 'LPF-ST-0312',
-        avatarBg: 'bg-[#FEF3C7]',
-        avatarColor: 'text-[#D97706]',
-      },
-      status: 'AWAITING',
-      submittedFile: {
-        fileName: 'Tangents_SW.docx',
-        fileType: 'DOC',
-        fileSizeFormatted: '4.2 MB • Word Doc',
-        fileUrl: '#',
-      },
-      submittedAt: '15 Oct, 11:10 AM',
-      onTime: true,
-      awardedMark: null,
-      maxMark: 100,
-      percentage: null,
-      tierLabel: 'Pending',
-      tierColor: 'amber',
-      studentNote: 'Included graphical sketches for normal intersections.',
-      feedback: '',
-    },
-    {
-      id: 'sub_03',
-      student: {
-        id: 'usr_tf',
-        fullName: 'Tharushi Fernando',
-        initials: 'TF',
-        studentCode: 'LPF-ST-0290',
-        avatarBg: 'bg-[#ECFDF5]',
-        avatarColor: 'text-emerald-700',
-      },
-      status: 'AWAITING',
-      submittedFile: {
-        fileName: 'Tharushi_Calculus3.pdf',
-        fileType: 'PDF',
-        fileSizeFormatted: '8.1 MB • 6 Pages',
-        fileUrl: '#',
-      },
-      submittedAt: '16 Oct, 04:30 PM',
-      onTime: true,
-      awardedMark: null,
-      maxMark: 100,
-      percentage: null,
-      tierLabel: 'Pending',
-      tierColor: 'amber',
-      studentNote: 'Used chain rule breakdown for trigonometric parts.',
-      feedback: '',
-    },
-    {
-      id: 'sub_04',
-      student: {
-        id: 'usr_dj',
-        fullName: 'Dinithi Jayasuriya',
-        initials: 'DJ',
-        studentCode: 'LPF-ST-0325',
-        avatarBg: 'bg-[#ECFDF5]',
-        avatarColor: 'text-emerald-700',
-      },
-      status: 'GRADED',
-      submittedFile: {
-        fileName: 'Dinithi_HW03_Final.pdf',
-        fileType: 'PDF',
-        fileSizeFormatted: '6.5 MB • 5 Pages',
-        fileUrl: '#',
-      },
-      submittedAt: '14 Oct, 02:15 PM',
-      onTime: true,
-      awardedMark: 82,
-      maxMark: 100,
-      percentage: 82.0,
-      tierLabel: 'Very Good',
-      tierColor: 'green',
-      studentNote: 'All working typed in LaTeX formatting.',
-      feedback: 'Very thorough mathematical formulation and clean proofs.',
-    },
-    {
-      id: 'sub_05',
-      student: {
-        id: 'usr_nb',
-        fullName: 'Nuwan Bandara',
-        initials: 'NB',
-        studentCode: 'LPF-ST-0318',
-        avatarBg: 'bg-[#FEF3C7]',
-        avatarColor: 'text-[#D97706]',
-      },
-      status: 'GRADED',
-      submittedFile: {
-        fileName: 'Nuwan_HW3.pdf',
-        fileType: 'PDF',
-        fileSizeFormatted: '5.8 MB • 3 Pages',
-        fileUrl: '#',
-      },
-      submittedAt: '13 Oct, 08:40 PM',
-      onTime: true,
-      awardedMark: 65,
-      maxMark: 100,
-      percentage: 65.0,
-      tierLabel: 'Good',
-      tierColor: 'amber',
-      studentNote: 'Scanned handwritten pages.',
-      feedback: 'Solid attempt. Pay closer attention to boundary values.',
-    },
-    {
-      id: 'sub_06',
-      student: {
-        id: 'usr_ks',
-        fullName: 'Kaveen Senanayake',
-        initials: 'KS',
-        studentCode: 'LPF-ST-0331',
-        avatarBg: 'bg-rose-100',
-        avatarColor: 'text-rose-600',
-      },
-      status: 'GRADED',
-      submittedFile: {
-        fileName: 'Calculus_Answers.docx',
-        fileType: 'DOC',
-        fileSizeFormatted: '3.1 MB • 2 Pages',
-        fileUrl: '#',
-      },
-      submittedAt: '14 Oct, 10:05 AM',
-      onTime: true,
-      awardedMark: 44,
-      maxMark: 100,
-      percentage: 44.0,
-      tierLabel: 'Weak',
-      tierColor: 'red',
-      studentNote: 'Could not finish Q4.',
-      feedback: 'Missing critical intermediate steps for chain rule application.',
-    },
-  ]);
-
-  const [selectedSubId, setSelectedSubId] = useState<string>('sub_01');
+  const [selectedSubId, setSelectedSubId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('NEWEST');
   const [currentPage, setCurrentPage] = useState(1);
 
   // Inspector inputs
-  const [inputMark, setInputMark] = useState<string>('85');
-  const [feedbackText, setFeedbackText] = useState<string>(
-    'Excellent work on tangent equations in Q1 and Q2. Make sure to verify normal gradient signs when working with fractional exponents on Question 4.'
-  );
+  const [inputMark, setInputMark] = useState<string>('');
+  const [feedbackText, setFeedbackText] = useState<string>('');
 
   const [savingGrade, setSavingGrade] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -270,20 +104,95 @@ function TeacherEssayMarkingContent() {
     }
   }, []);
 
-  // Fetch live assignment detail if available
+  // Fetch live assignment detail and real submissions
   useEffect(() => {
     if (!assignmentId) return;
-    const loadAssignment = async () => {
+
+    const loadData = async () => {
       try {
-        const res = await fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`);
-        if (res.success && res.data) {
-          setAssignment(res.data);
+        setLoading(true);
+        const asgRes = await fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`);
+        if (asgRes.success && asgRes.data) {
+          setAssignment(asgRes.data);
+        }
+
+        const subsRes = await fetchAPI<any[]>(`/teacher/assignments/${assignmentId}/submissions`);
+        if (subsRes.success && Array.isArray(subsRes.data)) {
+          const maxVal = asgRes.data?.maxMark || 100;
+          const mapped: SubmissionItem[] = subsRes.data.map((s) => {
+            const dateObj = new Date(s.submittedAt);
+            const dateStr = dateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+            const timeStr = dateObj.toLocaleTimeString('en-US', {
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true,
+            });
+            const markVal = s.awardedMark !== null ? Number(s.awardedMark) : null;
+            const pct = markVal !== null ? (markVal / maxVal) * 100 : null;
+
+            let tierLabel = 'Pending';
+            let tierColor: 'green' | 'amber' | 'red' = 'amber';
+            if (pct !== null) {
+              if (pct >= 75) {
+                tierLabel = 'Very Good';
+                tierColor = 'green';
+              } else if (pct >= 50) {
+                tierLabel = 'Good';
+                tierColor = 'amber';
+              } else {
+                tierLabel = 'Weak';
+                tierColor = 'red';
+              }
+            }
+
+            return {
+              id: s.id,
+              student: {
+                id: s.student.id,
+                fullName: s.student.fullName,
+                initials: s.student.initials,
+                studentCode: s.student.studentCode,
+                avatarBg: 'bg-[#6C5CE7]',
+                avatarColor: 'text-white',
+              },
+              status: s.status === 'GRADED' ? 'GRADED' : 'AWAITING',
+              submittedFile: s.submittedFile
+                ? {
+                    fileName: s.submittedFile.fileName,
+                    fileType:
+                      s.submittedFile.fileName.endsWith('.docx') ||
+                      s.submittedFile.fileName.endsWith('.doc')
+                        ? 'DOC'
+                        : 'PDF',
+                    fileSizeFormatted: s.submittedFile.fileSizeFormatted,
+                    fileUrl: s.submittedFile.fileUrl,
+                  }
+                : null,
+              submittedAt: `${dateStr}, ${timeStr}`,
+              onTime: true,
+              awardedMark: markVal,
+              maxMark: maxVal,
+              percentage: pct !== null ? parseFloat(pct.toFixed(1)) : null,
+              tierLabel,
+              tierColor,
+              studentNote: s.studentNote || 'Coursework submitted for marking.',
+              feedback: s.feedback || '',
+            };
+          });
+
+          setSubmissions(mapped);
+          if (mapped.length > 0) {
+            setSelectedSubId(mapped[0].id);
+          }
         }
       } catch (err) {
-        console.error('Failed to load assignment detail:', err);
+        console.error('Failed to load assignment detail and submissions:', err);
+      } finally {
+        setLoading(false);
       }
     };
-    loadAssignment();
+
+    loadData();
   }, [assignmentId]);
 
   const activeSubmission = useMemo(() => {
@@ -292,14 +201,22 @@ function TeacherEssayMarkingContent() {
 
   useEffect(() => {
     if (activeSubmission) {
-      setInputMark(activeSubmission.awardedMark !== null ? String(activeSubmission.awardedMark) : '');
+      setInputMark(
+        activeSubmission.awardedMark !== null ? String(activeSubmission.awardedMark) : ''
+      );
       setFeedbackText(activeSubmission.feedback || '');
     }
   }, [activeSubmission]);
 
   // Live percentage calculation
   const parsedMark = parseFloat(inputMark);
-  const livePercentage = !isNaN(parsedMark) ? parsedMark : null;
+  const livePercentage =
+    !isNaN(parsedMark) && assignment?.maxMark
+      ? (parsedMark / assignment.maxMark) * 100
+      : !isNaN(parsedMark)
+      ? parsedMark
+      : null;
+
   let liveTier = 'Weak';
   let liveTierClass = 'text-rose-700 bg-rose-50 border-rose-200';
   if (livePercentage !== null) {
@@ -336,7 +253,7 @@ function TeacherEssayMarkingContent() {
                 ...s,
                 status: 'GRADED',
                 awardedMark: parsedMark,
-                percentage: parsedMark,
+                percentage: livePercentage,
                 tierLabel: liveTier,
                 feedback: feedbackText,
               }
@@ -355,23 +272,8 @@ function TeacherEssayMarkingContent() {
           setSelectedSubId(nextPending.id);
         }
       }
-    } catch {
-      // Offline fallback state save
-      setSubmissions((prev) =>
-        prev.map((s) =>
-          s.id === activeSubmission.id
-            ? {
-                ...s,
-                status: 'GRADED',
-                awardedMark: parsedMark,
-                percentage: parsedMark,
-                tierLabel: liveTier,
-                feedback: feedbackText,
-              }
-            : s
-        )
-      );
-      setToastMessage(`Grade recorded for ${activeSubmission.student.fullName}.`);
+    } catch (err: any) {
+      setToastMessage(err.message || 'Error recording grade.');
       setTimeout(() => setToastMessage(null), 3000);
     } finally {
       setSavingGrade(false);
@@ -387,7 +289,7 @@ function TeacherEssayMarkingContent() {
       />
 
       <main className="p-6 sm:p-8 max-w-[1400px] w-full mx-auto space-y-5 select-none">
-        {/* Back Link Button - Exactly matching media_1793030333181_2368df21.png */}
+        {/* Back Link Button */}
         <div>
           <Link
             href="/teacher/assignments"
@@ -406,351 +308,370 @@ function TeacherEssayMarkingContent() {
           </div>
         )}
 
-        {/* Search & Filter Toolbar - Exactly matching media_1793030333181_2368df21.png */}
-        <div className="bg-white rounded-xl border border-gray-200 p-2 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center gap-2">
-          {/* Search Input */}
-          <div className="flex items-center gap-2.5 flex-1 px-3 py-1.5">
-            <Search size={16} className="text-[#9CA3AF] shrink-0" />
-            <input
-              type="text"
-              placeholder="Search student name or ID (e.g. LPF-ST-0284)..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full text-xs text-[#1F2937] placeholder-[#9CA3AF] bg-transparent focus:outline-none"
-            />
+        {/* Loading State */}
+        {loading ? (
+          <div className="bg-white rounded-2xl border border-gray-200 p-16 text-center text-xs text-gray-500">
+            Loading coursework submissions...
           </div>
-
-          <div className="hidden md:block h-6 w-[1px] bg-gray-200 shrink-0" />
-
-          {/* Status Dropdown */}
-          <div className="relative px-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full md:w-auto text-xs text-[#4B5563] font-medium bg-transparent border-none focus:outline-none pr-6 cursor-pointer"
-            >
-              <option value="ALL">Status: All (34 Submissions)</option>
-              <option value="AWAITING">Awaiting Mark</option>
-              <option value="GRADED">Graded</option>
-            </select>
-          </div>
-
-          <div className="hidden md:block h-6 w-[1px] bg-gray-200 shrink-0" />
-
-          {/* Sort Dropdown */}
-          <div className="relative px-2">
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="w-full md:w-auto text-xs text-[#4B5563] font-medium bg-transparent border-none focus:outline-none pr-6 cursor-pointer"
-            >
-              <option value="NEWEST">Sort by: Submission Date (Newest)</option>
-              <option value="OLDEST">Sort by: Submission Date (Oldest)</option>
-            </select>
-          </div>
-
-          {/* Filter Button */}
-          <button
-            type="button"
-            className="px-6 py-2 rounded-lg bg-[#F0EBFA] hover:bg-[#E5DCF8] text-[#6C5CE7] text-xs font-semibold transition-colors shrink-0"
-          >
-            Filter
-          </button>
-        </div>
-
-        {/* Dual Pane Layout - Exactly matching media_1793030333181_2368df21.png */}
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
-          {/* Left Pane: Submissions Table List */}
-          <div className="flex-1 w-full space-y-3">
-            {/* Header Row */}
-            <div className="bg-[#F8F9FA] rounded-xl px-6 py-3 text-[11px] font-bold text-[#6B7280] uppercase tracking-wider hidden md:grid grid-cols-12 gap-3">
-              <div className="col-span-3">STUDENT</div>
-              <div className="col-span-3">SUBMITTED FILE</div>
-              <div className="col-span-3">SUBMITTED AT</div>
-              <div className="col-span-2">STATUS / MARK</div>
-              <div className="col-span-1 text-right">ACTION</div>
+        ) : submissions.length === 0 ? (
+          /* Clean Empty State when 0 students submitted yet */
+          <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center space-y-4 shadow-2xs">
+            <div className="w-16 h-16 rounded-2xl bg-[#F0EBFA] text-[#6C5CE7] flex items-center justify-center mx-auto">
+              <FileText size={32} />
             </div>
-
-            {/* Submissions Cards */}
-            {submissions.map((sub) => {
-              const isActive = sub.id === selectedSubId;
-              const isGraded = sub.status === 'GRADED';
-              const isRedBorder = sub.tierColor === 'red';
-
-              return (
-                <div
-                  key={sub.id}
-                  onClick={() => setSelectedSubId(sub.id)}
-                  className={`rounded-xl p-4 transition-all grid grid-cols-1 md:grid-cols-12 gap-3 items-center cursor-pointer ${
-                    isActive
-                      ? 'border-2 border-[#6C5CE7] bg-[#FAF9FD] shadow-xs'
-                      : isRedBorder
-                      ? 'border border-gray-200 bg-white border-l-[4px] border-l-rose-500'
-                      : 'border border-gray-200 bg-white hover:border-gray-300'
-                  }`}
-                >
-                  {/* Student */}
-                  <div className="md:col-span-3 flex items-center gap-3">
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${sub.student.avatarBg} ${sub.student.avatarColor}`}
-                    >
-                      {sub.student.initials}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#1F2937] truncate">
-                        {sub.student.fullName}
-                      </p>
-                      <p className="text-[11px] text-[#6C5CE7] font-semibold">
-                        ID: {sub.student.studentCode}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Submitted File */}
-                  <div className="md:col-span-3 flex items-center gap-2">
-                    <span
-                      className={`w-6 h-6 rounded flex items-center justify-center text-[9px] font-bold shrink-0 ${
-                        sub.submittedFile.fileType === 'PDF'
-                          ? 'bg-rose-100 text-rose-600'
-                          : 'bg-purple-100 text-[#6C5CE7]'
-                      }`}
-                    >
-                      {sub.submittedFile.fileType}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#1F2937] truncate">
-                        {sub.submittedFile.fileName}
-                      </p>
-                      <p className="text-[11px] text-[#6B7280]">
-                        {sub.submittedFile.fileSizeFormatted}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Submitted At */}
-                  <div className="md:col-span-3">
-                    <p className="text-xs font-bold text-[#1F2937]">
-                      {sub.submittedAt}
-                    </p>
-                    <p className="text-[11px] text-emerald-600 font-semibold">
-                      On Time
-                    </p>
-                  </div>
-
-                  {/* Status / Mark */}
-                  <div className="md:col-span-2">
-                    {isGraded ? (
-                      <div>
-                        <p
-                          className={`text-xs font-bold ${
-                            sub.tierColor === 'green'
-                              ? 'text-emerald-600'
-                              : sub.tierColor === 'amber'
-                              ? 'text-[#D97706]'
-                              : 'text-rose-600'
-                          }`}
-                        >
-                          {sub.awardedMark} / {sub.maxMark}
-                        </p>
-                        <p
-                          className={`text-[11px] font-medium ${
-                            sub.tierColor === 'green'
-                              ? 'text-emerald-600'
-                              : sub.tierColor === 'amber'
-                              ? 'text-[#D97706]'
-                              : 'text-rose-600'
-                          }`}
-                        >
-                          {sub.percentage?.toFixed(1)}% ({sub.tierLabel})
-                        </p>
-                      </div>
-                    ) : (
-                      <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-[#FEF3C7] text-[#D97706]">
-                        Awaiting Mark
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Action */}
-                  <div className="md:col-span-1 md:text-right">
-                    {isActive ? (
-                      <button
-                        type="button"
-                        className="px-3.5 py-1.5 rounded-lg bg-[#6C5CE7] text-white text-xs font-bold shadow-2xs"
-                      >
-                        Grading
-                      </button>
-                    ) : isGraded ? (
-                      <button
-                        type="button"
-                        className="px-3.5 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-gray-700 text-xs font-semibold hover:bg-gray-100"
-                      >
-                        Edit
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="px-3.5 py-1.5 rounded-lg bg-white border border-[#6C5CE7] text-[#6C5CE7] text-xs font-bold hover:bg-[#F0EBFA]"
-                      >
-                        Grade
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-
-            {/* Pagination - Exactly matching media_1793030333181_2368df21.png */}
-            <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B7280]">
-              <p>Showing 1 to 6 of 34 student submissions</p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(1)}
-                  className={`w-8 h-8 rounded-lg text-xs font-bold ${
-                    currentPage === 1 ? 'bg-[#6C5CE7] text-white' : 'bg-white border text-gray-700'
-                  }`}
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(2)}
-                  className={`w-8 h-8 rounded-lg text-xs font-bold ${
-                    currentPage === 2 ? 'bg-[#6C5CE7] text-white' : 'bg-white border text-gray-700'
-                  }`}
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-8 h-8 rounded-lg bg-white border border-gray-200 text-gray-700 text-xs font-bold flex items-center justify-center"
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Pane: Grading Inspector Card (420px) - Exactly matching media_1793030333181_2368df21.png */}
-          <div className="w-full lg:w-[420px] bg-white rounded-2xl border border-gray-200 p-6 shadow-2xs shrink-0 space-y-5">
-            {/* Header: Student Info */}
-            <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
-              <div
-                className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold ${activeSubmission.student.avatarBg} ${activeSubmission.student.avatarColor}`}
-              >
-                {activeSubmission.student.initials}
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-[#1F2937]">
-                  Grading: {activeSubmission.student.fullName}
-                </h3>
-                <p className="text-xs text-[#6C5CE7] font-semibold mt-0.5">
-                  {activeSubmission.student.studentCode} • Submission 1 of {awaitingCount}
-                </p>
-              </div>
-            </div>
-
-            {/* Student Submitted Document */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-[#1F2937]">
-                Student Submitted Document:
-              </label>
-              <div className="bg-[#FAF9FC] border border-gray-200 rounded-xl p-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded bg-rose-100 text-rose-600 font-bold text-[9px] flex items-center justify-center shrink-0">
-                    PDF
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#1F2937] truncate">
-                      {activeSubmission.submittedFile.fileName}
-                    </p>
-                    <p className="text-[10px] text-[#6B7280]">
-                      12.4 MB • Uploaded {activeSubmission.submittedAt}
-                    </p>
-                  </div>
-                </div>
-                <a
-                  href={activeSubmission.submittedFile.fileUrl}
-                  download
-                  className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-[#6C5CE7] font-semibold text-xs shrink-0"
-                >
-                  Download
-                </a>
-              </div>
-            </div>
-
-            {/* Student Note */}
-            {activeSubmission.studentNote && (
-              <div className="p-3 rounded-xl bg-gray-50 border border-gray-100 text-xs text-gray-600 italic">
-                Student Note: "{activeSubmission.studentNote}"
-              </div>
-            )}
-
-            {/* Awarded Mark & Percentage */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-[#1F2937]">
-                Awarded Mark * (out of 100)
-              </label>
-              <div className="grid grid-cols-2 gap-3 items-center">
-                <input
-                  type="number"
-                  value={inputMark}
-                  onChange={(e) => setInputMark(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border-2 border-[#6C5CE7] text-base font-bold text-[#1F2937] focus:outline-none"
-                />
-
-                <div
-                  className={`p-2.5 rounded-xl border text-xs font-bold text-center ${liveTierClass}`}
-                >
-                  Calculated Percentage:
-                  <div className="text-sm font-extrabold mt-0.5">
-                    {livePercentage !== null ? `${livePercentage.toFixed(1)}%` : '--%'} ({liveTier})
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Teacher Qualitative Feedback */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-[#1F2937]">
-                Teacher Qualitative Feedback *
-              </label>
-              <textarea
-                rows={4}
-                value={feedbackText}
-                onChange={(e) => setFeedbackText(e.target.value)}
-                placeholder="Write constructive evaluation notes..."
-                className="w-full p-3 rounded-xl border border-gray-200 text-xs text-[#1F2937] leading-relaxed focus:outline-none focus:border-[#6C5CE7] resize-none"
-              />
-            </div>
-
-            {/* Action Buttons */}
-            <div className="space-y-2 pt-2">
-              <button
-                type="button"
-                disabled={savingGrade}
-                onClick={() => handleSaveGrade(true)}
-                className="w-full py-3 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-bold shadow-xs transition-colors"
-              >
-                Save Mark & Next ({Math.max(0, awaitingCount - 1)})
-              </button>
-
-              <button
-                type="button"
-                disabled={savingGrade}
-                onClick={() => handleSaveGrade(false)}
-                className="w-full py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-bold transition-colors"
-              >
-                Save Only
-              </button>
-
-              <p className="text-[11px] text-[#9CA3AF] text-center pt-1">
-                Student will immediately see feedback and score in their portal.
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-[#1F2937]">No Student Submissions Yet</h3>
+              <p className="text-xs text-[#6B7280] max-w-md mx-auto">
+                {assignment?.academicGroup?.name
+                  ? `Students enrolled in ${assignment.academicGroup.name}`
+                  : 'Enrolled students'}{' '}
+                have not submitted coursework for &quot;{assignment?.title || 'this assignment'}&quot; yet.
+                Once students upload their files, they will appear here in the grading queue.
               </p>
             </div>
+            <div className="inline-flex items-center gap-3 px-4 py-2 bg-[#FAF9FD] rounded-xl border border-purple-100 text-xs text-[#6B7280]">
+              <span>
+                Deadline:{' '}
+                <strong className="text-[#1F2937]">
+                  {assignment?.deadline
+                    ? new Date(assignment.deadline).toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : 'Configured by Teacher'}
+                </strong>
+              </span>
+              <span>•</span>
+              <span>
+                Maximum Score:{' '}
+                <strong className="text-[#1F2937]">{assignment?.maxMark ?? 100} Marks</strong>
+              </span>
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Search & Filter Toolbar */}
+            <div className="bg-white rounded-xl border border-gray-200 p-2 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center gap-2">
+              <div className="flex items-center gap-2.5 flex-1 px-3 py-1.5">
+                <Search size={16} className="text-[#9CA3AF] shrink-0" />
+                <input
+                  type="text"
+                  placeholder="Search student name or ID (e.g. LPF-ST-0284)..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full text-xs text-[#1F2937] placeholder-[#9CA3AF] bg-transparent focus:outline-none"
+                />
+              </div>
+
+              <div className="hidden md:block h-6 w-[1px] bg-gray-200 shrink-0" />
+
+              <div className="relative px-2">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="w-full md:w-auto text-xs text-[#4B5563] font-medium bg-transparent border-none focus:outline-none pr-6 cursor-pointer"
+                >
+                  <option value="ALL">Status: All ({submissions.length} Submissions)</option>
+                  <option value="AWAITING">Awaiting Mark ({awaitingCount})</option>
+                  <option value="GRADED">
+                    Graded ({submissions.length - awaitingCount})
+                  </option>
+                </select>
+              </div>
+
+              <div className="hidden md:block h-6 w-[1px] bg-gray-200 shrink-0" />
+
+              <div className="relative px-2">
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  className="w-full md:w-auto text-xs text-[#4B5563] font-medium bg-transparent border-none focus:outline-none pr-6 cursor-pointer"
+                >
+                  <option value="NEWEST">Sort by: Submission Date (Newest)</option>
+                  <option value="NAME">Sort by: Student Name</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Dual Pane Layout */}
+            <div className="flex flex-col lg:flex-row gap-6 items-start">
+              {/* Left Pane: Submissions Table List */}
+              <div className="flex-1 w-full space-y-3">
+                <div className="bg-[#F8F9FA] rounded-xl px-6 py-3 text-[11px] font-bold text-[#6B7280] uppercase tracking-wider hidden md:grid grid-cols-12 gap-3">
+                  <div className="col-span-3">STUDENT</div>
+                  <div className="col-span-3">SUBMITTED FILE</div>
+                  <div className="col-span-3">SUBMITTED AT</div>
+                  <div className="col-span-2">STATUS / MARK</div>
+                  <div className="col-span-1 text-right">ACTION</div>
+                </div>
+
+                {/* Submissions Cards */}
+                {submissions.map((sub) => {
+                  const isActive = sub.id === selectedSubId;
+                  const isGraded = sub.status === 'GRADED';
+                  const isRedBorder = sub.tierColor === 'red';
+
+                  return (
+                    <div
+                      key={sub.id}
+                      onClick={() => setSelectedSubId(sub.id)}
+                      className={`rounded-xl p-4 transition-all grid grid-cols-1 md:grid-cols-12 gap-3 items-center cursor-pointer ${
+                        isActive
+                          ? 'border-2 border-[#6C5CE7] bg-[#FAF9FD] shadow-xs'
+                          : isRedBorder
+                          ? 'border border-gray-200 bg-white border-l-[4px] border-l-rose-500'
+                          : 'border border-gray-200 bg-white hover:border-gray-300'
+                      }`}
+                    >
+                      {/* Student */}
+                      <div className="md:col-span-3 flex items-center gap-3">
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${sub.student.avatarBg} ${sub.student.avatarColor}`}
+                        >
+                          {sub.student.initials}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1F2937] truncate">
+                            {sub.student.fullName}
+                          </p>
+                          <p className="text-[11px] text-[#6C5CE7] font-semibold">
+                            ID: {sub.student.studentCode}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Submitted File */}
+                      <div className="md:col-span-3 flex items-center gap-2">
+                        {sub.submittedFile ? (
+                          <>
+                            <span
+                              className={`w-6 h-6 rounded flex items-center justify-center text-[9px] font-bold shrink-0 ${
+                                sub.submittedFile.fileType === 'PDF'
+                                  ? 'bg-rose-100 text-rose-600'
+                                  : 'bg-purple-100 text-[#6C5CE7]'
+                              }`}
+                            >
+                              {sub.submittedFile.fileType}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#1F2937] truncate">
+                                {sub.submittedFile.fileName}
+                              </p>
+                              <p className="text-[11px] text-[#6B7280]">
+                                {sub.submittedFile.fileSizeFormatted}
+                              </p>
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-xs text-gray-400 italic">No document attached</span>
+                        )}
+                      </div>
+
+                      {/* Submitted At */}
+                      <div className="md:col-span-3">
+                        <p className="text-xs font-bold text-[#1F2937]">{sub.submittedAt}</p>
+                        <p className="text-[11px] text-emerald-600 font-semibold">On Time</p>
+                      </div>
+
+                      {/* Status / Mark */}
+                      <div className="md:col-span-2">
+                        {isGraded ? (
+                          <div>
+                            <p
+                              className={`text-xs font-bold ${
+                                sub.tierColor === 'green'
+                                  ? 'text-emerald-600'
+                                  : sub.tierColor === 'amber'
+                                  ? 'text-[#D97706]'
+                                  : 'text-rose-600'
+                              }`}
+                            >
+                              {sub.awardedMark} / {sub.maxMark}
+                            </p>
+                            <p
+                              className={`text-[11px] font-medium ${
+                                sub.tierColor === 'green'
+                                  ? 'text-emerald-600'
+                                  : sub.tierColor === 'amber'
+                                  ? 'text-[#D97706]'
+                                  : 'text-rose-600'
+                              }`}
+                            >
+                              {sub.percentage?.toFixed(1)}% ({sub.tierLabel})
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-[#FEF3C7] text-[#D97706]">
+                            Awaiting Mark
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Action */}
+                      <div className="md:col-span-1 md:text-right">
+                        {isActive ? (
+                          <button
+                            type="button"
+                            className="px-3.5 py-1.5 rounded-lg bg-[#6C5CE7] text-white text-xs font-bold shadow-2xs"
+                          >
+                            Grading
+                          </button>
+                        ) : isGraded ? (
+                          <button
+                            type="button"
+                            className="px-3.5 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-gray-700 text-xs font-semibold hover:bg-gray-100"
+                          >
+                            Edit
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="px-3.5 py-1.5 rounded-lg bg-white border border-[#6C5CE7] text-[#6C5CE7] text-xs font-bold hover:bg-[#F0EBFA]"
+                          >
+                            Grade
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Right Pane: Grading Inspector Card */}
+              {activeSubmission && (
+                <div className="w-full lg:w-[420px] bg-white rounded-2xl border border-gray-200 p-6 shadow-2xs shrink-0 space-y-5">
+                  <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold ${activeSubmission.student.avatarBg} ${activeSubmission.student.avatarColor}`}
+                    >
+                      {activeSubmission.student.initials}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-[#1F2937]">
+                        Grading: {activeSubmission.student.fullName}
+                      </h3>
+                      <p className="text-xs text-[#6C5CE7] font-semibold mt-0.5">
+                        {activeSubmission.student.studentCode} • Submission
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Document Card */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-[#1F2937]">
+                      Student Submitted Document:
+                    </label>
+                    {activeSubmission.submittedFile ? (
+                      <div className="bg-[#FAF9FC] border border-gray-200 rounded-xl p-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                            {activeSubmission.submittedFile.fileType}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#1F2937] truncate">
+                              {activeSubmission.submittedFile.fileName}
+                            </p>
+                            <p className="text-[11px] text-[#6B7280]">
+                              {activeSubmission.submittedFile.fileSizeFormatted}
+                            </p>
+                          </div>
+                        </div>
+                        <a
+                          href={activeSubmission.submittedFile.fileUrl}
+                          download
+                          className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-white transition-colors shrink-0"
+                        >
+                          Download
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="p-3 bg-gray-50 rounded-xl text-xs text-gray-400">
+                        No file uploaded
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Student Note */}
+                  {activeSubmission.studentNote && (
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-[#1F2937]">Student Note:</label>
+                      <div className="bg-[#FAF9FC] border border-gray-200 rounded-xl p-3 text-xs text-[#4B5563] italic">
+                        &quot;{activeSubmission.studentNote}&quot;
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mark Input & Live Calculated Percentage */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-[#1F2937]">
+                      Awarded Mark * (out of {assignment?.maxMark ?? 100})
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          max={assignment?.maxMark ?? 100}
+                          value={inputMark}
+                          onChange={(e) => setInputMark(e.target.value)}
+                          placeholder="e.g. 85"
+                          className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold text-[#1F2937] focus:outline-none focus:border-[#6C5CE7]"
+                        />
+                      </div>
+
+                      <div
+                        className={`px-4 py-2 rounded-xl border flex flex-col items-center justify-center min-w-[130px] ${liveTierClass}`}
+                      >
+                        <span className="text-[10px] uppercase font-bold opacity-80">
+                          Calculated Percentage:
+                        </span>
+                        <span className="text-xs font-bold">
+                          {livePercentage !== null ? `${livePercentage.toFixed(1)}% (${liveTier})` : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Feedback Textarea */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-[#1F2937]">
+                      Teacher Qualitative Feedback *
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={feedbackText}
+                      onChange={(e) => setFeedbackText(e.target.value)}
+                      placeholder="Enter feedback for student..."
+                      className="w-full p-3 rounded-xl border border-gray-200 text-xs text-[#374151] focus:outline-none focus:border-[#6C5CE7] transition-all resize-none"
+                    />
+                  </div>
+
+                  {/* Save Actions */}
+                  <div className="pt-2 space-y-2">
+                    <button
+                      type="button"
+                      disabled={savingGrade || !inputMark}
+                      onClick={() => handleSaveGrade(true)}
+                      className="w-full py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] disabled:opacity-50 text-white text-xs font-bold shadow-xs transition-colors"
+                    >
+                      {savingGrade ? 'Saving...' : `Save Mark & Next (${awaitingCount})`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingGrade || !inputMark}
+                      onClick={() => handleSaveGrade(false)}
+                      className="w-full py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 disabled:opacity-50 text-gray-700 text-xs font-bold transition-colors"
+                    >
+                      Save Only
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </main>
     </>
   );
