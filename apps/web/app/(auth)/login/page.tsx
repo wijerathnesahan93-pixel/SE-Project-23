@@ -61,15 +61,14 @@ export default function LoginPage() {
 
       const { user, token } = response.data;
 
-      // At this stage, Administrator and Teacher portals are active
-      if (user.role !== 'ADMIN' && user.role !== 'TEACHER') {
+      // At this stage, Administrator, Teacher, and Student portals are active
+      if (user.role !== 'ADMIN' && user.role !== 'TEACHER' && user.role !== 'STUDENT') {
         const portalNames: Record<string, string> = {
-          STUDENT: 'Student Portal',
           PARENT: 'Parent Portal',
         };
-        const portalName = portalNames[user.role] || `${user.role} Portal`;
+        const portalName = portalNames[user.role] || (user.role + ' Portal');
         setErrorMessage(
-          `The ${portalName} is currently under active development. At this stage, only Administrators and Teachers can access the platform.`
+          'The ' + portalName + ' is currently under active development.'
         );
         setLoading(false);
         return;
@@ -82,6 +81,8 @@ export default function LoginPage() {
       setTimeout(() => {
         if (user.role === 'TEACHER') {
           router.push('/teacher');
+        } else if (user.role === 'STUDENT') {
+          router.push('/student/assignments');
         } else {
           router.push('/admin');
         }
