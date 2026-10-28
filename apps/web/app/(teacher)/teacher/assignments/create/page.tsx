@@ -57,9 +57,7 @@ function TeacherCreateAssignmentContent() {
 
   // Form State
   const [assignmentType, setAssignmentType] = useState<'MCQ' | 'ESSAY'>(initialType);
-  const [title, setTitle] = useState(
-    initialType === 'MCQ' ? 'Arithmatics & Functions MCQ Paper 1' : 'Calculus'
-  );
+  const [title, setTitle] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [academicGroupId, setAcademicGroupId] = useState('');
 
@@ -68,29 +66,24 @@ function TeacherCreateAssignmentContent() {
   const [customTopicName, setCustomTopicName] = useState('');
   const [isCustomTopic, setIsCustomTopic] = useState(false);
 
-  const [instructions, setInstructions] = useState(
-    initialType === 'MCQ'
-      ? '1. Attempt all 15 multiple choice questions within the 30 minute time window.\n2. Each question has four possible options with exactly one correct key.\n3. Calculators are permitted. Instant auto-marking will be evaluated upon submission.'
-      : '1. Calculate the equations of tangent and normal to the curves given in Q1 - Q4.\n2. Clearly show all intermediate differentiation steps using the chain rule.\n3. Submit your completed handwritten or typed solutions in PDF or DOCX format.\n\nMaximum file size: 50 MB. Marks will be normalized out of 100.'
-  );
+  const [instructions, setInstructions] = useState('');
 
   // Deadlines & Marks
-  const [deadlineDate, setDeadlineDate] = useState('2026-10-28');
+  const [deadlineDate, setDeadlineDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().split('T')[0];
+  });
   const [deadlineTime, setDeadlineTime] = useState('17:00');
-  const [maxMark, setMaxMark] = useState(initialType === 'MCQ' ? '15' : '100');
+  const [maxMark, setMaxMark] = useState(initialType === 'MCQ' ? '20' : '100');
 
-  // Attached Reference File
+  // Attached Reference File (Only relevant for Essay coursework)
   const [attachedFile, setAttachedFile] = useState<{
     fileName: string;
     fileUrl: string;
     fileSizeBytes: number;
     fileSizeFormatted: string;
-  } | null>({
-    fileName: 'Calculus_Tangents_Problems_Sheet.pdf',
-    fileUrl: '#',
-    fileSizeBytes: 1887436,
-    fileSizeFormatted: '1.8 MB • Attached for student download',
-  });
+  } | null>(null);
 
   // Dynamic Options from API
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
@@ -206,7 +199,7 @@ function TeacherCreateAssignmentContent() {
       return customTopicName.trim() || 'New Topic';
     }
     const current = topics.find((t) => t.id === selectedTopicId);
-    return current?.name || 'Functions and Graphs';
+    return current?.name || (topics[0]?.name || 'Select Topic');
   }, [isCustomTopic, customTopicName, selectedTopicId, topics]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -385,8 +378,8 @@ function TeacherCreateAssignmentContent() {
                   type="text"
                   placeholder={
                     assignmentType === 'MCQ'
-                      ? 'e.g. Arithmatics & Functions MCQ Paper 1'
-                      : 'e.g. Calculus Tangents Coursework'
+                      ? 'e.g. Cambridge IGCSE Chemistry Revision MCQ Quiz 1'
+                      : 'e.g. End of Term Chemistry Coursework'
                   }
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
@@ -515,10 +508,17 @@ function TeacherCreateAssignmentContent() {
                     rows={5}
                     value={instructions}
                     onChange={(e) => setInstructions(e.target.value)}
-                    className="w-full text-xs text-[#374151] leading-relaxed focus:outline-none resize-none"
+                    placeholder={
+                      assignmentType === 'MCQ'
+                        ? '1. Attempt all multiple choice questions within the specified time window.\n2. Each question has four possible options with exactly one correct key.\n3. Automatic marking is calculated immediately upon submission.'
+                        : '1. Complete all problem statements shown in the coursework sheet.\n2. Submit your handwritten or typed solutions in PDF or DOCX format.\n3. Show all working steps clearly.'
+                    }
+                    className="w-full text-xs text-[#374151] leading-relaxed focus:outline-none resize-none placeholder:text-gray-400"
                   />
                   <div className="pt-2 border-t border-gray-100 text-[11px] text-[#9CA3AF]">
-                    Maximum file size: 50 MB. Marks will be normalized out of 100.
+                    {assignmentType === 'MCQ'
+                      ? 'Questions will be authored in Step 2: MCQ Question Builder.'
+                      : 'Maximum file size: 50 MB. Marks will be normalized out of 100.'}
                   </div>
                 </div>
               </div>
@@ -557,6 +557,7 @@ function TeacherCreateAssignmentContent() {
                     type="number"
                     value={maxMark}
                     onChange={(e) => setMaxMark(e.target.value)}
+                    placeholder={assignmentType === 'MCQ' ? 'e.g. 20' : 'e.g. 100'}
                     className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-[#1F2937] focus:outline-none focus:border-[#6C5CE7]"
                   />
                   <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#9CA3AF] bg-gray-100 px-2 py-0.5 rounded">
@@ -565,56 +566,58 @@ function TeacherCreateAssignmentContent() {
                 </div>
               </div>
 
-              {/* Attach Question Paper / Reference Guide (Optional) */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-[#1F2937]">
-                  Attach Question Paper / Reference Guide (Optional)
-                </label>
+              {/* Attach Question Paper / Reference Guide (Only for Essay Coursework) */}
+              {assignmentType === 'ESSAY' && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-[#1F2937]">
+                    Attach Question Paper / Reference Guide (Optional)
+                  </label>
 
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                  accept=".pdf,.doc,.docx"
-                  className="hidden"
-                />
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileChange}
+                    accept=".pdf,.doc,.docx"
+                    className="hidden"
+                  />
 
-                {attachedFile ? (
-                  <div className="bg-[#FAF9FC] border border-gray-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 font-bold text-[10px] flex items-center justify-center shrink-0">
-                        PDF
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#1F2937] truncate">
-                          {attachedFile.fileName}
-                        </p>
-                        <p className="text-[11px] text-[#6B7280]">
-                          {attachedFile.fileSizeFormatted}
-                        </p>
+                  {attachedFile ? (
+                    <div className="bg-[#FAF9FC] border border-gray-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                          PDF
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1F2937] truncate">
+                            {attachedFile.fileName}
+                          </p>
+                          <p className="text-[11px] text-[#6B7280]">
+                            {attachedFile.fileSizeFormatted}
+                          </p>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setAttachedFile(null)}
+                        className="text-xs font-bold text-rose-600 hover:text-rose-700 px-2 py-1 rounded transition-colors"
+                      >
+                        Remove
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setAttachedFile(null)}
-                      className="text-xs font-bold text-rose-600 hover:text-rose-700 px-2 py-1 rounded transition-colors"
+                  ) : (
+                    <div
+                      onClick={() => fileInputRef.current?.click()}
+                      className="border-2 border-dashed border-gray-200 hover:border-[#6C5CE7] rounded-xl p-5 text-center cursor-pointer transition-colors bg-[#FAF9FD]"
                     >
-                      Remove
-                    </button>
-                  </div>
-                ) : (
-                  <div
-                    onClick={() => fileInputRef.current?.click()}
-                    className="border-2 border-dashed border-gray-200 hover:border-[#6C5CE7] rounded-xl p-5 text-center cursor-pointer transition-colors bg-[#FAF9FD]"
-                  >
-                    <UploadCloud size={24} className="mx-auto text-gray-400" />
-                    <p className="text-xs font-semibold text-gray-700 mt-1.5">
-                      Click to upload question paper or reference sheet
-                    </p>
-                    <p className="text-[10px] text-gray-400">PDF, DOCX up to 50MB</p>
-                  </div>
-                )}
-              </div>
+                      <UploadCloud size={24} className="mx-auto text-gray-400" />
+                      <p className="text-xs font-semibold text-gray-700 mt-1.5">
+                        Click to upload question paper or reference sheet
+                      </p>
+                      <p className="text-[10px] text-gray-400">PDF, DOCX up to 50MB</p>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Divider */}
               <div className="border-t border-gray-200 pt-5" />

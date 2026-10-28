@@ -82,73 +82,21 @@ function TeacherMCQBuilderContent() {
 
   const [questions, setQuestions] = useState<QuestionItem[]>([
     {
-      title: 'Inverse function domain check',
-      titleSnippet: 'Inverse function domain check',
-      questionText: 'Determine the domain and range condition for an invertible function f(x) over real domain.',
-      optionA: 'f(x) is discontinuous and bounded',
-      optionB: 'f(x) is strictly monotonic and bijective over the given interval',
-      optionC: 'f(x) has a local extrema at x = 0',
-      optionD: 'f(x) is periodic with non-zero period',
-      correctOption: 'B',
-      allocatedMarks: 1.0,
-      sortOrder: 1,
-      solutionRationale: 'A function possesses an inverse if and only if it is a bijection (one-to-one and onto).',
-    },
-    {
-      title: 'Rational inverse value f^-1(2)',
-      titleSnippet: 'Rational inverse value f^-1(2)',
-      questionText: 'Given f(x) = (3x + 1) / (x - 2), evaluate the inverse value f^-1(2).',
-      optionA: 'x = -5',
-      optionB: 'x = 3/2',
-      optionC: 'x = 2',
-      optionD: 'x = 7',
+      title: 'Question 01',
+      titleSnippet: 'Question 01',
+      questionText: '',
+      optionA: '',
+      optionB: '',
+      optionC: '',
+      optionD: '',
       correctOption: 'A',
       allocatedMarks: 1.0,
-      sortOrder: 2,
-      solutionRationale: 'Setting (3x + 1)/(x - 2) = 2 yields 3x + 1 = 2x - 4 => x = -5.',
-    },
-    {
-      title: 'Composite function (g o f)(2)',
-      titleSnippet: 'Composite function (g o f)(2)',
-      questionText: 'For f(x) = 2x + 1 and g(x) = x^2 - 3, find the composite value (g o f)(2).',
-      optionA: '15',
-      optionB: '18',
-      optionC: '21',
-      optionD: '22',
-      correctOption: 'D',
-      allocatedMarks: 1.0,
-      sortOrder: 3,
-      solutionRationale: 'f(2) = 5. g(5) = 25 - 3 = 22.',
-    },
-    {
-      title: 'Real inverse on entire domain',
-      titleSnippet: 'Real inverse on entire domain',
-      questionText: 'Which of the following real functions f(x) possesses an inverse function f^-1(x) over its entire domain of real numbers R?',
-      optionA: 'f(x) = x^2 - 4x + 3',
-      optionB: 'f(x) = 2x + 5',
-      optionC: 'f(x) = |x - 2|',
-      optionD: 'f(x) = sin(x)',
-      correctOption: 'B',
-      allocatedMarks: 1.0,
-      sortOrder: 4,
-      solutionRationale: 'Option B is a strictly increasing linear bijection over R. All others fail the horizontal line test.',
-    },
-    {
-      title: 'Vertical asymptotes evaluation',
-      titleSnippet: 'Vertical asymptotes evaluation',
-      questionText: 'Identify the vertical asymptote of the rational function f(x) = (2x - 5) / (x - 3).',
-      optionA: 'x = 2',
-      optionB: 'y = 2',
-      optionC: 'x = 3',
-      optionD: 'y = -5/3',
-      correctOption: 'C',
-      allocatedMarks: 1.0,
-      sortOrder: 5,
-      solutionRationale: 'The denominator x - 3 = 0 at x = 3 with non-zero numerator, yielding a vertical asymptote.',
+      sortOrder: 1,
+      solutionRationale: '',
     },
   ]);
 
-  const [activeIndex, setActiveIndex] = useState(3); // Q04 as active matching screenshot
+  const [activeIndex, setActiveIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -179,9 +127,12 @@ function TeacherMCQBuilderContent() {
     const loadData = async () => {
       try {
         setLoading(true);
+        let defaultTopicId: string | undefined;
+
         const asgRes = await fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`);
         if (asgRes.success && asgRes.data) {
           setAssignment(asgRes.data);
+          defaultTopicId = asgRes.data.topic?.id;
           if (Array.isArray(asgRes.data.availableTopics) && asgRes.data.availableTopics.length > 0) {
             setAvailableTopics(asgRes.data.availableTopics);
           } else if (asgRes.data.topic) {
@@ -197,11 +148,30 @@ function TeacherMCQBuilderContent() {
             qRes.data.map((q, idx) => ({
               ...q,
               title: q.title || `Question ${String(idx + 1).padStart(2, '0')}`,
-              titleSnippet: q.title || q.questionText.slice(0, 32) + '...',
+              titleSnippet: q.title || q.questionText.slice(0, 32) || `Question ${String(idx + 1).padStart(2, '0')}`,
               allocatedMarks: Number(q.allocatedMarks) || 1.0,
               sortOrder: idx + 1,
             }))
           );
+          setActiveIndex(0);
+        } else {
+          // Initialize with 1 clean empty question tagged with assignment topic
+          setQuestions([
+            {
+              title: 'Question 01',
+              titleSnippet: 'Question 01',
+              questionText: '',
+              optionA: '',
+              optionB: '',
+              optionC: '',
+              optionD: '',
+              correctOption: 'A',
+              allocatedMarks: 1.0,
+              sortOrder: 1,
+              solutionRationale: '',
+              topicId: defaultTopicId,
+            },
+          ]);
           setActiveIndex(0);
         }
       } catch (err) {
