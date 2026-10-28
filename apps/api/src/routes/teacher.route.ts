@@ -917,6 +917,21 @@ teacherRouter.get('/assignments/:id', async (req: Request, res: Response<APIResp
     }
 
     const row = assignRes.rows[0];
+
+    // Fetch available topics for this subject
+    const topicsRes = await query(`
+      SELECT id, subject_id, name, created_at
+      FROM topics
+      WHERE subject_id = $1
+      ORDER BY created_at ASC
+    `, [row.subject_id]);
+
+    const availableTopics = topicsRes.rows.map((t, idx) => ({
+      id: t.id,
+      name: t.name,
+      code: `TOP-${String(idx + 1).padStart(2, '0')}`,
+    }));
+
     res.json({
       success: true,
       data: {
@@ -934,6 +949,7 @@ teacherRouter.get('/assignments/:id', async (req: Request, res: Response<APIResp
         subject: { id: row.subject_id, name: row.subject_name, code: row.subject_code },
         academicGroup: { id: row.academic_group_id, name: row.group_name },
         topic: { id: row.topic_id, name: row.topic_name },
+        availableTopics,
       },
     });
   } catch (error) {
@@ -988,12 +1004,15 @@ teacherRouter.get('/assignments/:id/questions', async (req: Request, res: Respon
         q.id,
         q.assignment_id,
         q.topic_id,
+        q.title,
         q.question_text,
         q.option_a,
         q.option_b,
         q.option_c,
         q.option_d,
         q.correct_option,
+        q.allocated_marks,
+        q.image_url,
         q.sort_order,
         q.solution_rationale,
         t.name as topic_name
@@ -1007,12 +1026,15 @@ teacherRouter.get('/assignments/:id/questions', async (req: Request, res: Respon
       success: true,
       data: questionsRes.rows.map(q => ({
         id: q.id,
+        title: q.title || '',
         questionText: q.question_text,
         optionA: q.option_a,
         optionB: q.option_b,
         optionC: q.option_c,
         optionD: q.option_d,
         correctOption: q.correct_option,
+        allocatedMarks: parseFloat(q.allocated_marks) || 1.0,
+        imageUrl: q.image_url || null,
         sortOrder: q.sort_order,
         solutionRationale: q.solution_rationale || '',
         topicId: q.topic_id,
@@ -1034,6 +1056,19 @@ teacherRouter.post('/assignments/:id/questions', async (req: Request, res: Respo
       return;
     }
 
+    // Guardrail US-038: Check if students have already started submitting
+    const subCheck = await query('SELECT count(*)::int as count FROM submissions WHERE assignment_id = $1', [id]);
+    if (subCheck.rows[0]?.count > 0) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'ACTIVE_SUBMISSIONS_EXIST',
+          message: 'Cannot modify MCQ questions after student submissions have commenced (US-038).'
+        }
+      });
+      return;
+    }
+
     // Get assignment topic
     const asgRes = await query('SELECT topic_id FROM assignments WHERE id = $1', [id]);
     const defaultTopicId = asgRes.rows[0]?.topic_id;
@@ -1046,25 +1081,31 @@ teacherRouter.post('/assignments/:id/questions', async (req: Request, res: Respo
       const qId = q.id || `mcq_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
       const topicId = q.topicId || defaultTopicId;
       const cleanOption = ['A', 'B', 'C', 'D'].includes(q.correctOption?.toUpperCase()) ? q.correctOption.toUpperCase() : 'A';
+      const cleanMarks = Number(q.allocatedMarks) > 0 ? Number(q.allocatedMarks) : 1.00;
+      const cleanTitle = q.title ? String(q.title).trim() : null;
+      const cleanImageUrl = q.imageUrl ? String(q.imageUrl).trim() : null;
 
       await query(`
         INSERT INTO mcq_questions (
-          id, assignment_id, topic_id, question_text,
+          id, assignment_id, topic_id, title, question_text,
           option_a, option_b, option_c, option_d,
-          correct_option, sort_order, solution_rationale
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          correct_option, allocated_marks, sort_order, solution_rationale, image_url
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       `, [
         qId,
         id,
         topicId,
+        cleanTitle,
         q.questionText || `Question ${i + 1}`,
-        q.optionA || 'Option A',
-        q.optionB || 'Option B',
-        q.optionC || 'Option C',
-        q.optionD || 'Option D',
+        q.optionA || '',
+        q.optionB || '',
+        q.optionC || '',
+        q.optionD || '',
         cleanOption,
+        cleanMarks,
         i + 1,
         q.solutionRationale || null,
+        cleanImageUrl,
       ]);
     }
 
@@ -1078,7 +1119,7 @@ teacherRouter.post('/assignments/:id/questions', async (req: Request, res: Respo
       data: {
         savedCount: questions.length,
         isPublished: Boolean(isPublished),
-        message: 'MCQ questions saved and assessment configured successfully.',
+        message: isPublished ? 'Assessment published successfully.' : 'Draft questions saved successfully.',
       },
     });
   } catch (error) {
