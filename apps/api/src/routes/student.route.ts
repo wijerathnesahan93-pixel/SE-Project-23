@@ -401,15 +401,22 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
       VALUES ($1, $2, $3, 'GRADED', 1, $4, $5, $6, NOW(), NOW(), NOW())
     `, [subId, id, studentId, earnedMarks, percentage.toFixed(2), feedbackNote]);
 
-    // Insert answers into mcq_submission_answers
-    for (const rec of evaluationRecords) {
-      if (rec.selectedOption !== 'NONE') {
-        const ansId = `ans_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        await query(`
-          INSERT INTO mcq_submission_answers (id, submission_id, question_id, selected_option, is_correct)
-          VALUES ($1, $2, $3, $4, $5)
-        `, [ansId, subId, rec.questionId, rec.selectedOption, rec.isCorrect]);
-      }
+    // Bulk insert answers into mcq_submission_answers in a single batch query
+    const validRecords = evaluationRecords.filter((r) => r.selectedOption !== 'NONE');
+    if (validRecords.length > 0) {
+      const values: any[] = [];
+      const valueClauses = validRecords.map((rec, i) => {
+        const offset = i * 5;
+        const ansId = `ans_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        values.push(ansId, subId, rec.questionId, rec.selectedOption, rec.isCorrect);
+        return `(${offset + 1}, ${offset + 2}, ${offset + 3}, ${offset + 4}, ${offset + 5})`;
+      });
+
+      await query(
+        `INSERT INTO mcq_submission_answers (id, submission_id, question_id, selected_option, is_correct)
+         VALUES ${valueClauses.join(', ')}`,
+        values
+      );
     }
 
     res.json({

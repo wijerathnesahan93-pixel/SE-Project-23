@@ -403,21 +403,13 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
         ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true;
       `, [`sga_${Date.now()}`, userId, classId, yearId]);
 
-      // Auto-enroll newly created student into all subjects belonging to that class cohort
-      const cohortSubjects = await query(`
-        SELECT DISTINCT subject_id 
-        FROM teacher_assignments 
-        WHERE academic_group_id = $1
-      `, [classId]);
-
-      for (const cs of cohortSubjects.rows) {
-        const seId = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-        await query(`
-          INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-          VALUES ($1, $2, $3, $4)
-          ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
-        `, [seId, userId, cs.subject_id, yearId]);
-      }
+      // Auto-enroll newly created student into all subjects belonging to that class cohort in a single atomic SQL query
+      await query(`
+        INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+        SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
+        FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
+        ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
+      `, [userId, yearId, classId]);
     } else if (role === 'PARENT' && linkedStudentId) {
       await query(`
         INSERT INTO parent_student_links (id, parent_id, student_id)
@@ -851,29 +843,39 @@ adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunct
       const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
       const yearId = yrRes.rows[0]?.id || 'ay_2026';
 
-      for (const subjId of selectedSubjectIds) {
-        const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-        await query(`
-          INSERT INTO teacher_assignments (id, subject_id, academic_group_id, academic_year_id)
-          VALUES ($1, $2, $3, $4)
-          ON CONFLICT DO NOTHING;
-        `, [assignId, subjId, groupId, yearId]);
+      // Batch fetch subjects and batch insert teacher_assignments instead of loop
+      const sInfo = await query(
+        `SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = ANY($1)`,
+        [selectedSubjectIds]
+      );
 
-        const sInfo = await query(`SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = $1`, [subjId]);
-        if (sInfo.rows[0]) {
-          initialSubjects.push({
-            id: sInfo.rows[0].id,
-            name: sInfo.rows[0].name,
-            code: sInfo.rows[0].code,
-            keyStage: sInfo.rows[0].key_stage,
-            examBoard: sInfo.rows[0].exam_board,
-            pathway: sInfo.rows[0].pathway,
-            assignmentId: assignId,
-            teacherId: null,
-            teacherName: null,
-            teacherEmail: null,
-          });
-        }
+      const assignValues: any[] = [];
+      const assignClauses = sInfo.rows.map((s, idx) => {
+        const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        const offset = idx * 4;
+        assignValues.push(assignId, s.id, groupId, yearId);
+        initialSubjects.push({
+          id: s.id,
+          name: s.name,
+          code: s.code,
+          keyStage: s.key_stage,
+          examBoard: s.exam_board,
+          pathway: s.pathway,
+          assignmentId: assignId,
+          teacherId: null,
+          teacherName: null,
+          teacherEmail: null,
+        });
+        return `(${offset + 1}, ${offset + 2}, ${offset + 3}, ${offset + 4})`;
+      });
+
+      if (assignClauses.length > 0) {
+        await query(
+          `INSERT INTO teacher_assignments (id, subject_id, academic_group_id, academic_year_id)
+           VALUES ${assignClauses.join(', ')}
+           ON CONFLICT DO NOTHING`,
+          assignValues
+        );
       }
     }
 

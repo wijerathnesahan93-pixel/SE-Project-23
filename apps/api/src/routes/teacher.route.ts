@@ -235,78 +235,94 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
 
     const topics = topicsRes.rows;
 
-    // For each topic, fetch subtopics and attached materials from DB
-    const formattedTopics = await Promise.all(
-      topics.map(async (topic) => {
-        const subtopicsRes = await query(`
-          SELECT id, name
-          FROM subtopics
-          WHERE topic_id = $1
-          ORDER BY name ASC
-        `, [topic.id]);
+    // Batch fetch subtopics, materials, and files in 3 queries instead of N*M*K nested queries
+    const topicIds = topics.map((t) => t.id);
+    let formattedTopics: any[] = [];
 
-        const subtopics = subtopicsRes.rows;
+    if (topicIds.length > 0) {
+      // 1. Batch fetch subtopics for all topics
+      const subtopicsRes = await query(
+        `SELECT id, topic_id, name
+        FROM subtopics
+        WHERE topic_id = ANY($1)
+        ORDER BY name ASC`,
+        [topicIds]
+      );
+      const subtopics = subtopicsRes.rows;
+      const subtopicIds = subtopics.map((s) => s.id);
 
-        // Attach learning materials to each subtopic
-        const subtopicsWithMaterials = await Promise.all(
-          subtopics.map(async (st) => {
-            const matRes = await query(`
-              SELECT m.id, m.title, m.description, m.created_at
-              FROM learning_materials m
-              WHERE m.subtopic_id = $1
-              ORDER BY m.created_at DESC
-            `, [st.id]);
+      // 2. Batch fetch materials for all subtopics
+      const materialsRes = subtopicIds.length > 0 ? await query(
+        `SELECT m.id, m.subtopic_id, m.title, m.description, m.created_at
+        FROM learning_materials m
+        WHERE m.subtopic_id = ANY($1)
+        ORDER BY m.created_at DESC`,
+        [subtopicIds]
+      ) : { rows: [] };
+      const materials = materialsRes.rows;
+      const materialIds = materials.map((m) => m.id);
 
-            const materials = matRes.rows;
+      // 3. Batch fetch files for all materials
+      const filesRes = materialIds.length > 0 ? await query(
+        `SELECT id, material_id, file_name, file_url, file_size_bytes, mime_type
+        FROM learning_material_files
+        WHERE material_id = ANY($1)`,
+        [materialIds]
+      ) : { rows: [] };
 
-            // Fetch files for materials
-            const materialsWithFiles = await Promise.all(
-              materials.map(async (mat) => {
-                const filesRes = await query(`
-                  SELECT id, file_name, file_url, file_size_bytes, mime_type
-                  FROM learning_material_files
-                  WHERE material_id = $1
-                `, [mat.id]);
+      // In-memory indexing
+      const filesByMaterial: Record<string, any[]> = {};
+      filesRes.rows.forEach((f) => {
+        if (!filesByMaterial[f.material_id]) filesByMaterial[f.material_id] = [];
+        filesByMaterial[f.material_id].push({
+          id: f.id,
+          fileName: f.file_name,
+          fileUrl: f.file_url,
+          fileSizeBytes: parseInt(f.file_size_bytes, 10) || 0,
+          fileSizeFormatted: `${((parseInt(f.file_size_bytes, 10) || 0) / (1024 * 1024)).toFixed(1)} MB`,
+          mimeType: f.mime_type,
+        });
+      });
 
-                const files = filesRes.rows;
+      const materialsBySubtopic: Record<string, any[]> = {};
+      materials.forEach((m) => {
+        if (!materialsBySubtopic[m.subtopic_id]) materialsBySubtopic[m.subtopic_id] = [];
+        materialsBySubtopic[m.subtopic_id].push({
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          created_at: m.created_at,
+          files: filesByMaterial[m.id] || [],
+        });
+      });
 
-                return {
-                  ...mat,
-                  files: files.map(f => ({
-                    id: f.id,
-                    fileName: f.file_name,
-                    fileUrl: f.file_url,
-                    fileSizeBytes: parseInt(f.file_size_bytes, 10) || 0,
-                    fileSizeFormatted: `${((parseInt(f.file_size_bytes, 10) || 0) / (1024 * 1024)).toFixed(1)} MB`,
-                    mimeType: f.mime_type,
-                  })),
-                };
-              })
-            );
+      const subtopicsByTopic: Record<string, any[]> = {};
+      subtopics.forEach((st) => {
+        if (!subtopicsByTopic[st.topic_id]) subtopicsByTopic[st.topic_id] = [];
+        const mats = materialsBySubtopic[st.id] || [];
+        subtopicsByTopic[st.topic_id].push({
+          id: st.id,
+          name: st.name,
+          materials: mats,
+          materialsCount: mats.length,
+        });
+      });
 
-            return {
-              id: st.id,
-              name: st.name,
-              materials: materialsWithFiles,
-              materialsCount: materialsWithFiles.length,
-            };
-          })
-        );
-
-        const totalFiles = subtopicsWithMaterials.reduce(
-          (sum, st) => sum + st.materials.reduce((fSum: number, m: any) => fSum + m.files.length, 0),
+      formattedTopics = topics.map((topic) => {
+        const sts = subtopicsByTopic[topic.id] || [];
+        const totalFiles = sts.reduce(
+          (sum: number, st: any) => sum + st.materials.reduce((fSum: number, m: any) => fSum + m.files.length, 0),
           0
         );
-
         return {
           id: topic.id,
           name: topic.name,
-          subtopicsCount: subtopicsWithMaterials.length,
+          subtopicsCount: sts.length,
           filesCount: totalFiles,
-          subtopics: subtopicsWithMaterials,
+          subtopics: sts,
         };
-      })
-    );
+      });
+    }
 
     // Apply search filter if provided
     let finalTopics = formattedTopics;
@@ -314,7 +330,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       const q = search.trim().toLowerCase();
       finalTopics = formattedTopics.filter(t =>
         t.name.toLowerCase().includes(q) ||
-        t.subtopics.some(st =>
+        t.subtopics.some((st: any) =>
           st.name.toLowerCase().includes(q) ||
           st.materials.some((m: any) => m.title.toLowerCase().includes(q))
         )
@@ -1154,58 +1170,75 @@ teacherRouter.get('/assignments/:id/submissions', async (req: Request, res: Resp
       ORDER BY s.created_at ASC
     `, [id]);
 
-    // Fetch latest submission version & files for each submission
-    const formattedSubs = await Promise.all(
-      subsRes.rows.map(async (row) => {
-        const verRes = await query(`
-          SELECT sv.id, sv.submitted_at, sv.teacher_feedback, sv.awarded_mark, sv.percentage
-          FROM submission_versions sv
-          WHERE sv.submission_id = $1
-          ORDER BY sv.attempt_number DESC
-          LIMIT 1
-        `, [row.submission_id]);
+    // Batch fetch latest versions and files using DISTINCT ON instead of per-submission N+1 queries
+    const subIds = subsRes.rows.map((r) => r.submission_id);
+    const verBySub: Record<string, any> = {};
+    const filesByVer: Record<string, any[]> = {};
 
-        const ver = verRes.rows[0];
+    if (subIds.length > 0) {
+      // 1. Batch fetch latest attempt version for each submission in 1 query
+      const verRes = await query(
+        `SELECT DISTINCT ON (sv.submission_id)
+          sv.id, sv.submission_id, sv.submitted_at, sv.teacher_feedback, sv.awarded_mark, sv.percentage
+        FROM submission_versions sv
+        WHERE sv.submission_id = ANY($1)
+        ORDER BY sv.submission_id, sv.attempt_number DESC`,
+        [subIds]
+      );
 
-        let files: any[] = [];
-        if (ver) {
-          const filesRes = await query(`
-            SELECT id, file_name, file_url, file_size_bytes, mime_type
-            FROM submission_files
-            WHERE submission_version_id = $1
-          `, [ver.id]);
-          files = filesRes.rows.map(f => ({
+      const versionIds: string[] = [];
+      verRes.rows.forEach((v) => {
+        verBySub[v.submission_id] = v;
+        versionIds.push(v.id);
+      });
+
+      // 2. Batch fetch files for all those versions in 1 query
+      if (versionIds.length > 0) {
+        const filesRes = await query(
+          `SELECT id, submission_version_id, file_name, file_url, file_size_bytes, mime_type
+          FROM submission_files
+          WHERE submission_version_id = ANY($1)`,
+          [versionIds]
+        );
+
+        filesRes.rows.forEach((f) => {
+          if (!filesByVer[f.submission_version_id]) filesByVer[f.submission_version_id] = [];
+          filesByVer[f.submission_version_id].push({
             id: f.id,
             fileName: f.file_name,
             fileUrl: f.file_url,
             fileSizeBytes: parseInt(f.file_size_bytes, 10) || 1048576,
             fileSizeFormatted: `${((parseInt(f.file_size_bytes, 10) || 1048576) / (1024 * 1024)).toFixed(1)} MB`,
-          }));
-        }
+          });
+        });
+      }
+    }
 
-        const fullName = `${row.first_name} ${row.last_name}`.trim();
-        const initials = `${row.first_name[0] || 'S'}${row.last_name[0] || 'T'}`.toUpperCase();
-        const studentCode = `[LPF-ST-${row.student_id.slice(-4).toUpperCase()}]`;
+    const formattedSubs = subsRes.rows.map((row) => {
+      const ver = verBySub[row.submission_id];
+      const files = ver ? filesByVer[ver.id] || [] : [];
+      const fullName = `${row.first_name} ${row.last_name}`.trim();
+      const initials = `${row.first_name[0] || 'S'}${row.last_name[0] || 'T'}`.toUpperCase();
+      const studentCode = `[LPF-ST-${row.student_id.slice(-4).toUpperCase()}]`;
 
-        return {
-          id: row.submission_id,
-          student: {
-            id: row.student_id,
-            fullName,
-            initials,
-            studentCode,
-            email: row.student_email,
-          },
-          status: row.status, // 'SUBMITTED' | 'GRADED'
-          submittedAt: ver?.submitted_at || new Date().toISOString(),
-          awardedMark: row.final_score !== null ? parseFloat(row.final_score) : (ver?.awarded_mark !== null ? parseFloat(ver?.awarded_mark) : null),
-          percentage: row.final_percentage !== null ? parseFloat(row.final_percentage) : (ver?.percentage !== null ? parseFloat(ver?.percentage) : null),
-          feedback: row.final_feedback || ver?.teacher_feedback || '',
-          submittedFile: files[0] || null,
-          studentNote: 'Coursework submission attached for evaluation.',
-        };
-      })
-    );
+      return {
+        id: row.submission_id,
+        student: {
+          id: row.student_id,
+          fullName,
+          initials,
+          studentCode,
+          email: row.student_email,
+        },
+        status: row.status, // 'SUBMITTED' | 'GRADED'
+        submittedAt: ver?.submitted_at || new Date().toISOString(),
+        awardedMark: row.final_score !== null ? parseFloat(row.final_score) : (ver?.awarded_mark !== null ? parseFloat(ver?.awarded_mark) : null),
+        percentage: row.final_percentage !== null ? parseFloat(row.final_percentage) : (ver?.percentage !== null ? parseFloat(ver?.percentage) : null),
+        feedback: row.final_feedback || ver?.teacher_feedback || '',
+        submittedFile: files[0] || null,
+        studentNote: 'Coursework submission attached for evaluation.',
+      };
+    });
 
     let items = formattedSubs;
     if (search && typeof search === 'string' && search.trim() !== '') {
