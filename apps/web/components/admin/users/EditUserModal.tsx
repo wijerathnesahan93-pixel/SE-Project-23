@@ -173,9 +173,9 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                 onChange={(e) => setAllocation(e.target.value)}
                 placeholder={
                   role === 'STUDENT'
-                    ? 'e.g. 2026 Combined Maths Batch'
+                    ? 'e.g. Year 101-A (IGCSE)'
                     : role === 'TEACHER'
-                    ? 'e.g. Combined Mathematics'
+                    ? 'e.g. Cambridge Mathematics (0580)'
                     : role === 'PARENT'
                     ? 'e.g. LPF-ST-0284'
                     : 'e.g. Full System Governance'

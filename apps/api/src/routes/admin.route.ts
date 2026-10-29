@@ -276,7 +276,7 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
       let allocSecondary: string | undefined = undefined;
 
       if (u.role === 'STUDENT') {
-        allocPrimary = u.group_name ? `${u.level_name || 'Academic'} - ${u.group_name}` : '2026 A/L Combined Stream';
+        allocPrimary = u.group_name ? `${u.level_name || 'Academic'} - ${u.group_name}` : 'Unassigned (No Class Enrolled)';
         if (u.rfid_card_uid) {
           allocSecondary = `RFID UID: ${u.rfid_card_uid}`;
         }
@@ -455,7 +455,7 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
         lastName,
         email: cleanEmail,
         role,
-        allocationPrimary: allocationPrimary || '2026 A/L Combined Stream',
+        allocationPrimary: allocationPrimary || (role === 'STUDENT' ? 'Unassigned (No Class Enrolled)' : 'Institutional Member'),
         allocationSecondary: qrToken ? `Digital QR: ${qrToken}` : (allocationSecondary || undefined),
         status: 'ACTIVE',
         createdAt: new Date().toISOString(),
