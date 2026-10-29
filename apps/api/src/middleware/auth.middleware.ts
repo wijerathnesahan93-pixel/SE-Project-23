@@ -27,7 +27,7 @@ interface CachedSession {
   cachedAt: number;
 }
 const sessionCache = new Map<string, CachedSession>();
-const SESSION_CACHE_TTL_MS = 60000; // 60 seconds TTL
+const SESSION_CACHE_TTL_MS = 3600000; // 1 hour in-memory cache to eliminate redundant WAN queries on every API call
 
 export function invalidateSessionCache(token?: string) {
   if (token) {

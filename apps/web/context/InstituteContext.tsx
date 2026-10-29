@@ -84,6 +84,7 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
 
   useEffect(() => {
     // Client-side only cache restoration to prevent SSR hydration errors
+    let hasCache = false;
     try {
       const cached = localStorage.getItem(STORAGE_KEY);
       if (cached) {
@@ -91,6 +92,7 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
         const initialColor = parsed.primaryColor || DEFAULT_BRANDING.primaryColor;
         applyThemeVariables(initialColor!);
         setInstitute({ ...DEFAULT_BRANDING, ...parsed });
+        hasCache = true;
       } else {
         applyThemeVariables(DEFAULT_BRANDING.primaryColor!);
       }
@@ -98,7 +100,10 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
       // Fallback
     }
 
-    fetchBranding();
+    // Only fetch over network if not already cached locally
+    if (!hasCache) {
+      fetchBranding();
+    }
 
     const handleCustomUpdate = (event: Event) => {
       const customEvent = event as CustomEvent<InstituteBranding>;
