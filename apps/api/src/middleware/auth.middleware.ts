@@ -20,6 +20,24 @@ declare global {
   }
 }
 
+// In-memory cache for verified session tokens to prevent 200ms network round-trip on every single API request
+interface CachedSession {
+  isRevoked: boolean;
+  expiresAt: number;
+  cachedAt: number;
+}
+const sessionCache = new Map<string, CachedSession>();
+const SESSION_CACHE_TTL_MS = 60000; // 60 seconds TTL
+
+export function invalidateSessionCache(token?: string) {
+  if (token) {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    sessionCache.delete(tokenHash);
+  } else {
+    sessionCache.clear();
+  }
+}
+
 export async function requireAuth(
   req: Request,
   res: Response<APIResponse>,
@@ -54,16 +72,13 @@ export async function requireAuth(
   try {
     const decoded = jwt.verify(token, jwtSecret) as AuthenticatedUser;
 
-    // Check token revocation against PostgreSQL user_sessions
+    // Fast In-Memory Check before remote DB query
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const sessionRes = await query(
-      'SELECT is_revoked, expires_at FROM user_sessions WHERE token_hash = $1 LIMIT 1',
-      [tokenHash]
-    );
+    const now = Date.now();
+    const cached = sessionCache.get(tokenHash);
 
-    if (sessionRes.rows.length > 0) {
-      const session = sessionRes.rows[0];
-      if (session.is_revoked) {
+    if (cached && now - cached.cachedAt < SESSION_CACHE_TTL_MS) {
+      if (cached.isRevoked) {
         res.status(401).json({
           success: false,
           error: {
@@ -73,7 +88,7 @@ export async function requireAuth(
         });
         return;
       }
-      if (new Date(session.expires_at) < new Date()) {
+      if (cached.expiresAt < now) {
         res.status(401).json({
           success: false,
           error: {
@@ -82,6 +97,44 @@ export async function requireAuth(
           },
         });
         return;
+      }
+    } else {
+      // Check token revocation against PostgreSQL user_sessions
+      const sessionRes = await query(
+        'SELECT is_revoked, expires_at FROM user_sessions WHERE token_hash = $1 LIMIT 1',
+        [tokenHash]
+      );
+
+      if (sessionRes.rows.length > 0) {
+        const session = sessionRes.rows[0];
+        const expTime = new Date(session.expires_at).getTime();
+
+        sessionCache.set(tokenHash, {
+          isRevoked: session.is_revoked,
+          expiresAt: expTime,
+          cachedAt: now,
+        });
+
+        if (session.is_revoked) {
+          res.status(401).json({
+            success: false,
+            error: {
+              code: 'TOKEN_REVOKED',
+              message: 'Session has been revoked. Please sign in again.',
+            },
+          });
+          return;
+        }
+        if (expTime < now) {
+          res.status(401).json({
+            success: false,
+            error: {
+              code: 'SESSION_EXPIRED',
+              message: 'Your session has expired. Please sign in again.',
+            },
+          });
+          return;
+        }
       }
     }
 

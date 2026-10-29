@@ -14,8 +14,9 @@ export const pool = connectionString
   ? new Pool({
       connectionString,
       ssl: isCloudDb ? { rejectUnauthorized: false } : false,
-      max: 20,
-      idleTimeoutMillis: 30000,
+      max: 10,
+      min: 2, // Keep 2 warm connections alive to eliminate TLS connection latency
+      idleTimeoutMillis: 120000, // 2 minutes idle timeout
       connectionTimeoutMillis: 10000,
     })
   : new Pool({

@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { UserRole, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
-import { requireAuth, AuthenticatedUser } from '../middleware/auth.middleware';
+import { requireAuth, AuthenticatedUser, invalidateSessionCache } from '../middleware/auth.middleware';
 import { loginRateLimiter, resetLoginAttempts } from '../middleware/rateLimit.middleware';
 
 export const authRouter = Router();
@@ -15,6 +15,14 @@ function getJwtSecret(): string {
     throw new Error('FATAL SECURITY ERROR: JWT_SECRET environment variable is missing.');
   }
   return secret;
+}
+
+// In-memory cache for institutional branding to prevent 200ms latency on every page load
+let cachedInstitute: { data: any; cachedAt: number } | null = null;
+const INSTITUTE_CACHE_TTL_MS = 60000;
+
+export function clearInstituteCache() {
+  cachedInstitute = null;
 }
 
 // POST /api/v1/auth/login (US-001, US-004, US-005)
@@ -145,6 +153,8 @@ authRouter.post('/logout', requireAuth, async (req: Request, res: Response<APIRe
       const token = authHeader.split(' ')[1];
       const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
+      invalidateSessionCache(token);
+
       // Revoke session in user_sessions
       await query(
         `UPDATE user_sessions 
@@ -184,6 +194,15 @@ authRouter.get('/me', requireAuth, (req: Request, res: Response<APIResponse>): v
 // GET /api/v1/auth/institute (Public endpoint for global institutional branding & login screen)
 authRouter.get('/institute', async (_req: Request, res: Response<APIResponse>): Promise<void> => {
   try {
+    const now = Date.now();
+    if (cachedInstitute && now - cachedInstitute.cachedAt < INSTITUTE_CACHE_TTL_MS) {
+      res.json({
+        success: true,
+        data: cachedInstitute.data,
+      });
+      return;
+    }
+
     const instRes = await query(`
       SELECT id, name, logo_url, primary_color, address, telephone, hotline, email, website, motto
       FROM institute_settings
@@ -198,20 +217,24 @@ authRouter.get('/institute', async (_req: Request, res: Response<APIResponse>): 
       motto: 'Inspiring Academic Excellence, Fostering Global Competence',
     };
 
+    const data = {
+      id: inst.id,
+      name: inst.name,
+      logoUrl: inst.logo_url,
+      primaryColor: inst.primary_color || '#7655C9',
+      address: inst.address,
+      telephone: inst.telephone,
+      hotline: inst.hotline,
+      email: inst.email,
+      website: inst.website,
+      motto: inst.motto,
+    };
+
+    cachedInstitute = { data, cachedAt: now };
+
     res.json({
       success: true,
-      data: {
-        id: inst.id,
-        name: inst.name,
-        logoUrl: inst.logo_url,
-        primaryColor: inst.primary_color || '#7655C9',
-        address: inst.address,
-        telephone: inst.telephone,
-        hotline: inst.hotline,
-        email: inst.email,
-        website: inst.website,
-        motto: inst.motto,
-      },
+      data,
     });
   } catch (error: any) {
     res.status(500).json({
