@@ -9,6 +9,9 @@ dotenv.config();
 
 const { Client } = pkg;
 
+const connectionString = process.env.DATABASE_URL;
+const isCloudDb = !!(connectionString && !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1'));
+
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_PORT = parseInt(process.env.DB_PORT || '5432', 10);
 const DB_USER = process.env.DB_USER || 'postgres';
@@ -16,67 +19,91 @@ const DB_PASSWORD = process.env.DB_PASSWORD || 'postgres';
 const TARGET_DB = process.env.DB_NAME || 'lms_se_project';
 
 async function runMigration() {
-  console.log('================================================================');
-  console.log(`[Database Migration] Connecting to PostgreSQL on ${DB_HOST}:${DB_PORT}...`);
-  console.log(`[Target Database] ${TARGET_DB}`);
-  console.log('================================================================');
+  let dbClient: InstanceType<typeof Client>;
 
-  // Step 1: Connect to default 'postgres' database to verify/create target database
-  const rootClient = new Client({
-    host: DB_HOST,
-    port: DB_PORT,
-    user: DB_USER,
-    password: DB_PASSWORD,
-    database: 'postgres',
-  });
+  if (connectionString && isCloudDb) {
+    console.log('================================================================');
+    console.log('[Database Migration] Connecting to Cloud Database (Supabase/Neon)...');
+    console.log('================================================================');
 
-  try {
-    await rootClient.connect();
-    console.log('[1/4] Connected to PostgreSQL root server successfully.');
+    dbClient = new Client({
+      connectionString,
+      ssl: { rejectUnauthorized: false },
+    });
 
-    // Check if database exists
-    const checkDbRes = await rootClient.query(
-      "SELECT 1 FROM pg_database WHERE datname = $1",
-      [TARGET_DB]
-    );
-
-    if (checkDbRes.rowCount === 0) {
-      console.log(`[1/4] Database "${TARGET_DB}" does not exist. Creating...`);
-      await rootClient.query(`CREATE DATABASE "${TARGET_DB}"`);
-      console.log(`[1/4] Database "${TARGET_DB}" created successfully.`);
-    } else {
-      console.log(`[1/4] Database "${TARGET_DB}" already exists.`);
+    try {
+      await dbClient.connect();
+      console.log('[1/3] Connected to Cloud Database successfully.');
+    } catch (err: any) {
+      console.error('[Cloud DB Connection Error]:', err.message);
+      process.exit(1);
     }
-  } catch (err: any) {
-    console.error('[Error in Root Connection]:', err.message);
-    process.exit(1);
-  } finally {
-    await rootClient.end();
+  } else {
+    console.log('================================================================');
+    console.log(`[Database Migration] Connecting to Local PostgreSQL on ${DB_HOST}:${DB_PORT}...`);
+    console.log(`[Target Database] ${TARGET_DB}`);
+    console.log('================================================================');
+
+    // Step 1: Connect to default 'postgres' database to verify/create target database
+    const rootClient = new Client({
+      host: DB_HOST,
+      port: DB_PORT,
+      user: DB_USER,
+      password: DB_PASSWORD,
+      database: 'postgres',
+    });
+
+    try {
+      await rootClient.connect();
+      console.log('[1/4] Connected to PostgreSQL root server successfully.');
+
+      const checkDbRes = await rootClient.query(
+        "SELECT 1 FROM pg_database WHERE datname = $1",
+        [TARGET_DB]
+      );
+
+      if (checkDbRes.rowCount === 0) {
+        console.log(`[1/4] Database "${TARGET_DB}" does not exist. Creating...`);
+        await rootClient.query(`CREATE DATABASE "${TARGET_DB}"`);
+        console.log(`[1/4] Database "${TARGET_DB}" created successfully.`);
+      } else {
+        console.log(`[1/4] Database "${TARGET_DB}" already exists.`);
+      }
+    } catch (err: any) {
+      console.error('[Error in Root Connection]:', err.message);
+      process.exit(1);
+    } finally {
+      await rootClient.end();
+    }
+
+    dbClient = new Client({
+      host: DB_HOST,
+      port: DB_PORT,
+      user: DB_USER,
+      password: DB_PASSWORD,
+      database: TARGET_DB,
+    });
+
+    try {
+      await dbClient.connect();
+      console.log(`[2/4] Connected to database "${TARGET_DB}".`);
+    } catch (err: any) {
+      console.error('[Target DB Connection Error]:', err.message);
+      process.exit(1);
+    }
   }
 
-  // Step 2: Connect directly to TARGET_DB
-  const dbClient = new Client({
-    host: DB_HOST,
-    port: DB_PORT,
-    user: DB_USER,
-    password: DB_PASSWORD,
-    database: TARGET_DB,
-  });
-
   try {
-    await dbClient.connect();
-    console.log(`[2/4] Connected to database "${TARGET_DB}".`);
-
-    // Step 3: Read and execute schema.sql
+    // Step: Read and execute schema.sql
     const schemaPath = path.resolve(__dirname, 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
 
-    console.log('[3/4] Executing Master Schema DDL (33 Tables)...');
+    console.log('[2/3] Executing Master Schema DDL (33 Tables)...');
     await dbClient.query(schemaSql);
-    console.log('[3/4] Master Schema executed successfully. All 33 tables verified.');
+    console.log('[2/3] Master Schema executed successfully. All 33 tables verified.');
 
-    // Step 4: Seed initial data
-    console.log('[4/4] Seeding initial academic structure, institute settings, and demo users...');
+    // Step: Seed initial data
+    console.log('[3/3] Seeding initial academic structure, institute settings, and demo users...');
 
     // 4.1 Institute Settings
     await dbClient.query(`
@@ -198,7 +225,7 @@ async function runMigration() {
       ON CONFLICT (topic_id, name) DO NOTHING;
     `);
 
-    console.log('[4/4] Seed data inserted successfully.');
+    console.log('[3/3] Seed data inserted successfully.');
 
     // Count created tables
     const tableCountRes = await dbClient.query(`
@@ -209,10 +236,9 @@ async function runMigration() {
     `);
 
     console.log('================================================================');
-    console.log(`[SUCCESS] PostgreSQL Database "${TARGET_DB}" is fully operational!`);
-    console.log(`Total Tables Created in "${TARGET_DB}": ${tableCountRes.rowCount}`);
+    console.log(`[SUCCESS] PostgreSQL Database is fully operational!`);
+    console.log(`Total Tables Created: ${tableCountRes.rowCount}`);
     console.log('================================================================');
-    console.log('Tables:');
     tableCountRes.rows.forEach((r, idx) => {
       console.log(`  ${String(idx + 1).padStart(2, '0')}. ${r.table_name}`);
     });
