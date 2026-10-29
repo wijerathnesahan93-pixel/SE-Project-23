@@ -421,8 +421,24 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
       await query(`
         INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
         VALUES ($1, $2, $3, $4, TRUE)
-        ON CONFLICT (student_id, academic_group_id, academic_year_id) DO NOTHING;
+        ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true;
       `, [`sga_${Date.now()}`, userId, classId, yearId]);
+
+      // Auto-enroll newly created student into all subjects belonging to that class cohort
+      const cohortSubjects = await query(`
+        SELECT DISTINCT subject_id 
+        FROM teacher_assignments 
+        WHERE academic_group_id = $1
+      `, [classId]);
+
+      for (const cs of cohortSubjects.rows) {
+        const seId = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await query(`
+          INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+          VALUES ($1, $2, $3, $4)
+          ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
+        `, [seId, userId, cs.subject_id, yearId]);
+      }
     } else if (role === 'PARENT' && linkedStudentId) {
       await query(`
         INSERT INTO parent_student_links (id, parent_id, student_id)
@@ -995,7 +1011,7 @@ adminRouter.post('/classes/:id/enrol', async (req: Request, res: Response, next:
     await query(`
       INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
       VALUES ($1, $2, $3, $4, true)
-      ON CONFLICT (student_id, academic_group_id, academic_year_id) DO UPDATE SET is_active = true
+      ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true
     `, [sgaId, studentId, id, yearId]);
 
     // Auto-enroll new student into all subjects belonging to that class cohort

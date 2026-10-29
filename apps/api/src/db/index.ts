@@ -15,9 +15,11 @@ export const pool = connectionString
       connectionString,
       ssl: isCloudDb ? { rejectUnauthorized: false } : false,
       max: 10,
-      min: 2, // Keep 2 warm connections alive to eliminate TLS connection latency
-      idleTimeoutMillis: 120000, // 2 minutes idle timeout
-      connectionTimeoutMillis: 10000,
+      min: 0, // Never keep idle connections against PgBouncer pooler
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 20000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10000,
     })
   : new Pool({
       host: process.env.DB_HOST || '127.0.0.1',
