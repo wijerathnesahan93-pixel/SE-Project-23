@@ -12,6 +12,7 @@
     "dev:api": "npm --workspace @lpf/api run dev",
     "dev:web": "npm --workspace @lpf/web run dev",
     "db:migrate": "npm --workspace @lpf/api run migrate",
+    "db:fresh": "npm --workspace @lpf/api run db:fresh",
     "build": "npm run build --workspaces",
     "build:api": "npm --workspace @lpf/api run build",
     "build:web": "npm --workspace @lpf/web run build",
