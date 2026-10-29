@@ -70,7 +70,21 @@ export default function InstituteProfilePage() {
 
       if (res.success && res.data) {
         if (res.data.institute) {
-          setProfile(res.data.institute);
+          const inst = res.data.institute;
+          setProfile({
+            ...inst,
+            name: inst.name || '',
+            registrationNumber: inst.registrationNumber || '',
+            motto: inst.motto || '',
+            address: inst.address || '',
+            telephone: inst.telephone || '',
+            hotline: inst.hotline || '',
+            email: inst.email || '',
+            website: inst.website || '',
+            signatoryName: inst.signatoryName || '',
+            signatoryTitle: inst.signatoryTitle || '',
+            activeAcademicYearId: inst.activeAcademicYearId || '',
+          });
         }
         if (Array.isArray(res.data.academicYears)) {
           setAcademicYears(res.data.academicYears);

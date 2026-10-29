@@ -43,7 +43,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
             <input
               type="text"
               required
-              value={data.signatoryName}
+              value={data.signatoryName ?? ''}
               onChange={(e) => onChange('signatoryName', e.target.value)}
               placeholder="e.g. Dr. K. Liyanage"
               className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
@@ -57,7 +57,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
             <input
               type="text"
               required
-              value={data.signatoryTitle}
+              value={data.signatoryTitle ?? ''}
               onChange={(e) => onChange('signatoryTitle', e.target.value)}
               placeholder="e.g. Director of Academic Affairs & Examinations"
               className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
@@ -72,7 +72,7 @@ export const InstituteSignatoryCard: React.FC<InstituteSignatoryCardProps> = ({
           </label>
           <div className="relative">
             <select
-              value={data.activeAcademicYearId}
+              value={data.activeAcademicYearId ?? ''}
               onChange={(e) => onChange('activeAcademicYearId', e.target.value)}
               className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all cursor-pointer"
             >

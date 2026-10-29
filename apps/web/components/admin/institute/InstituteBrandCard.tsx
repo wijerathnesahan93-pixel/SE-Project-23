@@ -347,7 +347,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             <input
               type="text"
               required
-              value={data.name}
+              value={data.name ?? ''}
               onChange={(e) => onChange('name', e.target.value)}
               placeholder="e.g. LPF Academy of Higher Education"
               className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm font-semibold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] transition-all"
@@ -368,7 +368,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
               <input
                 type="text"
                 required
-                value={data.registrationNumber}
+                value={data.registrationNumber ?? ''}
                 onChange={(e) => onChange('registrationNumber', e.target.value)}
                 placeholder="e.g. W/GA/2021/489 (LK-042)"
                 className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-mono font-bold text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all"
@@ -382,7 +382,7 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
             </label>
             <input
               type="text"
-              value={data.motto}
+              value={data.motto ?? ''}
               onChange={(e) => onChange('motto', e.target.value)}
               placeholder="e.g. Inspiring Excellence, Fostering Innovation"
               className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)] transition-all italic"
