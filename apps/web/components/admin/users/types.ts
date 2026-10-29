@@ -9,7 +9,7 @@ export interface UserAccount {
   lastName: string;
   email: string;
   role: UserRoleType;
-  allocationPrimary: string; // e.g. "2026 A/L Combined Stream", "Combined Mathematics", "Linked to: Kavindi Perera", "Full System Governance"
+  allocationPrimary: string; // e.g. "Year 10-A (Cambridge IGCSE)", "Combined Mathematics", "Linked to: Kavindi Perera", "Full System Governance"
   allocationSecondary?: string; // e.g. "RFID UID: 8849-2041-A", "Assigned: 2026 Combined, Revision", "Single Child Relationship", "Primary Super Admin"
   status: UserStatusType;
   rfidUid?: string;

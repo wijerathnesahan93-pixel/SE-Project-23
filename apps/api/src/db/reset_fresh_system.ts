@@ -112,10 +112,10 @@ async function resetFreshSystem() {
       ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_teacher_subject_group;
       ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_class_subject_year;
       ALTER TABLE teacher_assignments ADD CONSTRAINT uq_class_subject_year UNIQUE (academic_group_id, subject_id, academic_year_id);
-    );
+    `);
 
     // 1.9 student_group_assignments constraint
-    await client.query(
+    await client.query(`
       ALTER TABLE student_group_assignments DROP CONSTRAINT IF EXISTS uq_student_group_year;
       ALTER TABLE student_group_assignments DROP CONSTRAINT IF EXISTS uq_student_year_group;
       ALTER TABLE student_group_assignments ADD CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id);

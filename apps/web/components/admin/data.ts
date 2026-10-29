@@ -81,8 +81,8 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
 ];
 
 export const DEFAULT_ADMIN_USER: AdminUserProfile = {
-  initials: 'AD',
-  fullName: 'A. Dharmasiri',
+  initials: 'SA',
+  fullName: 'System Administrator',
   roleTitle: 'System Administrator',
   portalRole: 'Admin',
 };
