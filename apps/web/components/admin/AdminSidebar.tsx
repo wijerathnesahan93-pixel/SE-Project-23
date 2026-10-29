@@ -77,7 +77,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       <div className="flex flex-col">
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-4 sm:px-5 border-b border-[#EAE7F0]">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0" suppressHydrationWarning>
             {institute.logoUrl ? (
               <div className="h-12 w-12 max-h-[48px] max-w-[48px] flex items-center justify-center shrink-0">
                 <img

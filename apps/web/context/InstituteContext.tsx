@@ -42,24 +42,8 @@ const InstituteContext = createContext<InstituteContextType>({
 });
 
 export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [institute, setInstitute] = useState<InstituteBranding>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = localStorage.getItem(STORAGE_KEY);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          const initialColor = parsed.primaryColor || DEFAULT_BRANDING.primaryColor;
-          applyThemeVariables(initialColor!);
-          return { ...DEFAULT_BRANDING, ...parsed };
-        }
-      } catch {
-        // Fallback to default branding if parsing fails
-      }
-      applyThemeVariables(DEFAULT_BRANDING.primaryColor!);
-    }
-    return DEFAULT_BRANDING;
-  });
-
+  // Always initialize with DEFAULT_BRANDING on both server and initial client render to prevent hydration mismatches
+  const [institute, setInstitute] = useState<InstituteBranding>(DEFAULT_BRANDING);
   const [isLoading, setIsLoading] = useState(false);
 
   const fetchBranding = useCallback(async () => {
@@ -99,6 +83,21 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
+    // Client-side only cache restoration to prevent SSR hydration errors
+    try {
+      const cached = localStorage.getItem(STORAGE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        const initialColor = parsed.primaryColor || DEFAULT_BRANDING.primaryColor;
+        applyThemeVariables(initialColor!);
+        setInstitute({ ...DEFAULT_BRANDING, ...parsed });
+      } else {
+        applyThemeVariables(DEFAULT_BRANDING.primaryColor!);
+      }
+    } catch {
+      // Fallback
+    }
+
     fetchBranding();
 
     const handleCustomUpdate = (event: Event) => {
