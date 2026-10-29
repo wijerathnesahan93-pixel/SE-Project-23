@@ -1,3 +1,10 @@
+import dns from 'node:dns';
+
+// Force IPv4-first resolution to prevent IPv6 timeouts on Sri Lankan ISP connections
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {}
+
 import pkg from 'pg';
 import dotenv from 'dotenv';
 import path from 'path';

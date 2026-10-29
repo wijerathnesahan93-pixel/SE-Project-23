@@ -1,3 +1,8 @@
+import dns from 'node:dns';
+
+// Force IPv4 first DNS lookup to prevent Sri Lanka ISP (SLT/Dialog/Mobitel) IPv6 connection timeouts on Supabase WAN
+dns.setDefaultResultOrder('ipv4first');
+
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
