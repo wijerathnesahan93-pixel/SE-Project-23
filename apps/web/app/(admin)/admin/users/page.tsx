@@ -15,7 +15,7 @@ import {
   UserStats,
 } from '@/components/admin/users';
 import { AdminUserProfile } from '@/components/admin/types';
-import { fetchAPI } from '@/lib/api';
+import { fetchAPI, getCachedApiResponse, setCachedApiResponse, invalidateApiCache } from '@/lib/api';
 import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
 import { Plus, UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
 
@@ -75,9 +75,21 @@ export default function UserManagementPage() {
     }, 4000);
   };
 
-  // 1. Fetch real users from backend PostgreSQL on load
+  // 1. Fetch real users from backend PostgreSQL on load (SWR caching pattern)
   const loadUsers = async () => {
-    setLoading(true);
+    const cached = getCachedApiResponse<any>('/admin/users');
+    if (cached?.data?.users) {
+      setUsersList(cached.data.users);
+      if (cached.data.stats) {
+        setStats(cached.data.stats);
+      } else {
+        calculateStats(cached.data.users);
+      }
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const res = await fetchAPI<any>('/admin/users');
       if (res.success && res.data && Array.isArray(res.data.users)) {
@@ -87,6 +99,7 @@ export default function UserManagementPage() {
         } else {
           calculateStats(res.data.users);
         }
+        setCachedApiResponse('/admin/users', res);
       }
     } catch (err: any) {
       console.error('Failed to load users:', err);
@@ -95,13 +108,24 @@ export default function UserManagementPage() {
     }
   };
 
-  // 2. Fetch classes and subjects for dropdown selection
+  // 2. Fetch classes and subjects for dropdown selection (with instant cache)
   const loadAuxiliaryData = async () => {
     try {
+      const cachedClasses = getCachedApiResponse<any>('/admin/classes');
+      const cachedSubjects = getCachedApiResponse<any>('/admin/subjects');
+
+      if (cachedClasses?.data?.cohorts) {
+        setClassesList(cachedClasses.data.cohorts);
+      }
+      if (cachedSubjects?.data?.subjects) {
+        setSubjectsList(cachedSubjects.data.subjects);
+      }
+
       const [clsRes, subRes] = await Promise.all([
-        fetchAPI<any>('/admin/classes'),
-        fetchAPI<any>('/admin/subjects'),
+        cachedClasses ? Promise.resolve(cachedClasses) : fetchAPI<any>('/admin/classes'),
+        cachedSubjects ? Promise.resolve(cachedSubjects) : fetchAPI<any>('/admin/subjects'),
       ]);
+
       if (clsRes.success && Array.isArray(clsRes.data?.cohorts)) {
         setClassesList(clsRes.data.cohorts);
       }

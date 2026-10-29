@@ -12,92 +12,71 @@ adminRouter.use((req, res, next) => { if (req.query.preview === 'true' && proces
 
 // ============================================================================
 // 1. GET /api/v1/admin/dashboard-overview
-// Real-time fresh data for the Admin Dashboard
+// Real-time fresh data for the Admin Dashboard (High Performance Parallel Aggregation)
 // ============================================================================
 adminRouter.get('/dashboard-overview', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // 1. Live counts by role from users table
-    const userCountsQuery = await query(`
-      SELECT role, count(*)::int as count 
-      FROM users 
-      WHERE is_active = true 
-      GROUP BY role;
-    `);
-    const countsMap: Record<string, number> = { STUDENT: 0, TEACHER: 0, PARENT: 0, ADMIN: 0 };
-    userCountsQuery.rows.forEach((r) => {
-      countsMap[r.role] = r.count;
-    });
+    // 1. Execute unified metrics, group attendance, and audit logs concurrently in parallel
+    const [metricsRes, groupsQuery, auditQuery] = await Promise.all([
+      query(`
+        SELECT
+          (SELECT json_object_agg(role, count) FROM (SELECT role, count(*)::int as count FROM users WHERE is_active = true GROUP BY role) r) as user_counts,
+          (SELECT count(*)::int FROM academic_groups) as total_groups,
+          (SELECT row_to_json(ay) FROM (SELECT y.year_name, t.name as term_name FROM academic_years y LEFT JOIN academic_terms t ON t.academic_year_id = y.id WHERE y.is_active = true ORDER BY t.created_at ASC LIMIT 1) ay) as active_period,
+          (SELECT row_to_json(inst) FROM (SELECT name, email, address FROM institute_settings LIMIT 1) inst) as institute,
+          (SELECT count(DISTINCT parent_id)::int FROM parent_student_links) as linked_parents,
+          (SELECT count(*)::int FROM users WHERE role = 'PARENT' AND is_active = true) as total_parents,
+          (SELECT count(DISTINCT teacher_id)::int FROM teacher_assignments) as allocated_teachers,
+          (SELECT count(*)::int FROM users WHERE role = 'TEACHER' AND is_active = true) as total_teachers
+      `),
+      query(`
+        SELECT 
+          g.id,
+          l.custom_name as level_name,
+          g.custom_name as group_name,
+          COUNT(DISTINCT CASE WHEN u.is_active = true THEN sga.student_id END)::int as student_count,
+          COUNT(DISTINCT CASE WHEN ar.status = 'PRESENT' AND u.is_active = true THEN ar.student_id END)::int as present_count
+        FROM academic_groups g
+        JOIN academic_levels l ON g.academic_level_id = l.id
+        LEFT JOIN student_group_assignments sga ON sga.academic_group_id = g.id AND sga.is_active = true
+        LEFT JOIN users u ON u.id = sga.student_id AND u.is_active = true
+        LEFT JOIN attendance_records ar ON ar.student_id = sga.student_id AND ar.date = CURRENT_DATE
+        GROUP BY g.id, l.custom_name, g.custom_name
+        ORDER BY l.custom_name ASC, g.custom_name ASC;
+      `),
+      query(`
+        SELECT a.id, a.action, a.entity, a.details, a.created_at,
+               u.first_name, u.last_name, u.role
+        FROM audit_logs a
+        LEFT JOIN users u ON u.id = a.user_id
+        ORDER BY a.created_at DESC
+        LIMIT 5;
+      `)
+    ]);
 
-    // 2. Academic Groups Count
-    const groupsCountQuery = await query(`SELECT count(*)::int as count FROM academic_groups;`);
-    const totalGroups = groupsCountQuery.rows[0]?.count || 0;
+    const m = metricsRes.rows[0] || {};
+    const rawCounts = m.user_counts || {};
+    const countsMap: Record<string, number> = {
+      STUDENT: rawCounts.STUDENT || 0,
+      TEACHER: rawCounts.TEACHER || 0,
+      PARENT: rawCounts.PARENT || 0,
+      ADMIN: rawCounts.ADMIN || 0,
+    };
 
-    // 3. Active Year and Term
-    const activePeriodQuery = await query(`
-      SELECT y.year_name, t.name as term_name
-      FROM academic_years y
-      LEFT JOIN academic_terms t ON t.academic_year_id = y.id
-      WHERE y.is_active = true
-      ORDER BY t.created_at ASC
-      LIMIT 1;
-    `);
-    const activeYearName = activePeriodQuery.rows[0]?.year_name || 'Academic Year 2026';
-    const activeTermName = activePeriodQuery.rows[0]?.term_name || 'Term 1';
+    const totalGroups = m.total_groups || 0;
+    const activeYearName = m.active_period?.year_name || 'Academic Year 2026';
+    const activeTermName = m.active_period?.term_name || 'Term 1';
+    const institute = m.institute || { name: 'LPF Academy Dehiwala' };
 
-    // 4. Institute Info
-    const instituteQuery = await query(`SELECT name, email, address FROM institute_settings LIMIT 1;`);
-    const institute = instituteQuery.rows[0] || { name: 'LPF Academy Dehiwala' };
-
-    // 5. Parent-Student Link Percentage
-    const parentLinkQuery = await query(`
-      SELECT 
-        COUNT(DISTINCT parent_id)::int as linked_parents,
-        (SELECT COUNT(*)::int FROM users WHERE role = 'PARENT' AND is_active = true) as total_parents
-      FROM parent_student_links;
-    `);
-    const totalParents = parentLinkQuery.rows[0]?.total_parents || 0;
-    const linkedParents = parentLinkQuery.rows[0]?.linked_parents || 0;
+    const totalParents = m.total_parents || 0;
+    const linkedParents = m.linked_parents || 0;
     const parentLinkedPct = totalParents > 0 ? Math.round((linkedParents / totalParents) * 1000) / 10 : 0;
 
-    // 6. Teacher Allocation Percentage
-    const teacherAllocQuery = await query(`
-      SELECT 
-        COUNT(DISTINCT teacher_id)::int as allocated_teachers,
-        (SELECT COUNT(*)::int FROM users WHERE role = 'TEACHER' AND is_active = true) as total_teachers
-      FROM teacher_assignments;
-    `);
-    const totalTeachers = teacherAllocQuery.rows[0]?.total_teachers || 0;
-    const allocatedTeachers = teacherAllocQuery.rows[0]?.allocated_teachers || 0;
+    const totalTeachers = m.total_teachers || 0;
+    const allocatedTeachers = m.allocated_teachers || 0;
     const teacherAllocPct = totalTeachers > 0 ? Math.round((allocatedTeachers / totalTeachers) * 1000) / 10 : 0;
 
-    // 7. Academic Groups with Real Enrollment and Real Attendance
-    const groupsQuery = await query(`
-      SELECT 
-        g.id,
-        l.custom_name as level_name,
-        g.custom_name as group_name,
-        COUNT(DISTINCT CASE WHEN u.is_active = true THEN sga.student_id END)::int as student_count,
-        COUNT(DISTINCT CASE WHEN ar.status = 'PRESENT' AND u.is_active = true THEN ar.student_id END)::int as present_count
-      FROM academic_groups g
-      JOIN academic_levels l ON g.academic_level_id = l.id
-      LEFT JOIN student_group_assignments sga ON sga.academic_group_id = g.id AND sga.is_active = true
-      LEFT JOIN users u ON u.id = sga.student_id AND u.is_active = true
-      LEFT JOIN attendance_records ar ON ar.student_id = sga.student_id AND ar.date = CURRENT_DATE
-      GROUP BY g.id, l.custom_name, g.custom_name
-      ORDER BY l.custom_name ASC, g.custom_name ASC;
-    `);
-
-    // 8. Recent Real Activities (from audit_logs or recent user registrations)
-    const auditQuery = await query(`
-      SELECT a.id, a.action, a.entity, a.details, a.created_at,
-             u.first_name, u.last_name, u.role
-      FROM audit_logs a
-      LEFT JOIN users u ON u.id = a.user_id
-      ORDER BY a.created_at DESC
-      LIMIT 5;
-    `);
-
-    let recentActivities = auditQuery.rows.map((a) => ({
+    let recentActivities = auditQuery.rows.map((a: any) => ({
       id: a.id,
       title: a.action.replace(/_/g, ' '),
       subtitle: a.details ? JSON.stringify(a.details) : `${a.entity} action by ${a.first_name || 'Admin'}`,
@@ -112,7 +91,7 @@ adminRouter.get('/dashboard-overview', async (req: Request, res: Response, next:
         ORDER BY created_at DESC
         LIMIT 4;
       `);
-      recentActivities = recentUsersQuery.rows.map((u) => ({
+      recentActivities = recentUsersQuery.rows.map((u: any) => ({
         id: u.id,
         title: `User Account Registered`,
         subtitle: `${u.first_name} ${u.last_name} (${u.email}) - ${u.role}`,
@@ -242,14 +221,14 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
 
     sql += ` ORDER BY u.created_at DESC;`;
 
-    const result = await query(sql, params);
-
-    // Stats counts by role
-    const statsQuery = await query(`
-      SELECT role, is_active, count(*)::int as count
-      FROM users
-      GROUP BY role, is_active;
-    `);
+    const [result, statsQuery] = await Promise.all([
+      query(sql, params),
+      query(`
+        SELECT role, is_active, count(*)::int as count
+        FROM users
+        GROUP BY role, is_active;
+      `),
+    ]);
 
     const stats = {
       studentsActive: 0,
@@ -686,27 +665,33 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
 
     const groups = groupsRes.rows;
 
-    const cohorts = await Promise.all(
-      groups.map(async (grp, idx) => {
-        // Fetch terms for this class cohort
-        const termsRes = await query(`
-          SELECT 
+    const groupIds = groups.map((g) => g.id);
+    const termsByGroup: Record<string, any[]> = {};
+    const studentsByGroup: Record<string, any[]> = {};
+    const subjectsByGroup: Record<string, any[]> = {};
+
+    if (groupIds.length > 0) {
+      // Parallel batch query instead of N+1 sequential round-trips
+      const [termsRes, studentsRes, subjectsRes] = await Promise.all([
+        query(
+          `SELECT 
             id,
+            academic_group_id,
             name as term_name,
-            COALESCE(cycle_code, 'Cycle Code: ' || COALESCE($1, 'CLS') || '-T' || ROW_NUMBER() OVER()) as cycle_code,
+            COALESCE(cycle_code, 'Cycle Code: Term ' || ROW_NUMBER() OVER(PARTITION BY academic_group_id ORDER BY start_date ASC)) as cycle_code,
             TO_CHAR(start_date, 'DD Mon YYYY') || ' - ' || TO_CHAR(end_date, 'DD Mon YYYY') as date_range,
             COALESCE(date_note, 'Term Opening to Vacation') as date_note,
             COALESCE(status, 'in-progress') as status,
             COALESCE(is_current_session, false) as is_current_session,
-            ROW_NUMBER() OVER() as term_number
+            ROW_NUMBER() OVER(PARTITION BY academic_group_id ORDER BY start_date ASC) as term_number
           FROM academic_terms
-          WHERE academic_group_id = $2
-          ORDER BY start_date ASC
-        `, [grp.class_code, grp.id]);
-
-        // Fetch enrolled students (strictly active students)
-        const studentsRes = await query(`
-          SELECT 
+          WHERE academic_group_id = ANY($1)
+          ORDER BY start_date ASC`,
+          [groupIds]
+        ),
+        query(
+          `SELECT 
+            sga.academic_group_id,
             u.id,
             u.first_name,
             u.last_name,
@@ -716,37 +701,13 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
           FROM student_group_assignments sga
           JOIN users u ON u.id = sga.student_id AND u.is_active = true
           LEFT JOIN attendance_student_mappings m ON m.student_id = u.id AND m.is_active = true
-          WHERE sga.academic_group_id = $1 AND sga.is_active = true
-          ORDER BY sga.created_at DESC
-        `, [grp.id]);
-
-        const colors = ['purple', 'indigo', 'pink', 'blue'];
-        const students = studentsRes.rows.map((s, sIdx) => ({
-          id: s.id,
-          userCode: `LPF-ST-${s.id.replace(/[^0-9]/g, '').slice(-4) || String(1000 + sIdx)}`,
-          firstName: s.first_name,
-          lastName: s.last_name,
-          email: s.email,
-          rfidUid: s.rfid_uid,
-          status: s.status,
-          initials: `${s.first_name?.[0] || ''}${s.last_name?.[0] || ''}`.toUpperCase(),
-          avatarBg: colors[sIdx % colors.length] || 'purple',
-        }));
-
-        const terms = termsRes.rows.map((t) => ({
-          id: t.id,
-          termNumber: Number(t.term_number),
-          termName: t.term_name,
-          cycleCode: t.cycle_code,
-          dateRange: t.date_range,
-          dateNote: t.date_note,
-          status: t.status,
-          isCurrentSession: t.is_current_session,
-        }));
-
-        // Fetch subjects allocated to this class cohort
-        const subjectsRes = await query(`
-          SELECT 
+          WHERE sga.academic_group_id = ANY($1) AND sga.is_active = true
+          ORDER BY sga.created_at DESC`,
+          [groupIds]
+        ),
+        query(
+          `SELECT 
+            ta.academic_group_id,
             s.id,
             s.name,
             s.code,
@@ -760,11 +721,45 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
           FROM teacher_assignments ta
           JOIN subjects s ON s.id = ta.subject_id
           LEFT JOIN users u ON u.id = ta.teacher_id
-          WHERE ta.academic_group_id = $1
-          ORDER BY s.name ASC;
-        `, [grp.id]);
+          WHERE ta.academic_group_id = ANY($1)
+          ORDER BY s.name ASC`,
+          [groupIds]
+        ),
+      ]);
 
-        const subjects = subjectsRes.rows.map((s) => ({
+      termsRes.rows.forEach((t) => {
+        if (!termsByGroup[t.academic_group_id]) termsByGroup[t.academic_group_id] = [];
+        termsByGroup[t.academic_group_id].push({
+          id: t.id,
+          termNumber: Number(t.term_number),
+          termName: t.term_name,
+          cycleCode: t.cycle_code,
+          dateRange: t.date_range,
+          dateNote: t.date_note,
+          status: t.status,
+          isCurrentSession: t.is_current_session,
+        });
+      });
+
+      const colors = ['purple', 'indigo', 'pink', 'blue'];
+      studentsRes.rows.forEach((s, sIdx) => {
+        if (!studentsByGroup[s.academic_group_id]) studentsByGroup[s.academic_group_id] = [];
+        studentsByGroup[s.academic_group_id].push({
+          id: s.id,
+          userCode: `LPF-ST-${s.id.replace(/[^0-9]/g, '').slice(-4) || String(1000 + sIdx)}`,
+          firstName: s.first_name,
+          lastName: s.last_name,
+          email: s.email,
+          rfidUid: s.rfid_uid,
+          status: s.status,
+          initials: `${s.first_name?.[0] || ''}${s.last_name?.[0] || ''}`.toUpperCase(),
+          avatarBg: colors[sIdx % colors.length] || 'purple',
+        });
+      });
+
+      subjectsRes.rows.forEach((s) => {
+        if (!subjectsByGroup[s.academic_group_id]) subjectsByGroup[s.academic_group_id] = [];
+        subjectsByGroup[s.academic_group_id].push({
           id: s.id,
           name: s.name,
           code: s.code,
@@ -775,26 +770,32 @@ adminRouter.get('/classes', async (req: Request, res: Response, next: NextFuncti
           teacherId: s.teacher_id,
           teacherName: s.teacher_name?.trim() ? s.teacher_name : null,
           teacherEmail: s.teacher_email || null,
-        }));
+        });
+      });
+    }
 
-        return {
-          id: grp.id,
-          classCode: grp.class_code,
-          name: grp.name,
-          stream: grp.stream,
-          levelName: grp.level_name,
-          cambridgeStage: grp.cambridge_stage,
-          yearGroup: grp.year_group,
-          enrolledCount: students.length,
-          termsSummary: terms.length > 0 ? `Term ${terms.map((_t, i) => i + 1).join(', ')}` : 'No Terms Yet',
-          badgeText: `C${idx + 1}`,
-          badgeColor: grp.badge_color || (idx % 2 === 0 ? 'purple' : 'amber'),
-          terms,
-          students,
-          subjects,
-        };
-      })
-    );
+    const cohorts = groups.map((grp, idx) => {
+      const terms = termsByGroup[grp.id] || [];
+      const students = studentsByGroup[grp.id] || [];
+      const subjects = subjectsByGroup[grp.id] || [];
+
+      return {
+        id: grp.id,
+        classCode: grp.class_code,
+        name: grp.name,
+        stream: grp.stream,
+        levelName: grp.level_name,
+        cambridgeStage: grp.cambridge_stage,
+        yearGroup: grp.year_group,
+        enrolledCount: students.length,
+        termsSummary: terms.length > 0 ? `Term ${terms.map((_t, i) => i + 1).join(', ')}` : 'No Terms Yet',
+        badgeText: `C${idx + 1}`,
+        badgeColor: grp.badge_color || (idx % 2 === 0 ? 'purple' : 'amber'),
+        terms,
+        students,
+        subjects,
+      };
+    });
 
     res.json({
       success: true,

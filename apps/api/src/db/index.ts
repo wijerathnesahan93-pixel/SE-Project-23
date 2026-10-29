@@ -14,12 +14,10 @@ export const pool = connectionString
   ? new Pool({
       connectionString,
       ssl: isCloudDb ? { rejectUnauthorized: false } : false,
-      max: 10,
-      min: 0, // Never keep idle connections against PgBouncer pooler
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 20000,
-      keepAlive: true,
-      keepAliveInitialDelayMillis: 10000,
+      max: 6,
+      min: 1, // Keep 1 warm connection so queries don't suffer 3s TLS handshake
+      idleTimeoutMillis: 20000,
+      connectionTimeoutMillis: 10000,
     })
   : new Pool({
       host: process.env.DB_HOST || '127.0.0.1',
@@ -32,16 +30,71 @@ export const pool = connectionString
       connectionTimeoutMillis: 5000,
     });
 
-pool.on('error', (err) => {
-  console.error('[PostgreSQL Pool Error]: Unexpected error on idle client', err);
+pool.on('error', (err: any) => {
+  // Catch idle client drops silently without crashing process
+  const code = err?.code || '';
+  if (code === 'ECONNRESET' || code === 'EPIPE') {
+    return;
+  }
+  console.warn('[PostgreSQL Pool]: Notice on idle socket', err?.message || err);
 });
 
-export async function query<T extends pkg.QueryResultRow = any>(text: string, params?: any[]): Promise<pkg.QueryResult<T>> {
-  const start = Date.now();
-  const res = await pool.query<T>(text, params);
-  const duration = Date.now() - start;
-  if (process.env.NODE_ENV === 'development') {
-    console.log('[DB Query]', { text: text.trim().substring(0, 100), duration: `${duration}ms`, rows: res.rowCount });
+function isTransientDbError(err: any): boolean {
+  if (!err) return false;
+  const msg = String(err.message || '').toLowerCase();
+  const code = String(err.code || '').toLowerCase();
+  const name = String(err.name || '').toLowerCase();
+
+  if (
+    msg.includes('connection terminated') ||
+    msg.includes('timeout') ||
+    msg.includes('closed') ||
+    msg.includes('econnreset') ||
+    msg.includes('epipe') ||
+    msg.includes('etimedout') ||
+    code === 'econnreset' ||
+    code === 'etimedout' ||
+    code === 'epipe' ||
+    name.includes('aggregateerror')
+  ) {
+    return true;
   }
-  return res;
+
+  if (Array.isArray(err.errors)) {
+    return err.errors.some((inner: any) => isTransientDbError(inner));
+  }
+
+  return false;
+}
+
+export async function query<T extends pkg.QueryResultRow = any>(
+  text: string,
+  params?: any[],
+  maxRetries = 2
+): Promise<pkg.QueryResult<T>> {
+  let attempt = 0;
+  while (attempt <= maxRetries) {
+    const start = Date.now();
+    try {
+      const res = await pool.query<T>(text, params);
+      const duration = Date.now() - start;
+      if (process.env.NODE_ENV === 'development') {
+        console.log('[DB Query]', {
+          text: text.trim().substring(0, 100),
+          duration: `${duration}ms`,
+          rows: res.rowCount,
+        });
+      }
+      return res;
+    } catch (err: any) {
+      attempt++;
+      if (attempt <= maxRetries && isTransientDbError(err)) {
+        console.warn(`[DB Query Retry] Attempt ${attempt} after transient error (${err.message || err.code || 'socket reset'}), retrying in 100ms...`);
+        await new Promise((r) => setTimeout(r, 100));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Query failed after max retries');
 }

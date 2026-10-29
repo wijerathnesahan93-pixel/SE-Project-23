@@ -22,7 +22,7 @@ async function resetFreshSystem() {
 
   const client = new Client({
     connectionString,
-    ssl: (connectionString.includes('localhost') || connectionString.includes('127.0.0.1')) ? false : { rejectUnauthorized: false },
+    ssl: (!connectionString || connectionString.includes('localhost') || connectionString.includes('127.0.0.1')) ? false : { rejectUnauthorized: false },
   });
 
   try {
