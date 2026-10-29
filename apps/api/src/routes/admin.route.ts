@@ -154,6 +154,149 @@ adminRouter.get('/dashboard-overview', async (req: Request, res: Response, next:
 });
 
 // ============================================================================
+// 1.5 GET /api/v1/admin/users-init-data
+// High-performance combined endpoint: fetches users, stats, classes & subjects in 1 request
+// ============================================================================
+adminRouter.get('/users-init-data', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const [usersResult, statsResult, cohortsResult, subjectsResult] = await Promise.all([
+      query(`
+        SELECT 
+          u.id, u.email, u.first_name, u.last_name, u.role, u.is_active, u.created_at,
+          rfid.rfid_card_uid, ag.custom_name as group_name, al.custom_name as level_name,
+          s_spec.name as specialization_name, s_spec.code as specialization_code,
+          (
+            SELECT STRING_AGG(DISTINCT s.name, ', ')
+            FROM teacher_assignments ta
+            JOIN subjects s ON s.id = ta.subject_id
+            WHERE ta.teacher_id = u.id
+          ) as teacher_subjects,
+          (
+            SELECT CONCAT(stu.first_name, ' ', stu.last_name)
+            FROM parent_student_links psl
+            JOIN users stu ON stu.id = psl.student_id
+            WHERE psl.parent_id = u.id
+            LIMIT 1
+          ) as linked_child_name
+        FROM users u
+        LEFT JOIN subjects s_spec ON s_spec.id = u.specialization_subject_id
+        LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        ORDER BY u.created_at DESC;
+      `),
+
+      query(`
+        SELECT role, is_active, count(*)::int as count
+        FROM users
+        GROUP BY role, is_active;
+      `),
+
+      query(`
+        SELECT 
+          g.id, g.custom_name as name,
+          COALESCE(g.class_code, 'LPF-CLS-' || SUBSTRING(g.id, 5, 2)) as class_code,
+          COALESCE(g.stream, 'General Primary') as stream,
+          COALESCE(l.custom_name, 'Cambridge International') as level_name,
+          COALESCE(g.cambridge_stage, 'ADVANCED') as cambridge_stage,
+          COALESCE(g.year_group, 'Year 12') as year_group,
+          COALESCE(g.badge_color, 'purple') as badge_color
+        FROM academic_groups g
+        LEFT JOIN academic_levels l ON l.id = g.academic_level_id
+        ORDER BY g.created_at ASC;
+      `),
+
+      query(`
+        SELECT s.id, s.name, s.code, s.key_stage, s.exam_board, s.pathway
+        FROM subjects s
+        ORDER BY s.name ASC;
+      `)
+    ]);
+
+    const stats = {
+      studentsActive: 0,
+      teachersActive: 0,
+      parentsActive: 0,
+      adminsActive: 0,
+    };
+    statsResult.rows.forEach((r) => {
+      if (r.is_active) {
+        if (r.role === 'STUDENT') stats.studentsActive = r.count;
+        if (r.role === 'TEACHER') stats.teachersActive = r.count;
+        if (r.role === 'PARENT') stats.parentsActive = r.count;
+        if (r.role === 'ADMIN') stats.adminsActive = r.count;
+      }
+    });
+
+    const mappedUsers = usersResult.rows.map((u) => {
+      const rolePrefix = u.role === 'STUDENT' ? 'ST' : u.role === 'TEACHER' ? 'T' : u.role === 'PARENT' ? 'P' : 'ADM';
+      let allocPrimary = 'Institutional Member';
+      let allocSecondary: string | undefined = undefined;
+
+      if (u.role === 'STUDENT') {
+        allocPrimary = u.group_name ? `${u.level_name || 'Academic'} - ${u.group_name}` : 'Unassigned (No Class Enrolled)';
+        if (u.rfid_card_uid) allocSecondary = `RFID UID: ${u.rfid_card_uid}`;
+      } else if (u.role === 'TEACHER') {
+        allocPrimary = u.specialization_name ? `${u.specialization_name} (${u.specialization_code || 'CAIE'})` : (u.teacher_subjects || 'General Faculty');
+        allocSecondary = 'Assigned Academic Staff';
+      } else if (u.role === 'PARENT') {
+        allocPrimary = u.linked_child_name ? `Parent of ${u.linked_child_name}` : 'Guardian Profile';
+        allocSecondary = 'Parent Relationship';
+      } else if (u.role === 'ADMIN') {
+        allocPrimary = 'Full System Governance';
+        allocSecondary = 'Primary Administrator';
+      }
+      if (!u.is_active) allocSecondary = 'Account Temporarily Suspended';
+
+      const userCode = `LPF-${rolePrefix}-${u.id.replace(/[^0-9]/g, '').slice(-4) || '1001'}`;
+
+      return {
+        id: u.id,
+        userCode,
+        firstName: u.first_name,
+        lastName: u.last_name,
+        email: u.email,
+        role: u.role,
+        status: u.is_active ? 'ACTIVE' : 'INACTIVE',
+        allocationPrimary: allocPrimary,
+        allocationSecondary: allocSecondary,
+        createdAt: u.created_at,
+        avatarBg: u.role === 'STUDENT' ? 'purple' : u.role === 'TEACHER' ? 'amber' : u.role === 'PARENT' ? 'emerald' : 'indigo',
+        initials: `${u.first_name?.[0] || ''}${u.last_name?.[0] || ''}`.toUpperCase(),
+      };
+    });
+
+    const mappedCohorts = cohortsResult.rows.map((grp, idx) => ({
+      id: grp.id,
+      classCode: grp.class_code,
+      name: grp.name,
+      stream: grp.stream,
+      levelName: grp.level_name,
+      cambridgeStage: grp.cambridge_stage,
+      yearGroup: grp.year_group,
+      badgeText: `C${idx + 1}`,
+      badgeColor: grp.badge_color || (idx % 2 === 0 ? 'purple' : 'amber'),
+      terms: [],
+      students: [],
+      subjects: [],
+    }));
+
+    res.json({
+      success: true,
+      data: {
+        users: mappedUsers,
+        stats,
+        cohorts: mappedCohorts,
+        subjects: subjectsResult.rows,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
 // 2. GET /api/v1/admin/users
 // Retrieve real users from PostgreSQL database with filters
 // ============================================================================

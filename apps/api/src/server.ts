@@ -12,6 +12,7 @@ import { adminRouter } from './routes/admin.route';
 import { teacherRouter } from './routes/teacher.route';
 import { studentRouter } from './routes/student.route';
 import { errorHandler } from './middleware/error.middleware';
+import { warmUpDatabase } from './db';
 
 dotenv.config({ path: '../../.env' });
 dotenv.config();
@@ -47,6 +48,7 @@ app.use(
       }
     },
     credentials: true,
+    maxAge: 86400, // Cache preflight OPTIONS requests for 24 hours
   })
 );
 
@@ -63,9 +65,10 @@ app.use(`${API_PREFIX}/student`, studentRouter);
 // Centralized Error Handling
 app.use(errorHandler);
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`[LPF IntelliLearn API] Running on http://localhost:${PORT}${API_PREFIX}`);
   console.log(`[Health Endpoint] http://localhost:${PORT}${API_PREFIX}/health`);
+  await warmUpDatabase();
 });
 
 export default app;

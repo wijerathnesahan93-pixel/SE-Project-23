@@ -105,3 +105,14 @@ export async function query<T extends pkg.QueryResultRow = any>(
   }
   throw new Error('Query failed after max retries');
 }
+
+export async function warmUpDatabase(): Promise<void> {
+  try {
+    console.log('[PostgreSQL Pool]: Pre-warming database connection to Supabase Mumbai...');
+    const start = Date.now();
+    await query('SELECT 1');
+    console.log(`[PostgreSQL Pool]: Primary connection successfully pre-warmed in ${Date.now() - start}ms!`);
+  } catch (err: any) {
+    console.warn('[PostgreSQL Pool]: Warmup notice:', err?.message || err);
+  }
+}

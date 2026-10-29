@@ -45,15 +45,30 @@ export default function UserManagementPage() {
   const [loading, setLoading] = useState(true);
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  // Users and auxiliary dropdown lists
-  const [usersList, setUsersList] = useState<UserAccount[]>([]);
-  const [classesList, setClassesList] = useState<any[]>([]);
-  const [subjectsList, setSubjectsList] = useState<any[]>([]);
-  const [stats, setStats] = useState<UserStats>({
-    studentsActive: 0,
-    teachersActive: 0,
-    parentsActive: 0,
-    adminsActive: 1,
+  // Users and auxiliary dropdown lists (hydrated from in-memory SWR cache for instant 0ms navigation)
+  const [usersList, setUsersList] = useState<UserAccount[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/users');
+    return Array.isArray(cached?.data?.users) ? cached.data.users : [];
+  });
+  const [classesList, setClassesList] = useState<any[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/classes');
+    return Array.isArray(cached?.data?.cohorts) ? cached.data.cohorts : [];
+  });
+  const [subjectsList, setSubjectsList] = useState<any[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/subjects');
+    return Array.isArray(cached?.data?.subjects) ? cached.data.subjects : [];
+  });
+  const [stats, setStats] = useState<UserStats>(() => {
+    const cached = getCachedApiResponse<any>('/admin/users');
+    if (cached?.data?.stats) {
+      return cached.data.stats;
+    }
+    return {
+      studentsActive: 0,
+      teachersActive: 0,
+      parentsActive: 0,
+      adminsActive: 1,
+    };
   });
 
   // Calculate stats from list
@@ -75,67 +90,62 @@ export default function UserManagementPage() {
     }, 4000);
   };
 
-  // 1. Fetch real users from backend PostgreSQL on load (SWR caching pattern)
-  const loadUsers = async () => {
-    const cached = getCachedApiResponse<any>('/admin/users');
-    if (cached?.data?.users) {
-      setUsersList(cached.data.users);
-      if (cached.data.stats) {
-        setStats(cached.data.stats);
+  // 1. Fetch all page data in a SINGLE combined HTTP request (Eliminating waterfall delays)
+  const loadPageData = async () => {
+    const cachedUsers = getCachedApiResponse<any>('/admin/users');
+    const cachedClasses = getCachedApiResponse<any>('/admin/classes');
+    const cachedSubjects = getCachedApiResponse<any>('/admin/subjects');
+
+    if (cachedUsers?.data?.users) {
+      setUsersList(cachedUsers.data.users);
+      if (cachedUsers.data.stats) {
+        setStats(cachedUsers.data.stats);
       } else {
-        calculateStats(cached.data.users);
+        calculateStats(cachedUsers.data.users);
       }
       setLoading(false);
     } else {
       setLoading(true);
     }
 
+    if (cachedClasses?.data?.cohorts) {
+      setClassesList(cachedClasses.data.cohorts);
+    }
+    if (cachedSubjects?.data?.subjects) {
+      setSubjectsList(cachedSubjects.data.subjects);
+    }
+
     try {
-      const res = await fetchAPI<any>('/admin/users');
-      if (res.success && res.data && Array.isArray(res.data.users)) {
-        setUsersList(res.data.users);
-        if (res.data.stats) {
-          setStats(res.data.stats);
-        } else {
-          calculateStats(res.data.users);
+      const res = await fetchAPI<any>('/admin/users-init-data');
+      if (res.success && res.data) {
+        const { users, stats: newStats, cohorts, subjects } = res.data;
+        if (Array.isArray(users)) {
+          setUsersList(users);
+          setCachedApiResponse('/admin/users', { success: true, data: { users, stats: newStats } });
         }
-        setCachedApiResponse('/admin/users', res);
+        if (newStats) {
+          setStats(newStats);
+        } else if (Array.isArray(users)) {
+          calculateStats(users);
+        }
+        if (Array.isArray(cohorts)) {
+          setClassesList(cohorts);
+          setCachedApiResponse('/admin/classes', { success: true, data: { cohorts } });
+        }
+        if (Array.isArray(subjects)) {
+          setSubjectsList(subjects);
+          setCachedApiResponse('/admin/subjects', { success: true, data: { subjects } });
+        }
       }
     } catch (err: any) {
-      console.error('Failed to load users:', err);
+      console.error('Failed to load user management init data:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  // 2. Fetch classes and subjects for dropdown selection (with instant cache)
-  const loadAuxiliaryData = async () => {
-    try {
-      const cachedClasses = getCachedApiResponse<any>('/admin/classes');
-      const cachedSubjects = getCachedApiResponse<any>('/admin/subjects');
-
-      if (cachedClasses?.data?.cohorts) {
-        setClassesList(cachedClasses.data.cohorts);
-      }
-      if (cachedSubjects?.data?.subjects) {
-        setSubjectsList(cachedSubjects.data.subjects);
-      }
-
-      const [clsRes, subRes] = await Promise.all([
-        cachedClasses ? Promise.resolve(cachedClasses) : fetchAPI<any>('/admin/classes'),
-        cachedSubjects ? Promise.resolve(cachedSubjects) : fetchAPI<any>('/admin/subjects'),
-      ]);
-
-      if (clsRes.success && Array.isArray(clsRes.data?.cohorts)) {
-        setClassesList(clsRes.data.cohorts);
-      }
-      if (subRes.success && Array.isArray(subRes.data?.subjects)) {
-        setSubjectsList(subRes.data.subjects);
-      }
-    } catch (err) {
-      console.warn('Failed to load classes or subjects for dropdowns:', err);
-    }
-  };
+  const loadUsers = loadPageData;
+  const loadAuxiliaryData = () => {};
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -164,8 +174,7 @@ export default function UserManagementPage() {
       }
     }
 
-    loadUsers();
-    loadAuxiliaryData();
+    loadPageData();
   }, []);
 
   const handleLogout = async () => {
@@ -352,8 +361,8 @@ export default function UserManagementPage() {
             </button>
           </div>
 
-          {/* 3. 4 User Statistics Cards */}
-          <UserStatsCards stats={stats} />
+          {/* 3. 4 User Statistics Cards (with shimmer skeleton during cold load) */}
+          <UserStatsCards stats={stats} loading={loading && usersList.length === 0} />
 
           {/* 4. Search & Filter Bar */}
           <UserFilterBar
