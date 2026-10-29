@@ -153,12 +153,12 @@ CREATE TABLE IF NOT EXISTS subject_enrollments (
 -- Teacher Assignments (US-018, US-027)
 CREATE TABLE IF NOT EXISTS teacher_assignments (
     id VARCHAR(36) PRIMARY KEY,
-    teacher_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    teacher_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE,
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
     academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_teacher_subject_group UNIQUE (teacher_id, subject_id, academic_group_id, academic_year_id)
+    CONSTRAINT uq_class_subject_year UNIQUE (academic_group_id, subject_id, academic_year_id)
 );
 
 -- ------------------------------------------------------------------------------

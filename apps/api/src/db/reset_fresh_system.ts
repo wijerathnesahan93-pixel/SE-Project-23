@@ -106,6 +106,14 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS credit_hours INT DEFAULT 4;
     `);
 
+    // 1.8 teacher_assignments (ensure teacher_id nullable & uq_class_subject_year)
+    await client.query(`
+      ALTER TABLE teacher_assignments ALTER COLUMN teacher_id DROP NOT NULL;
+      ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_teacher_subject_group;
+      ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_class_subject_year;
+      ALTER TABLE teacher_assignments ADD CONSTRAINT uq_class_subject_year UNIQUE (academic_group_id, subject_id, academic_year_id);
+    `);
+
     console.log('[2/5] All tables & columns verified 100%.');
 
     // Step 2: Clean out all previous mock / test data

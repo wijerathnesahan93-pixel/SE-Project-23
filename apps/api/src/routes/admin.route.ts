@@ -998,6 +998,22 @@ adminRouter.post('/classes/:id/enrol', async (req: Request, res: Response, next:
       ON CONFLICT (student_id, academic_group_id, academic_year_id) DO UPDATE SET is_active = true
     `, [sgaId, studentId, id, yearId]);
 
+    // Auto-enroll new student into all subjects belonging to that class cohort
+    const cohortSubjects = await query(`
+      SELECT DISTINCT subject_id 
+      FROM teacher_assignments 
+      WHERE academic_group_id = $1
+    `, [id]);
+
+    for (const cs of cohortSubjects.rows) {
+      const seId = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      await query(`
+        INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
+      `, [seId, studentId, cs.subject_id, yearId]);
+    }
+
     res.status(201).json({ success: true, message: 'Student enrolled successfully.' });
   } catch (err) {
     next(err);
@@ -1008,7 +1024,7 @@ adminRouter.post('/classes/:id/enrol', async (req: Request, res: Response, next:
 // 13. DELETE /api/v1/admin/classes/:id/unmap/:studentId
 // Unmap a student from a class cohort
 // ============================================================================
-adminRouter.delete('/classes/:id/unmap/:studentId', async (req: Request, res: Response, next: NextFunction) => {
+adminRouter.delete(['/classes/:id/unmap/:studentId', '/classes/:id/enrol/:studentId'], async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id, studentId } = req.params;
     await query(`
@@ -1363,9 +1379,25 @@ adminRouter.post('/classes/:id/subjects', async (req: Request, res: Response, ne
     await query(`
       INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
       VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (teacher_id, subject_id, academic_group_id, academic_year_id) 
-      DO UPDATE SET teacher_id = EXCLUDED.teacher_id;
+      ON CONFLICT (academic_group_id, subject_id, academic_year_id) 
+      DO UPDATE SET teacher_id = COALESCE(EXCLUDED.teacher_id, teacher_assignments.teacher_id);
     `, [assignId, teacherId || null, subjectId, academic_group_id, yearId]);
+
+    // Auto-enroll all currently enrolled students of this class cohort into this subject
+    const enrolledStudents = await query(`
+      SELECT student_id 
+      FROM student_group_assignments 
+      WHERE academic_group_id = $1 AND is_active = true
+    `, [academic_group_id]);
+
+    for (const row of enrolledStudents.rows) {
+      const seId = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      await query(`
+        INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
+      `, [seId, row.student_id, subjectId, yearId]);
+    }
 
     const sInfo = await query(`
       SELECT 
@@ -1376,8 +1408,8 @@ adminRouter.post('/classes/:id/subjects', async (req: Request, res: Response, ne
       FROM teacher_assignments ta
       JOIN subjects s ON s.id = ta.subject_id
       LEFT JOIN users u ON u.id = ta.teacher_id
-      WHERE ta.id = $1
-    `, [assignId]);
+      WHERE ta.academic_group_id = $1 AND ta.subject_id = $2 AND ta.academic_year_id = $3 LIMIT 1
+    `, [academic_group_id, subjectId, yearId]);
 
     res.status(201).json({
       success: true,
