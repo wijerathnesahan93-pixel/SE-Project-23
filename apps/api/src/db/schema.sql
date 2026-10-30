@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     action VARCHAR(100) NOT NULL,
     entity VARCHAR(100) NOT NULL,
-    entity_id VARCHAR(36),
+    entity_id VARCHAR(64),
     ip_address VARCHAR(45),
     details JSONB,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -348,7 +348,7 @@ CREATE TABLE IF NOT EXISTS attendance_student_mappings (
 
 -- Attendance Records (US-075, US-076, US-077, US-078)
 CREATE TABLE IF NOT EXISTS attendance_records (
-    id VARCHAR(36) PRIMARY KEY,
+    id VARCHAR(64) PRIMARY KEY,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     date DATE NOT NULL,
     status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'ABSENT')),

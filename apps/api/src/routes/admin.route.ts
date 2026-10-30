@@ -2089,7 +2089,7 @@ adminRouter.post('/attendance/mark', async (req: Request, res: Response, next: N
     const admissionNo = `LPF-ST-${studentId.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`;
 
     const targetDate = date && date !== 'today' ? date : null;
-    const recordId = `att_${studentId}_${Date.now()}`;
+    const recordId = `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
 
     // Check if attendance for this student was already recorded for target date
     const existingCheck = await query(`
@@ -2171,7 +2171,7 @@ adminRouter.post('/attendance/simulate-batch', async (req: Request, res: Respons
     for (let i = 0; i < studentIds.length; i++) {
       const sId = studentIds[i];
       const isPresent = i < presentCount;
-      const recordId = `att_${sId}_${date}`;
+      const recordId = `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
       const status = isPresent ? 'PRESENT' : 'ABSENT';
       const source = isPresent ? 'TAP_SIMULATOR' : 'SYSTEM';
       const remarks = isPresent ? 'Virtual Gate Tap Check-in' : 'Absent (No QR Scan)';
