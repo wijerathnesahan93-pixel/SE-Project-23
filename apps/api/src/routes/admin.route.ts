@@ -1207,29 +1207,50 @@ adminRouter.delete(['/classes/:id/unmap/:studentId', '/classes/:id/enrol/:studen
 // ============================================================================
 adminRouter.get('/parent-student-links', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // 1. Query links joined with users and academic group info
-    const linksRes = await query(`
-      SELECT 
-        psl.id AS link_id,
-        psl.created_at AS link_created_at,
-        p.id AS parent_id,
-        p.first_name AS parent_first_name,
-        p.last_name AS parent_last_name,
-        p.email AS parent_email,
-        s.id AS student_id,
-        s.first_name AS student_first_name,
-        s.last_name AS student_last_name,
-        s.email AS student_email,
-        ag.custom_name AS academic_group_name,
-        al.custom_name AS academic_level_name
-      FROM parent_student_links psl
-      JOIN users p ON p.id = psl.parent_id
-      JOIN users s ON s.id = psl.student_id
-      LEFT JOIN student_group_assignments sga ON sga.student_id = s.id AND sga.is_active = true
-      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
-      LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
-      ORDER BY psl.created_at DESC;
-    `);
+    // Parallel batch query for links, candidate parents & students, and academic classes
+    const [linksRes, candidatesRes, groupsRes] = await Promise.all([
+      query(`
+        SELECT 
+          psl.id AS link_id,
+          psl.created_at AS link_created_at,
+          p.id AS parent_id,
+          p.first_name AS parent_first_name,
+          p.last_name AS parent_last_name,
+          p.email AS parent_email,
+          s.id AS student_id,
+          s.first_name AS student_first_name,
+          s.last_name AS student_last_name,
+          s.email AS student_email,
+          ag.custom_name AS academic_group_name,
+          al.custom_name AS academic_level_name
+        FROM parent_student_links psl
+        JOIN users p ON p.id = psl.parent_id
+        JOIN users s ON s.id = psl.student_id
+        LEFT JOIN student_group_assignments sga ON sga.student_id = s.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        ORDER BY psl.created_at DESC;
+      `),
+      query(`
+        SELECT 
+          u.id, 
+          u.first_name, 
+          u.last_name, 
+          u.email, 
+          u.role,
+          ag.custom_name as academic_group
+        FROM users u
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        WHERE u.role IN ('PARENT', 'STUDENT') AND u.is_active = true
+        ORDER BY u.first_name ASC;
+      `),
+      query(`
+        SELECT id, custom_name as name, class_code 
+        FROM academic_groups 
+        ORDER BY custom_name ASC;
+      `)
+    ]);
 
     // Aggregate by parent
     const parentMap = new Map<string, any>();
@@ -1272,54 +1293,31 @@ adminRouter.get('/parent-student-links', async (req: Request, res: Response, nex
       }
     });
 
-    // 2. Query Candidate Parents and Students with enrolled Cambridge classes
-    const candidateParentsRes = await query(`
-      SELECT id, first_name, last_name, email, role 
-      FROM users 
-      WHERE role = 'PARENT' AND is_active = true 
-      ORDER BY first_name ASC;
-    `);
+    const candidateParents: any[] = [];
+    const candidateStudents: any[] = [];
+    for (const u of candidatesRes.rows) {
+      if (u.role === 'PARENT') {
+        candidateParents.push({
+          id: u.id,
+          userCode: `LPF-P-${u.id.replace(/[^0-9]/g, '').slice(-4) || String(1001 + candidateParents.length).padStart(4, '0')}`,
+          firstName: u.first_name,
+          lastName: u.last_name,
+          email: u.email,
+          role: u.role,
+        });
+      } else if (u.role === 'STUDENT') {
+        candidateStudents.push({
+          id: u.id,
+          userCode: `LPF-ST-${u.id.replace(/[^0-9]/g, '').slice(-4) || String(1001 + candidateStudents.length).padStart(4, '0')}`,
+          firstName: u.first_name,
+          lastName: u.last_name,
+          email: u.email,
+          role: u.role,
+          academicGroup: u.academic_group || 'Unassigned',
+        });
+      }
+    }
 
-    const candidateParents = candidateParentsRes.rows.map((u, idx) => ({
-      id: u.id,
-      userCode: `LPF-P-${u.id.replace(/[^0-9]/g, '').slice(-4) || String(1001 + idx).padStart(4, '0')}`,
-      firstName: u.first_name,
-      lastName: u.last_name,
-      email: u.email,
-      role: u.role,
-    }));
-
-    const candidateStudentsRes = await query(`
-      SELECT 
-        u.id, 
-        u.first_name, 
-        u.last_name, 
-        u.email, 
-        u.role,
-        ag.custom_name as academic_group
-      FROM users u
-      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
-      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
-      WHERE u.role = 'STUDENT' AND u.is_active = true
-      ORDER BY u.first_name ASC;
-    `);
-
-    const candidateStudents = candidateStudentsRes.rows.map((u, idx) => ({
-      id: u.id,
-      userCode: `LPF-ST-${u.id.replace(/[^0-9]/g, '').slice(-4) || String(1001 + idx).padStart(4, '0')}`,
-      firstName: u.first_name,
-      lastName: u.last_name,
-      email: u.email,
-      role: u.role,
-      academicGroup: u.academic_group || 'Unassigned',
-    }));
-
-    // 3. Query ONLY the academic classes actually created by admin in the database
-    const groupsRes = await query(`
-      SELECT id, custom_name as name, class_code 
-      FROM academic_groups 
-      ORDER BY custom_name ASC;
-    `);
     const availableGroups = groupsRes.rows.map((g: any) => g.name).filter(Boolean);
 
     res.json({

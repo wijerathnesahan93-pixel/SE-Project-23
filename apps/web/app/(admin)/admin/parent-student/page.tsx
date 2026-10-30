@@ -19,7 +19,12 @@ import {
   ParentStudentRelationship,
   CandidateUser,
 } from '../../../../components/admin/parent-student';
-import { fetchAPI } from '../../../../lib/api';
+import {
+  fetchAPI,
+  getCachedApiResponse,
+  setCachedApiResponse,
+  invalidateApiCache,
+} from '../../../../lib/api';
 
 const LOCAL_STORAGE_KEY = 'lpf_parent_student_relationships_cache';
 
@@ -38,12 +43,41 @@ export default function ParentStudentLinkingPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5;
 
-  // Data state
-  const [relationships, setRelationships] = useState<ParentStudentRelationship[]>([]);
-  const [candidateParents, setCandidateParents] = useState<CandidateUser[]>([]);
-  const [candidateStudents, setCandidateStudents] = useState<CandidateUser[]>([]);
-  const [availableGroups, setAvailableGroups] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Data state (hydrated instantly from in-memory SWR cache for 0ms navigation)
+  const [relationships, setRelationships] = useState<ParentStudentRelationship[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
+    if (Array.isArray(cached?.data?.relationships)) {
+      return cached.data.relationships;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (stored) return JSON.parse(stored);
+      } catch {}
+    }
+    return [];
+  });
+
+  const [candidateParents, setCandidateParents] = useState<CandidateUser[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
+    return Array.isArray(cached?.data?.candidateParents) ? cached.data.candidateParents : [];
+  });
+
+  const [candidateStudents, setCandidateStudents] = useState<CandidateUser[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
+    return Array.isArray(cached?.data?.candidateStudents) ? cached.data.candidateStudents : [];
+  });
+
+  const [availableGroups, setAvailableGroups] = useState<string[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
+    return Array.isArray(cached?.data?.availableGroups) ? cached.data.availableGroups : [];
+  });
+
+  const [loading, setLoading] = useState(() => {
+    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
+    return !cached?.data?.relationships;
+  });
+
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   const showFeedback = (text: string, type: 'success' | 'error' = 'success') => {
@@ -53,11 +87,20 @@ export default function ParentStudentLinkingPage() {
     }, 4500);
   };
 
-  // 1. Load relationships from backend PostgreSQL (with localStorage fallback)
-  const loadData = async () => {
-    setLoading(true);
+  // 1. Load relationships from backend PostgreSQL (with SWR caching & instant 0ms display)
+  const loadData = async (forceSpinner = false) => {
+    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
+    if (cached?.data?.relationships) {
+      setRelationships(cached.data.relationships);
+      if (Array.isArray(cached.data.candidateParents)) setCandidateParents(cached.data.candidateParents);
+      if (Array.isArray(cached.data.candidateStudents)) setCandidateStudents(cached.data.candidateStudents);
+      if (Array.isArray(cached.data.availableGroups)) setAvailableGroups(cached.data.availableGroups);
+      if (!forceSpinner) setLoading(false);
+    } else if (forceSpinner) {
+      setLoading(true);
+    }
+
     try {
-      // Load relationships
       const isPreview = typeof window !== 'undefined' && window.location.search.includes('preview=true');
       const res = await fetchAPI<{
         relationships: ParentStudentRelationship[];
@@ -67,6 +110,7 @@ export default function ParentStudentLinkingPage() {
       }>(`/admin/parent-student-links${isPreview ? '?preview=true' : ''}`);
 
       if (res.success && res.data) {
+        setCachedApiResponse('/admin/parent-student-links', res);
         if (Array.isArray(res.data.relationships)) {
           setRelationships(res.data.relationships);
           try {
@@ -83,35 +127,19 @@ export default function ParentStudentLinkingPage() {
           setAvailableGroups(res.data.availableGroups);
         }
       } else {
-        // Fallback to localStorage if available
-        const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (cached) {
-          const parsed = JSON.parse(cached);
+        const local = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (local) {
+          const parsed = JSON.parse(local);
           if (Array.isArray(parsed)) {
             setRelationships(parsed);
           }
         }
       }
-
-      // Also query classes to enrich available academic groups
-      try {
-        const classesRes = await fetchAPI<any>('/admin/classes');
-        if (classesRes.success && classesRes.data) {
-          const list = Array.isArray(classesRes.data)
-            ? classesRes.data
-            : (classesRes.data.cohorts || classesRes.data.classes || []);
-          const names = list.map((c: any) => c.name).filter(Boolean);
-          if (names.length > 0) {
-            setAvailableGroups((prev) => Array.from(new Set([...prev, ...names])));
-          }
-        }
-      } catch {}
     } catch {
-      // Offline / API error fallback
-      const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (cached) {
+      const local = localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (local) {
         try {
-          const parsed = JSON.parse(cached);
+          const parsed = JSON.parse(local);
           if (Array.isArray(parsed)) {
             setRelationships(parsed);
           }
@@ -242,6 +270,16 @@ export default function ParentStudentLinkingPage() {
     // Update local state and cache
     const updated = [newRel, ...relationships.filter((r) => r.parentId !== data.parentId)];
     setRelationships(updated);
+    setCachedApiResponse('/admin/parent-student-links', {
+      success: true,
+      data: {
+        relationships: updated,
+        candidateParents,
+        candidateStudents,
+        availableGroups,
+      },
+    });
+    invalidateApiCache('/admin/dashboard-overview');
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
     } catch {}
@@ -304,6 +342,16 @@ export default function ParentStudentLinkingPage() {
     });
 
     setRelationships(newList);
+    setCachedApiResponse('/admin/parent-student-links', {
+      success: true,
+      data: {
+        relationships: newList,
+        candidateParents,
+        candidateStudents,
+        availableGroups,
+      },
+    });
+    invalidateApiCache('/admin/dashboard-overview');
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newList));
     } catch {}
@@ -320,6 +368,16 @@ export default function ParentStudentLinkingPage() {
 
     const updated = relationships.filter((r) => r.id !== rel.id && r.parentId !== rel.parentId);
     setRelationships(updated);
+    setCachedApiResponse('/admin/parent-student-links', {
+      success: true,
+      data: {
+        relationships: updated,
+        candidateParents,
+        candidateStudents,
+        availableGroups,
+      },
+    });
+    invalidateApiCache('/admin/dashboard-overview');
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
     } catch {}
