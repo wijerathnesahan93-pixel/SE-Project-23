@@ -42,7 +42,10 @@ export default function UserManagementPage() {
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => {
+    const cached = getCachedApiResponse<any>('/admin/users');
+    return !Array.isArray(cached?.data?.users) || cached.data.users.length === 0;
+  });
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // Users and auxiliary dropdown lists (hydrated from in-memory SWR cache for instant 0ms navigation)
@@ -378,6 +381,7 @@ export default function UserManagementPage() {
           {/* 5. User Directory Table */}
           <UserTable
             users={filteredUsers}
+            loading={loading}
             totalUsersCount={filteredUsers.length}
             currentPage={currentPage}
             totalPages={Math.max(1, Math.ceil(filteredUsers.length / 10))}

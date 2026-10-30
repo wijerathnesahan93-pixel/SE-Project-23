@@ -7,6 +7,7 @@ import { UserAccount, UserRoleType } from './types';
 interface UserTableProps {
   users: UserAccount[];
   totalUsersCount: number;
+  loading?: boolean;
   currentPage?: number;
   totalPages?: number;
   onPageChange?: (page: number) => void;
@@ -19,6 +20,7 @@ interface UserTableProps {
 export const UserTable: React.FC<UserTableProps> = ({
   users,
   totalUsersCount,
+  loading = false,
   currentPage = 1,
   totalPages = 1,
   onPageChange,
@@ -100,7 +102,26 @@ export const UserTable: React.FC<UserTableProps> = ({
             </tr>
           </thead>
           <tbody>
-            {users.length === 0 ? (
+            {loading && users.length === 0 ? (
+              Array.from({ length: 4 }).map((_, i) => (
+                <tr key={`skel-${i}`} className="border border-[#F0EDF5] rounded-xl bg-white animate-pulse">
+                  <td className="py-4 px-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-[#EAE7F0]" />
+                      <div className="space-y-1.5">
+                        <div className="h-4 w-28 bg-[#EAE7F0] rounded" />
+                        <div className="h-3 w-16 bg-[#F2EFF7] rounded" />
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4"><div className="h-3.5 w-36 bg-[#F2EFF7] rounded" /></td>
+                  <td className="py-4 px-4"><div className="h-6 w-20 bg-[#F2EFF7] rounded-full" /></td>
+                  <td className="py-4 px-4"><div className="h-4 w-28 bg-[#F2EFF7] rounded" /></td>
+                  <td className="py-4 px-4 text-center"><div className="h-6 w-16 bg-[#EAF6EF]/50 rounded-full mx-auto" /></td>
+                  <td className="py-4 px-4 text-center"><div className="h-7 w-20 bg-[#F2EFF7] rounded-lg mx-auto" /></td>
+                </tr>
+              ))
+            ) : users.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-16 text-center">
                   <div className="flex flex-col items-center justify-center gap-2.5">

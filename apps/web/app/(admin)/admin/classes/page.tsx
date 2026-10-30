@@ -31,15 +31,45 @@ import {
   AddClassSubjectModal,
   AssignClassTeacherModal,
 } from '@/components/admin/classes';
-import { fetchAPI } from '@/lib/api';
+import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
 
 const LOCAL_STORAGE_KEY = 'lms_classes_cohorts_v1';
 
 export default function AdminClassesPage() {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [cohorts, setCohorts] = useState<ClassCohort[]>(INITIAL_CLASS_COHORTS);
-  const [selectedCohortId, setSelectedCohortId] = useState<string>('');
+  const [cohorts, setCohorts] = useState<ClassCohort[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/classes');
+    if (Array.isArray(cached?.data?.cohorts) && cached.data.cohorts.length > 0) {
+      return cached.data.cohorts;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  });
+  const [selectedCohortId, setSelectedCohortId] = useState<string>(() => {
+    const cached = getCachedApiResponse<any>('/admin/classes');
+    if (Array.isArray(cached?.data?.cohorts) && cached.data.cohorts.length > 0) {
+      return cached.data.cohorts[0].id;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0].id;
+        }
+      } catch {}
+    }
+    return '';
+  });
 
   const handleLogout = async () => {
     try {

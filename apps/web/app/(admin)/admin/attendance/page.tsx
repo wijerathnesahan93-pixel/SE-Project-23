@@ -21,7 +21,7 @@ import {
   AcademicTerm
 } from '@/components/admin/attendance';
 import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
-import { fetchAPI } from '@/lib/api';
+import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
 import { 
   GraduationCap, 
   Radio, 
@@ -37,19 +37,47 @@ export default function AdminAttendancePage() {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Data states
-  const [classes, setClasses] = useState<AcademicClass[]>([]);
-  const [terms, setTerms] = useState<AcademicTerm[]>([]);
+  // Data states hydrated instantly from persistent dual-tier cache (0ms render on refresh)
+  const [classes, setClasses] = useState<AcademicClass[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
+    return Array.isArray(cached?.data?.classes) ? cached.data.classes : [];
+  });
+  const [terms, setTerms] = useState<AcademicTerm[]>(() => {
+    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
+    return Array.isArray(cached?.data?.terms) ? cached.data.terms : [];
+  });
   const [selectedTermId, setSelectedTermId] = useState<string>('term_2026_t1');
-  const [selectedClassId, setSelectedClassId] = useState<string>('');
+  const [selectedClassId, setSelectedClassId] = useState<string>(() => {
+    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
+    return cached?.data?.classes?.[0]?.id || '';
+  });
   
   // Selected class data
-  const [selectedClassInfo, setSelectedClassInfo] = useState<any>(null);
-  const [students, setStudents] = useState<StudentAttendance[]>([]);
+  const [selectedClassInfo, setSelectedClassInfo] = useState<any>(() => {
+    const cachedClasses = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
+    const classId = cachedClasses?.data?.classes?.[0]?.id;
+    if (classId) {
+      const cachedRoster = getCachedApiResponse<any>(`/admin/attendance/class/${classId}?preview=true`) || getCachedApiResponse<any>(`/admin/attendance/class/${classId}`);
+      return cachedRoster?.data?.classInfo || null;
+    }
+    return null;
+  });
+  const [students, setStudents] = useState<StudentAttendance[]>(() => {
+    const cachedClasses = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
+    const classId = cachedClasses?.data?.classes?.[0]?.id;
+    if (classId) {
+      const cachedRoster = getCachedApiResponse<any>(`/admin/attendance/class/${classId}?preview=true`) || getCachedApiResponse<any>(`/admin/attendance/class/${classId}`);
+      return Array.isArray(cachedRoster?.data?.students) ? cachedRoster.data.students : [];
+    }
+    return [];
+  });
   
   // Filtering & Modal states
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'ELIGIBLE' | 'AT_RISK'>('ALL');
-  const [isLoadingClasses, setIsLoadingClasses] = useState(true);
+  const [isLoadingClasses, setIsLoadingClasses] = useState(() => {
+    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
+    return !Array.isArray(cached?.data?.classes) || cached.data.classes.length === 0;
+  });
   const [isLoadingRoster, setIsLoadingRoster] = useState(false);
   const [selectedStudentForLog, setSelectedStudentForLog] = useState<StudentAttendance | null>(null);
   const [selectedStudentForExcuse, setSelectedStudentForExcuse] = useState<StudentAttendance | null>(null);
@@ -71,14 +99,13 @@ export default function AdminAttendancePage() {
 
   // 1. Fetch Classes List and Academic Terms
   const loadClasses = useCallback(async () => {
-    setIsLoadingClasses(true);
     try {
       const res = await fetchAPI<any>('/admin/attendance/classes?preview=true');
       if (res.success && res.data?.classes) {
         setClasses(res.data.classes);
         if (res.data.terms?.length) {
           setTerms(res.data.terms);
-          setSelectedTermId(res.data.terms[0].id);
+          setSelectedTermId((prev) => prev || res.data.terms[0].id);
         }
         // Auto-select first class if none selected
         if (res.data.classes.length > 0) {
@@ -87,7 +114,6 @@ export default function AdminAttendancePage() {
       }
     } catch (err) {
       console.error('Failed to load classes from API:', err);
-      setClasses([]);
     } finally {
       setIsLoadingClasses(false);
     }
@@ -96,7 +122,6 @@ export default function AdminAttendancePage() {
   // 2. Fetch Selected Class Roster and Detailed Attendance
   const loadClassRoster = useCallback(async (classId: string) => {
     if (!classId) return;
-    setIsLoadingRoster(true);
     try {
       const res = await fetchAPI<any>(`/admin/attendance/class/${classId}?preview=true`);
       if (res.success && res.data) {
