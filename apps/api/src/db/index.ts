@@ -17,10 +17,17 @@ const { Pool } = pkg;
 const connectionString = process.env.DATABASE_URL;
 const isCloudDb = !!(connectionString && !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1'));
 
+const sslConfig = isCloudDb
+  ? {
+      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' || (process.env.NODE_ENV === 'production' && !connectionString?.includes('pooler.supabase.com')),
+      ca: process.env.DB_CA_CERT || undefined,
+    }
+  : false;
+
 export const pool = connectionString
   ? new Pool({
       connectionString,
-      ssl: isCloudDb ? { rejectUnauthorized: false } : false,
+      ssl: sslConfig,
       max: 6,
       min: 1, // Keep 1 warm connection so queries don't suffer 3s TLS handshake
       idleTimeoutMillis: 20000,

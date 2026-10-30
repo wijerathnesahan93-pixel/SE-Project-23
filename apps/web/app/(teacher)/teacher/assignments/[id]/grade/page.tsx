@@ -578,7 +578,7 @@ function TeacherEssayMarkingContent() {
                           </div>
                         </div>
                         <a
-                          href={activeSubmission.submittedFile.fileUrl}
+                          href={activeSubmission.submittedFile.fileUrl?.startsWith("http://") || activeSubmission.submittedFile.fileUrl?.startsWith("https://") || activeSubmission.submittedFile.fileUrl?.startsWith("/uploads/") ? activeSubmission.submittedFile.fileUrl : "#"} target="_blank" rel="noopener noreferrer"
                           download
                           className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-white transition-colors shrink-0"
                         >

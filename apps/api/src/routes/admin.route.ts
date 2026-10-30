@@ -8,7 +8,7 @@ import { requireAuth, requireRole } from '../middleware/auth.middleware';
 export const adminRouter = Router();
 
 // Strictly enforce Authentication & Administrator Role across all admin endpoints
-adminRouter.use((req, res, next) => { if (req.query.preview === 'true' && process.env.NODE_ENV !== 'production') return next(); return requireAuth(req, res, () => requireRole([USER_ROLES.ADMIN])(req, res, next)); });
+adminRouter.use(requireAuth, requireRole([USER_ROLES.ADMIN]));
 
 // ============================================================================
 // 1. GET /api/v1/admin/dashboard-overview
@@ -362,7 +362,13 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
       sql += ` AND (LOWER(u.first_name) LIKE $${idx} OR LOWER(u.last_name) LIKE $${idx} OR LOWER(u.email) LIKE $${idx} OR LOWER(COALESCE(rfid.rfid_card_uid, '')) LIKE $${idx})`;
     }
 
-    sql += ` ORDER BY u.created_at DESC;`;
+    // Pagination (SEC-17: Enforce bounded queries)
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit as string, 10) || 250));
+    const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+    const offset = (page - 1) * limit;
+
+    params.push(limit, offset);
+    sql += ` ORDER BY u.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`;
 
     const [result, statsQuery] = await Promise.all([
       query(sql, params),
@@ -567,7 +573,7 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
        VALUES ($1, $2, 'USER_CREATED', 'users', $3, $4)`,
       [
         `aud_${crypto.randomUUID().slice(0, 16)}`,
-        userId,
+        req.user?.id || 'usr_admin_01',
         userId,
         JSON.stringify({ email: cleanEmail, role, name: `${firstName} ${lastName}` }),
       ]
@@ -645,7 +651,7 @@ adminRouter.put('/users/:id', async (req: Request, res: Response, next: NextFunc
        VALUES ($1, $2, 'USER_UPDATED', 'users', $3, $4)`,
       [
         `aud_${crypto.randomUUID().slice(0, 16)}`,
-        id,
+        req.user?.id || 'usr_admin_01',
         id,
         JSON.stringify({ email: cleanEmail, role, name: `${firstName} ${lastName}` }),
       ]
@@ -711,7 +717,7 @@ adminRouter.patch('/users/:id/status', async (req: Request, res: Response, next:
        VALUES ($1, $2, $3, 'users', $4, $5)`,
       [
         `aud_${crypto.randomUUID().slice(0, 16)}`,
-        id,
+        req.user?.id || 'usr_admin_01',
         newStatus ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
         id,
         JSON.stringify({ email: userCheck.rows[0].email, newStatus }),
@@ -2222,10 +2228,23 @@ adminRouter.get('/attendance/export/:classId', async (req: Request, res: Respons
       ORDER BY u.last_name ASC;
     `, [classId]);
 
+    // Helper to sanitize CSV field against formula injection (SEC-12)
+    const sanitizeCsvField = (val: string): string => {
+      const s = String(val || '').trim();
+      const escaped = s.replace(/"/g, '""');
+      if (/^[=+\-@\t\r]/.test(escaped)) {
+        return `"'${escaped}"`;
+      }
+      return `"${escaped}"`;
+    };
+
     const header = 'Student Name,Email,Student QR Token,Days Present,Total Days,Attendance %,Eligibility Status\n';
     const rows = rosterRes.rows.map((r) => {
       const eligibility = r.percentage >= 80 ? 'ELIGIBLE' : 'AT-RISK (<80%)';
-      return `"${r.first_name} ${r.last_name}","${r.email}","${r.qr_token}",${r.attended_days},${r.total_days},${r.percentage}%,${eligibility}`;
+      const studentName = sanitizeCsvField(`${r.first_name} ${r.last_name}`);
+      const email = sanitizeCsvField(r.email);
+      const qrToken = sanitizeCsvField(r.qr_token);
+      return `${studentName},${email},${qrToken},${r.attended_days},${r.total_days},${r.percentage}%,${eligibility}`;
     }).join('\n');
 
     res.setHeader('Content-Type', 'text/csv');

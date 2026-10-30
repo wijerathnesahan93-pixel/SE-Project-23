@@ -12,12 +12,14 @@ import { adminRouter } from './routes/admin.route';
 import { teacherRouter } from './routes/teacher.route';
 import { studentRouter } from './routes/student.route';
 import { errorHandler } from './middleware/error.middleware';
+import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
 import { warmUpDatabase } from './db';
 
 dotenv.config({ path: '../../.env' });
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 4000;
 const API_PREFIX = process.env.API_PREFIX || '/api/v1';
 
@@ -25,8 +27,8 @@ const API_PREFIX = process.env.API_PREFIX || '/api/v1';
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
@@ -41,17 +43,21 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(null, true); // Permit during local network testing
+      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
+      if (!origin) {
+        return callback(null, true);
       }
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked request from origin: ${origin}`));
     },
     credentials: true,
     maxAge: 86400, // Cache preflight OPTIONS requests for 24 hours
   })
 );
 
+app.use(generalApiRateLimiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 

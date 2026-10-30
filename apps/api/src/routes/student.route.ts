@@ -1,16 +1,22 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { USER_ROLES, APIResponse } from '@lpf/shared';
 import { query } from '../db';
+import { requireAuth, requireRole } from '../middleware/auth.middleware';
 
 export const studentRouter = Router();
 
-interface APIResponse<T = any> {
-  success: boolean;
-  data?: T;
-  error?: {
-    code: string;
-    message: string;
-    details?: any;
-  };
+// Strictly protect all Student Portal routes: Require valid JWT with STUDENT or ADMIN role
+studentRouter.use(requireAuth, requireRole([USER_ROLES.STUDENT, USER_ROLES.ADMIN]));
+
+// Helper to resolve the authenticated target student ID securely
+function resolveTargetStudentId(req: Request, requestedStudentId?: string): string {
+  if (req.user?.role === USER_ROLES.STUDENT) {
+    return req.user.id;
+  }
+  if (req.user?.role === USER_ROLES.ADMIN && requestedStudentId) {
+    return String(requestedStudentId).trim();
+  }
+  return req.user?.id || '';
 }
 
 // Helper to determine diagnostic tier
@@ -28,7 +34,7 @@ function getDiagnosticTier(percentage: number): { label: string; color: 'green' 
 // ----------------------------------------------------------------------------
 studentRouter.get('/assignments', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
-    const studentId = (req.query.studentId as string) || (req.headers['x-user-id'] as string) || '';
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 
     // Find student's academic group if studentId provided
     let groupIds: string[] = [];
@@ -212,7 +218,7 @@ studentRouter.get('/assignments', async (req: Request, res: Response<APIResponse
 studentRouter.get('/assignments/:id/mcq', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const studentId = (req.query.studentId as string) || (req.headers['x-user-id'] as string) || '';
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 
     // Fetch assignment metadata
     const asgRes = await query(`
@@ -309,18 +315,19 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
   try {
     const { id } = req.params;
     const { studentId, answers } = req.body;
+    const targetStudentId = resolveTargetStudentId(req, studentId);
 
-    if (!studentId) {
+    if (!targetStudentId) {
       res.status(400).json({
         success: false,
-        error: { code: 'INVALID_INPUT', message: 'Student ID is required' },
+        error: { code: 'INVALID_INPUT', message: 'Student ID could not be identified' },
       });
       return;
     }
 
     // Verify assignment exists and is published
     const asgRes = await query(`
-      SELECT a.id, a.title, a.max_mark, t.name as topic_name
+      SELECT a.id, a.title, a.max_mark, a.deadline, t.name as topic_name
       FROM assignments a
       JOIN topics t ON a.topic_id = t.id
       WHERE a.id = $1 AND a.is_published = true AND a.assignment_type = 'MCQ'
@@ -336,10 +343,19 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
 
     const assignment = asgRes.rows[0];
 
+    // Enforce server-side deadline verification (SEC-15)
+    if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'DEADLINE_EXPIRED', message: 'The submission deadline for this assessment has expired.' },
+      });
+      return;
+    }
+
     // Check if already submitted
     const checkSub = await query(`
       SELECT id FROM submissions WHERE assignment_id = $1 AND student_id = $2
-    `, [id, studentId]);
+    `, [id, targetStudentId]);
 
     if (checkSub.rows.length > 0) {
       res.status(400).json({
@@ -399,7 +415,7 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
         final_score, final_percentage, final_feedback, graded_at, created_at, updated_at
       )
       VALUES ($1, $2, $3, 'GRADED', 1, $4, $5, $6, NOW(), NOW(), NOW())
-    `, [subId, id, studentId, earnedMarks, percentage.toFixed(2), feedbackNote]);
+    `, [subId, id, targetStudentId, earnedMarks, percentage.toFixed(2), feedbackNote]);
 
     // Bulk insert answers into mcq_submission_answers in a single batch query
     const validRecords = evaluationRecords.filter((r) => r.selectedOption !== 'NONE');
@@ -409,7 +425,7 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
         const offset = i * 5;
         const ansId = `ans_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
         values.push(ansId, subId, rec.questionId, rec.selectedOption, rec.isCorrect);
-        return `(${offset + 1}, ${offset + 2}, ${offset + 3}, ${offset + 4}, ${offset + 5})`;
+        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
       });
 
       await query(
@@ -444,8 +460,9 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
   try {
     const { id } = req.params;
     const { studentId, fileName, fileUrl, fileSize, noteText } = req.body;
+    const targetStudentId = resolveTargetStudentId(req, studentId);
 
-    if (!studentId || !fileName) {
+    if (!targetStudentId || !fileName) {
       res.status(400).json({
         success: false,
         error: { code: 'INVALID_INPUT', message: 'Student ID and file name are required' },
@@ -453,9 +470,9 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       return;
     }
 
-    // Verify assignment exists
+    // Verify assignment exists and is published
     const asgRes = await query(`
-      SELECT id, title, assignment_type FROM assignments WHERE id = $1 AND is_published = true
+      SELECT id, title, assignment_type, deadline FROM assignments WHERE id = $1 AND is_published = true
     `, [id]);
 
     if (asgRes.rows.length === 0) {
@@ -466,9 +483,36 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       return;
     }
 
+    const assignment = asgRes.rows[0];
+
+    // Enforce server-side deadline verification (SEC-15)
+    if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'DEADLINE_EXPIRED', message: 'The submission deadline for this assignment has expired.' },
+      });
+      return;
+    }
+
+    // Validate fileUrl scheme to prevent Stored XSS (SEC-10)
+    const rawUrl = String(fileUrl || '').trim();
+    const isSafeUrl = !rawUrl || rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/uploads/');
+    if (rawUrl && !isSafeUrl) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_FILE_URL', message: 'Insecure file URL provided. Only HTTP(S) or local upload paths are permitted.' },
+      });
+      return;
+    }
+
+    // Sanitize file name
+    const cleanFileName = String(fileName).replace(/[^a-zA-Z0-9._\-]/g, '_');
+    const safeUrl = (isSafeUrl && rawUrl) ? rawUrl : `/uploads/coursework/${encodeURIComponent(cleanFileName)}`;
+    const safeSize = Number(fileSize) || 1048576; // Default ~1MB
+
     // Check if submission already exists, otherwise create
     let subId = '';
-    const checkSub = await query(`SELECT id FROM submissions WHERE assignment_id = $1 AND student_id = $2`, [id, studentId]);
+    const checkSub = await query(`SELECT id FROM submissions WHERE assignment_id = $1 AND student_id = $2`, [id, targetStudentId]);
 
     if (checkSub.rows.length > 0) {
       subId = checkSub.rows[0].id;
@@ -482,7 +526,7 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       await query(`
         INSERT INTO submissions (id, assignment_id, student_id, status, current_attempt_number, created_at, updated_at)
         VALUES ($1, $2, $3, 'SUBMITTED', 1, NOW(), NOW())
-      `, [subId, id, studentId]);
+      `, [subId, id, targetStudentId]);
     }
 
     // Create submission version
@@ -490,23 +534,20 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
     await query(`
       INSERT INTO submission_versions (id, submission_id, attempt_number, submitted_at, note_text)
       VALUES ($1, $2, 1, NOW(), $3)
-    `, [verId, subId, noteText || '']);
+    `, [verId, subId, String(noteText || '').slice(0, 1000)]);
 
     // Create submission file record
     const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const safeUrl = fileUrl || `/uploads/coursework/${encodeURIComponent(fileName)}`;
-    const safeSize = fileSize || 1048576; // Default ~1MB
-
     await query(`
       INSERT INTO submission_files (id, submission_version_id, file_name, file_url, file_size_bytes, mime_type)
       VALUES ($1, $2, $3, $4, $5, 'application/pdf')
-    `, [fileId, verId, fileName, safeUrl, safeSize]);
+    `, [fileId, verId, cleanFileName, safeUrl, safeSize]);
 
     res.json({
       success: true,
       data: {
         submissionId: subId,
-        fileName,
+        fileName: cleanFileName,
         submittedAt: new Date().toISOString(),
       },
     });
@@ -521,9 +562,9 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
 studentRouter.get('/assignments/:id/result', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const studentId = (req.query.studentId as string) || (req.headers['x-user-id'] as string) || '';
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 
-    // Fetch assignment & submission
+    // Fetch assignment & submission strictly scoped to this student
     const asgRes = await query(`
       SELECT 
         a.id, a.title, a.instructions, a.assignment_type, a.max_mark,
@@ -573,7 +614,7 @@ studentRouter.get('/assignments/:id/result', async (req: Request, res: Response<
 
     // If MCQ: fetch questions with student answer, correct key, and rationale
     let mcqBreakdown: any[] = [];
-    if (row.assignment_type === 'MCQ') {
+    if (row.assignment_type === 'MCQ' && row.submission_id) {
       const qRes = await query(`
         SELECT 
           q.id,

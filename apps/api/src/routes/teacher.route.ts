@@ -5,22 +5,22 @@ import { requireAuth, requireRole } from '../middleware/auth.middleware';
 
 export const teacherRouter = Router();
 
-// Allow preview mode in dev, or require TEACHER or ADMIN role
-teacherRouter.use((req: Request, res: Response, next: NextFunction) => {
-  if (req.query.preview === 'true' && process.env.NODE_ENV !== 'production') {
-    return next();
-  }
-  return requireAuth(req, res, () => requireRole([USER_ROLES.TEACHER, USER_ROLES.ADMIN])(req, res, next));
-});
+// Strictly require TEACHER or ADMIN role across all teacher endpoints
+teacherRouter.use(requireAuth, requireRole([USER_ROLES.TEACHER, USER_ROLES.ADMIN]));
 
 // Helper to determine the target teacher ID
 async function resolveTeacherId(req: Request): Promise<string> {
   if (req.user?.role === USER_ROLES.TEACHER) {
     return req.user.id;
   }
-  // If admin is previewing or testing, find first teacher or fallback
-  const firstTeacher = await query("SELECT id FROM users WHERE role = 'TEACHER' AND is_active = true LIMIT 1");
-  return firstTeacher.rows[0]?.id || req.user?.id || 'usr_teacher_nuwan_pradeep';
+  if (req.user?.role === USER_ROLES.ADMIN) {
+    // If admin is inspecting, allow teacherId query param or fallback to first active teacher
+    const requestedTeacherId = req.query.teacherId as string;
+    if (requestedTeacherId) return requestedTeacherId;
+    const firstTeacher = await query("SELECT id FROM users WHERE role = 'TEACHER' AND is_active = true LIMIT 1");
+    return firstTeacher.rows[0]?.id || req.user.id;
+  }
+  return req.user?.id || '';
 }
 
 // ============================================================================
@@ -476,10 +476,13 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
     if (Array.isArray(files) && files.length > 0) {
       for (const file of files) {
         const fileId = `fil_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-        const fileName = file.fileName || 'Document.pdf';
-        const fileSizeBytes = Number(file.fileSizeBytes) || 1048576;
-        const mimeType = file.mimeType || 'application/pdf';
-        const fileUrl = file.fileUrl || `/uploads/materials/${fileName}`;
+        const rawFileName = String(file.fileName || 'Document.pdf');
+        const fileName = rawFileName.replace(/[^a-zA-Z0-9._\-]/g, '_');
+        const fileSizeBytes = Math.min(52428800, Math.max(1, Number(file.fileSizeBytes) || 1048576));
+        const mimeType = String(file.mimeType || 'application/pdf').replace(/[^a-zA-Z0-9\/\-+.]/g, '');
+        const rawUrl = String(file.fileUrl || '').trim();
+        const isSafe = !rawUrl || rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/uploads/');
+        const fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
         const storageKey = `materials/${fileName}`;
 
         await query(
@@ -977,6 +980,25 @@ teacherRouter.put('/assignments/:id', async (req: Request, res: Response<APIResp
   try {
     const { id } = req.params;
     const { title, instructions, deadline, maxMark, isPublished } = req.body;
+    const teacherId = await resolveTeacherId(req);
+
+    // Verify assignment exists and teacher is authorized (created it, teaches that group/subject, or is ADMIN)
+    const asgRes = await query('SELECT created_by, subject_id, academic_group_id FROM assignments WHERE id = $1', [id]);
+    if (asgRes.rows.length === 0) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
+      return;
+    }
+    const asg = asgRes.rows[0];
+    if (req.user?.role !== USER_ROLES.ADMIN && asg.created_by !== teacherId) {
+      const authCheck = await query(
+        'SELECT id FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 LIMIT 1',
+        [teacherId, asg.subject_id, asg.academic_group_id]
+      );
+      if (authCheck.rows.length === 0) {
+        res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You are not authorized to modify this assignment.' } });
+        return;
+      }
+    }
 
     await query(`
       UPDATE assignments
@@ -1002,6 +1024,25 @@ teacherRouter.put('/assignments/:id', async (req: Request, res: Response<APIResp
 teacherRouter.delete('/assignments/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const { id } = req.params;
+    const teacherId = await resolveTeacherId(req);
+
+    const asgRes = await query('SELECT created_by, subject_id, academic_group_id FROM assignments WHERE id = $1', [id]);
+    if (asgRes.rows.length === 0) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
+      return;
+    }
+    const asg = asgRes.rows[0];
+    if (req.user?.role !== USER_ROLES.ADMIN && asg.created_by !== teacherId) {
+      const authCheck = await query(
+        'SELECT id FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 LIMIT 1',
+        [teacherId, asg.subject_id, asg.academic_group_id]
+      );
+      if (authCheck.rows.length === 0) {
+        res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You are not authorized to delete this assignment.' } });
+        return;
+      }
+    }
+
     await query('DELETE FROM assignments WHERE id = $1', [id]);
     res.json({ success: true, data: { message: 'Assignment deleted successfully.' } });
   } catch (error) {
@@ -1273,9 +1314,32 @@ teacherRouter.post('/assignments/:id/grade', async (req: Request, res: Response<
       return;
     }
 
-    // Get max mark from assignment
-    const asgRes = await query('SELECT max_mark FROM assignments WHERE id = $1', [assignmentId]);
-    const maxMark = parseFloat(asgRes.rows[0]?.max_mark) || 100.00;
+    // Verify submission belongs to this assignment (BOLA check)
+    const subCheck = await query('SELECT id, assignment_id FROM submissions WHERE id = $1 AND assignment_id = $2', [submissionId, assignmentId]);
+    if (subCheck.rows.length === 0) {
+      res.status(404).json({ success: false, error: { code: 'SUBMISSION_NOT_FOUND', message: 'Submission not found for this assignment.' } });
+      return;
+    }
+
+    // Get assignment and check teacher authorization
+    const asgRes = await query('SELECT max_mark, created_by, subject_id, academic_group_id FROM assignments WHERE id = $1', [assignmentId]);
+    if (asgRes.rows.length === 0) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
+      return;
+    }
+    const asg = asgRes.rows[0];
+    if (req.user?.role !== USER_ROLES.ADMIN && asg.created_by !== teacherId) {
+      const authCheck = await query(
+        'SELECT id FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 LIMIT 1',
+        [teacherId, asg.subject_id, asg.academic_group_id]
+      );
+      if (authCheck.rows.length === 0) {
+        res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You are not authorized to grade submissions for this assignment.' } });
+        return;
+      }
+    }
+
+    const maxMark = parseFloat(asg.max_mark) || 100.00;
     const cleanMark = parseFloat(awardedMark);
     const percentage = Math.min(100, Math.max(0, (cleanMark / maxMark) * 100));
 

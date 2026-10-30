@@ -20,14 +20,15 @@ declare global {
   }
 }
 
-// In-memory cache for verified session tokens to prevent 200ms network round-trip on every single API request
+// In-memory cache for verified session tokens
 interface CachedSession {
   isRevoked: boolean;
+  isActive: boolean;
   expiresAt: number;
   cachedAt: number;
 }
 const sessionCache = new Map<string, CachedSession>();
-const SESSION_CACHE_TTL_MS = 3600000; // 1 hour in-memory cache to eliminate redundant WAN queries on every API call
+const SESSION_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute in-memory cache
 
 export function invalidateSessionCache(token?: string) {
   if (token) {
@@ -88,6 +89,16 @@ export async function requireAuth(
         });
         return;
       }
+      if (!cached.isActive) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'ACCOUNT_DEACTIVATED',
+            message: 'Your account has been deactivated. Please contact an Administrator.',
+          },
+        });
+        return;
+      }
       if (cached.expiresAt < now) {
         res.status(401).json({
           success: false,
@@ -99,42 +110,69 @@ export async function requireAuth(
         return;
       }
     } else {
-      // Check token revocation against PostgreSQL user_sessions
+      // Check token revocation and account status against PostgreSQL (SEC-08)
       const sessionRes = await query(
-        'SELECT is_revoked, expires_at FROM user_sessions WHERE token_hash = $1 LIMIT 1',
+        `SELECT us.is_revoked, us.expires_at, u.is_active 
+         FROM user_sessions us
+         JOIN users u ON us.user_id = u.id
+         WHERE us.token_hash = $1 
+         LIMIT 1`,
         [tokenHash]
       );
 
-      if (sessionRes.rows.length > 0) {
-        const session = sessionRes.rows[0];
-        const expTime = new Date(session.expires_at).getTime();
-
-        sessionCache.set(tokenHash, {
-          isRevoked: session.is_revoked,
-          expiresAt: expTime,
-          cachedAt: now,
+      // Enforce fail-closed session existence check
+      if (sessionRes.rows.length === 0) {
+        res.status(401).json({
+          success: false,
+          error: {
+            code: 'TOKEN_REVOKED',
+            message: 'Session record not found or has expired. Please sign in.',
+          },
         });
+        return;
+      }
 
-        if (session.is_revoked) {
-          res.status(401).json({
-            success: false,
-            error: {
-              code: 'TOKEN_REVOKED',
-              message: 'Session has been revoked. Please sign in again.',
-            },
-          });
-          return;
-        }
-        if (expTime < now) {
-          res.status(401).json({
-            success: false,
-            error: {
-              code: 'SESSION_EXPIRED',
-              message: 'Your session has expired. Please sign in again.',
-            },
-          });
-          return;
-        }
+      const session = sessionRes.rows[0];
+      const expTime = new Date(session.expires_at).getTime();
+
+      sessionCache.set(tokenHash, {
+        isRevoked: session.is_revoked,
+        isActive: session.is_active,
+        expiresAt: expTime,
+        cachedAt: now,
+      });
+
+      if (session.is_revoked) {
+        res.status(401).json({
+          success: false,
+          error: {
+            code: 'TOKEN_REVOKED',
+            message: 'Session has been revoked. Please sign in again.',
+          },
+        });
+        return;
+      }
+
+      if (!session.is_active) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'ACCOUNT_DEACTIVATED',
+            message: 'Your account has been deactivated. Please contact an Administrator.',
+          },
+        });
+        return;
+      }
+
+      if (expTime < now) {
+        res.status(401).json({
+          success: false,
+          error: {
+            code: 'SESSION_EXPIRED',
+            message: 'Your session has expired. Please sign in again.',
+          },
+        });
+        return;
       }
     }
 

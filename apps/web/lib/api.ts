@@ -105,12 +105,7 @@ export async function fetchAPI<T>(
   options: RequestInit = {}
 ): Promise<APIResponse<T>> {
   const baseUrl = getApiBaseUrl();
-  let url = `${baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-
-  // Forward preview query param during development preview testing if authenticated token is not stored
-  if (typeof window !== 'undefined' && window.location.search.includes('preview=true') && !url.includes('preview=true')) {
-    url += (url.includes('?') ? '&' : '?') + 'preview=true';
-  }
+  const url = `${baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   const isGet = !options.method || options.method.toUpperCase() === 'GET';
   const cacheKey = endpoint;
