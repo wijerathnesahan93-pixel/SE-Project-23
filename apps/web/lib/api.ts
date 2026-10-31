@@ -112,8 +112,13 @@ export async function fetchAPI<T>(
 
   // Invalidate cache on mutations (POST, PUT, DELETE, PATCH)
   if (!isGet) {
-    const rootSegment = endpoint.replace(/^\//, '').split('/')[0] || '';
-    invalidateApiCache(rootSegment);
+    const parts = endpoint.replace(/^\//, '').split('?')[0].split('/');
+    const featurePrefix = parts.length > 1 ? `${parts[0]}/${parts[1]}` : parts[0] || '';
+    invalidateApiCache(featurePrefix);
+    if (featurePrefix.includes('classes') || featurePrefix.includes('users')) {
+      invalidateApiCache('admin/dashboard-overview');
+      invalidateApiCache('admin/users-init-data');
+    }
   }
 
   // Deduplicate in-flight GET requests

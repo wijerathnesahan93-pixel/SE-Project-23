@@ -38,38 +38,8 @@ const LOCAL_STORAGE_KEY = 'lms_classes_cohorts_v1';
 export default function AdminClassesPage() {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [cohorts, setCohorts] = useState<ClassCohort[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/classes');
-    if (Array.isArray(cached?.data?.cohorts) && cached.data.cohorts.length > 0) {
-      return cached.data.cohorts;
-    }
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch {}
-    }
-    return [];
-  });
-  const [selectedCohortId, setSelectedCohortId] = useState<string>(() => {
-    const cached = getCachedApiResponse<any>('/admin/classes');
-    if (Array.isArray(cached?.data?.cohorts) && cached.data.cohorts.length > 0) {
-      return cached.data.cohorts[0].id;
-    }
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0].id;
-        }
-      } catch {}
-    }
-    return '';
-  });
+  const [cohorts, setCohorts] = useState<ClassCohort[]>([]);
+  const [selectedCohortId, setSelectedCohortId] = useState<string>('');
 
   const handleLogout = async () => {
     try {
@@ -118,6 +88,7 @@ export default function AdminClassesPage() {
         console.warn('localStorage save error:', err);
       }
     }
+    setCachedApiResponse('/admin/classes', { success: true, data: { cohorts: newCohorts } });
   }, []);
 
   // Hydrate on mount: from localStorage first, then sync with PostgreSQL API
@@ -133,8 +104,12 @@ export default function AdminClassesPage() {
       }
     }
 
-    // 1. Immediately hydrate from localStorage
-    if (typeof window !== 'undefined') {
+    // 1. Immediately hydrate from persistent SWR cache and localStorage
+    const apiCached = getCachedApiResponse<any>('/admin/classes');
+    if (Array.isArray(apiCached?.data?.cohorts) && apiCached.data.cohorts.length > 0) {
+      setCohorts(apiCached.data.cohorts);
+      setSelectedCohortId((prev) => prev || apiCached.data.cohorts[0]?.id || '');
+    } else if (typeof window !== 'undefined') {
       try {
         const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
         if (cached) {

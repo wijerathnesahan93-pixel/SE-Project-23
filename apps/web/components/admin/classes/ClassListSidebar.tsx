@@ -22,10 +22,10 @@ export const ClassListSidebar: React.FC<ClassListSidebarProps> = ({
   const countDisplay = String(cohorts.length).padStart(2, '0');
 
   return (
-    <aside className="bg-white border border-[#EAE7F0] rounded-2xl p-5 shadow-2xs w-full lg:w-[390px] xl:w-[400px] shrink-0">
+    <aside suppressHydrationWarning className="bg-white border border-[#EAE7F0] rounded-2xl p-5 shadow-2xs w-full lg:w-[390px] xl:w-[400px] shrink-0">
       {/* Header */}
       <div className="mb-4">
-        <h3 className="text-base font-bold text-[#24212D]">
+        <h3 suppressHydrationWarning className="text-base font-bold text-[#24212D]">
           Class Cohorts ({countDisplay})
         </h3>
       </div>

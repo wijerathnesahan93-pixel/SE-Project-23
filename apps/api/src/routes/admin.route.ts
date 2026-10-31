@@ -1015,7 +1015,7 @@ adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunct
           teacherName: null,
           teacherEmail: null,
         });
-        return `(${offset + 1}, ${offset + 2}, ${offset + 3}, ${offset + 4})`;
+        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4})`;
       });
 
       if (assignClauses.length > 0) {

@@ -133,7 +133,6 @@ export default function UserManagementPage() {
         }
         if (Array.isArray(cohorts)) {
           setClassesList(cohorts);
-          setCachedApiResponse('/admin/classes', { success: true, data: { cohorts } });
         }
         if (Array.isArray(subjects)) {
           setSubjectsList(subjects);
