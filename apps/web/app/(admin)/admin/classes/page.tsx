@@ -331,7 +331,12 @@ export default function AdminClassesPage() {
       isCurrentSession: payload.isCurrentSession,
     };
 
-    const updatedTerms = [...selectedCohort.terms, newTerm];
+    const updatedTerms = [
+      ...selectedCohort.terms.map((term) =>
+        payload.isCurrentSession ? { ...term, isCurrentSession: false } : term
+      ),
+      newTerm,
+    ];
     const termsSummary = `Term ${updatedTerms.map((_, i) => i + 1).join(', ')}`;
     const nextList = cohorts.map((c) =>
       c.id === selectedCohort.id ? { ...c, terms: updatedTerms, termsSummary } : c
@@ -344,35 +349,71 @@ export default function AdminClassesPage() {
         body: JSON.stringify(payload),
       });
       if (res.success && res.data?.id) {
-        const syncedList = cohorts.map((c) => {
+        const syncedList = nextList.map((c) => {
           if (c.id === selectedCohort.id) {
-            return {
-              ...c,
-              terms: c.terms.map((t) => (t.id === tempTermId ? { ...t, id: res.data.id } : t)),
-            };
+            return { ...c, terms: c.terms.map((t) => (t.id === tempTermId ? { ...t, id: res.data.id } : t)) };
           }
           return c;
         });
         updateCohortsState(syncedList);
+        window.dispatchEvent(new Event('lpf:academic-term-updated'));
+      } else {
+        updateCohortsState(cohorts);
+        console.error('Failed to save academic term:', res.error?.message);
       }
     } catch (err) {
+      updateCohortsState(cohorts);
       console.error('Failed to save academic term to DB API:', err);
     }
   };
 
   // Handler: Update Term
-  const handleUpdateTerm = (updatedTerm: AcademicTermItem) => {
+  const handleUpdateTerm = async (updatedTerm: AcademicTermItem) => {
     if (!selectedCohort) return;
-    const updatedTerms = selectedCohort.terms.map((t) => (t.id === updatedTerm.id ? updatedTerm : t));
+    const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/terms/${updatedTerm.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        termName: updatedTerm.termName,
+        cycleCode: updatedTerm.cycleCode,
+        dateNote: updatedTerm.dateNote,
+        status: updatedTerm.status,
+        isCurrentSession: updatedTerm.status === 'in-progress' && updatedTerm.isCurrentSession,
+      }),
+    });
+    if (!res.success) {
+      console.error('Failed to update academic term:', res.error?.message);
+      return;
+    }
+
+    const persistedTerm = {
+      ...updatedTerm,
+      isCurrentSession: updatedTerm.status === 'in-progress' && updatedTerm.isCurrentSession,
+    };
+    const updatedTerms = selectedCohort.terms.map((term) => {
+      if (term.id === persistedTerm.id) return persistedTerm;
+      return persistedTerm.isCurrentSession ? { ...term, isCurrentSession: false } : term;
+    });
     const nextList = cohorts.map((c) =>
       c.id === selectedCohort.id ? { ...c, terms: updatedTerms } : c
     );
     updateCohortsState(nextList);
+    window.dispatchEvent(new Event('lpf:academic-term-updated'));
   };
 
   // Handler: Close Term
-  const handleCloseTerm = (termId: string) => {
+  const handleCloseTerm = async (termId: string) => {
     if (!selectedCohort) return;
+    const term = selectedCohort.terms.find((item) => item.id === termId);
+    if (!term) return;
+    const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/terms/${termId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'completed', isCurrentSession: false }),
+    });
+    if (!res.success) {
+      console.error('Failed to close academic term:', res.error?.message);
+      return;
+    }
+
     const updatedTerms = selectedCohort.terms.map((t) =>
       t.id === termId ? { ...t, status: 'completed' as const, isCurrentSession: false } : t
     );
@@ -380,6 +421,7 @@ export default function AdminClassesPage() {
       c.id === selectedCohort.id ? { ...c, terms: updatedTerms } : c
     );
     updateCohortsState(nextList);
+    window.dispatchEvent(new Event('lpf:academic-term-updated'));
   };
 
   // Handler: Enrol Student

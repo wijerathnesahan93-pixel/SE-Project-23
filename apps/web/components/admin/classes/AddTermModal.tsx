@@ -64,6 +64,8 @@ export const AddTermModal: React.FC<AddTermModalProps> = ({
     setCycleCode('');
     setStartDate('');
     setEndDate('');
+    setStatus('in-progress');
+    setIsCurrentSession(false);
     onClose();
   };
 
@@ -136,7 +138,11 @@ export const AddTermModal: React.FC<AddTermModalProps> = ({
               </label>
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value as TermStatus)}
+                onChange={(e) => {
+                  const nextStatus = e.target.value as TermStatus;
+                  setStatus(nextStatus);
+                  if (nextStatus !== 'in-progress') setIsCurrentSession(false);
+                }}
                 className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
               >
                 <option value="in-progress">In Progress</option>
@@ -196,9 +202,10 @@ export const AddTermModal: React.FC<AddTermModalProps> = ({
               className="w-4 h-4 rounded text-[var(--brand-primary,#7655C9)] focus:ring-[var(--brand-primary,#7655C9)]"
             />
             <label htmlFor="isCurrentSession" className="text-xs text-[#24212D] font-medium cursor-pointer">
-              Set as Currently Active Session for this Class
+              Set as the current term for this class
             </label>
           </div>
+          <p className="text-[11px] text-[#777386] -mt-2">Students and teachers assigned to this class will see this term.</p>
 
           {/* Action Footer */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EAE7F0]">

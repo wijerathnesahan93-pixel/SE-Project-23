@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { USER_ROLES } from '@lpf/shared';
-import { query } from '../db/index';
+import { pool, query } from '../db/index';
 import { requireAuth, requireRole } from '../middleware/auth.middleware';
 
 export const adminRouter = Router();
@@ -1097,17 +1097,105 @@ adminRouter.post('/classes/:id/terms', async (req: Request, res: Response, next:
   try {
     const { id } = req.params;
     const { termName, cycleCode, startDate, endDate, dateNote, status, isCurrentSession } = req.body;
+    const termStatus = status || 'in-progress';
+    const isCurrent = Boolean(isCurrentSession);
 
-    const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
-    const yearId = yrRes.rows[0]?.id || 'ay_2026';
+    if (!termName || !cycleCode || !startDate || !endDate) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Term name, cycle code, start date, and end date are required.' } });
+      return;
+    }
+    if (!['in-progress', 'upcoming', 'completed'].includes(termStatus) || (isCurrent && termStatus !== 'in-progress')) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Only an in-progress term can be selected as the current term.' } });
+      return;
+    }
+
+    const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+    const yearId = yrRes.rows[0]?.id;
+    if (!yearId) {
+      res.status(409).json({ success: false, error: { code: 'ACTIVE_ACADEMIC_YEAR_REQUIRED', message: 'Create or activate an academic year before adding a term.' } });
+      return;
+    }
 
     const termId = `term_${Date.now()}`;
-    await query(`
-      INSERT INTO academic_terms (id, academic_year_id, academic_group_id, name, start_date, end_date, cycle_code, date_note, status, is_current_session)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-    `, [termId, yearId, id, termName, startDate, endDate, cycleCode, dateNote || 'Term Opening to Vacation', status || 'in-progress', !!isCurrentSession]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      if (isCurrent) {
+        await client.query('UPDATE academic_terms SET is_current_session = false WHERE academic_group_id = $1', [id]);
+      }
+      await client.query(`
+        INSERT INTO academic_terms (id, academic_year_id, academic_group_id, name, start_date, end_date, cycle_code, date_note, status, is_current_session)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `, [termId, yearId, id, termName, startDate, endDate, cycleCode, dateNote || 'Term Opening to Vacation', termStatus, isCurrent]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
 
-    res.status(201).json({ success: true, message: 'Term added successfully.', data: { id: termId } });
+    res.status(201).json({
+      success: true,
+      message: 'Term added successfully.',
+      data: { id: termId, label: `${termName} - ${new Date(startDate).getFullYear()}` },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/classes/:id/terms/:termId', async (req: Request, res: Response, next: NextFunction) => {
+  const { id, termId } = req.params;
+  const { termName, cycleCode, dateNote, status, isCurrentSession } = req.body;
+  const termStatus = status || 'in-progress';
+  const isCurrent = Boolean(isCurrentSession);
+
+  if (!['in-progress', 'upcoming', 'completed'].includes(termStatus) || (isCurrent && termStatus !== 'in-progress')) {
+    res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Only an in-progress term can be selected as the current term.' } });
+    return;
+  }
+
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const existingTerm = await client.query(
+        'SELECT id FROM academic_terms WHERE id = $1 AND academic_group_id = $2 FOR UPDATE',
+        [termId, id]
+      );
+      if (existingTerm.rowCount === 0) {
+        await client.query('ROLLBACK');
+        res.status(404).json({ success: false, error: { code: 'TERM_NOT_FOUND', message: 'The term was not found for this class.' } });
+        return;
+      }
+
+      if (isCurrent) {
+        await client.query(
+          'UPDATE academic_terms SET is_current_session = false WHERE academic_group_id = $1 AND id <> $2',
+          [id, termId]
+        );
+      }
+
+      await client.query(`
+        UPDATE academic_terms
+        SET name = COALESCE($1, name),
+            cycle_code = COALESCE($2, cycle_code),
+            date_note = COALESCE($3, date_note),
+            status = $4,
+            is_current_session = $5
+        WHERE id = $6 AND academic_group_id = $7
+      `, [termName || null, cycleCode || null, dateNote || null, termStatus, isCurrent, termId, id]);
+      await client.query('COMMIT');
+      res.json({ success: true, message: 'Term updated successfully.' });
+    } catch (err) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {}
+      throw err;
+    } finally {
+      client.release();
+    }
   } catch (err) {
     next(err);
   }

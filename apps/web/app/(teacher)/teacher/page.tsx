@@ -129,7 +129,6 @@ export default function TeacherDashboardPage() {
       <TeacherHeader
         teacher={teacher}
         breadcrumbCurrent="Dashboard"
-        academicPeriodText="Term 1 - 2026"
         onSearchChange={setSearchQuery}
       />
 

@@ -3,11 +3,11 @@
 import React from 'react';
 import { Search, Bell, Menu, Calendar } from 'lucide-react';
 import { TeacherProfile } from './types';
+import { useAcademicTerm } from '@/context/AcademicTermContext';
 
 interface TeacherHeaderProps {
   teacher?: TeacherProfile;
   breadcrumbCurrent?: string;
-  academicPeriodText?: string;
   searchPlaceholder?: string;
   onOpenMobileMenu?: () => void;
   onSearchChange?: (query: string) => void;
@@ -24,11 +24,12 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
     roleTitle: 'Senior Specialist',
   },
   breadcrumbCurrent = 'Dashboard',
-  academicPeriodText = 'Term 1 - 2026',
   searchPlaceholder = 'Search subjects, topics, or materials...',
   onOpenMobileMenu,
   onSearchChange,
 }) => {
+  const academicPeriodText = useAcademicTerm();
+
   return (
     <header className="sticky top-0 z-30 h-[72px] bg-white/95 backdrop-blur-md border-b border-[#EAE7F0] px-4 sm:px-8 flex items-center justify-between gap-3 max-w-full w-full shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
       {/* Left: Mobile Drawer Trigger + Breadcrumb */}
@@ -66,9 +67,9 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
         </div>
 
         {/* Academic Period Pill */}
-        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F0EBFA] border border-[#DDD4F4] text-xs font-semibold text-[var(--brand-primary,#7655C9)]">
+        <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F0EBFA] border border-[#DDD4F4] text-xs font-semibold text-[var(--brand-primary,#7655C9)] max-w-[220px]">
           <Calendar size={13} className="shrink-0" />
-          <span>{academicPeriodText}</span>
+          <span className="truncate">{academicPeriodText}</span>
         </div>
 
         {/* Notification Bell */}

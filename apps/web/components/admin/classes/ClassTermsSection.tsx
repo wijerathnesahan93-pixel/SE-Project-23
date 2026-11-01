@@ -28,7 +28,7 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
       {/* Terms Cards Grid */}
       <div className="flex flex-col gap-3">
         {terms.map((term, index) => {
-          const isCurrent = term.isCurrentSession || term.status === 'in-progress';
+          const isCurrent = term.isCurrentSession === true && term.status === 'in-progress';
           const termBadge = `T${term.termNumber || index + 1}`;
 
           return (

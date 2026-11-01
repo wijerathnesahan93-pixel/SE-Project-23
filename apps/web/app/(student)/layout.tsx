@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { StudentSidebar, StudentProfile, StudentLayoutContext } from '@/components/student';
 import { getStoredUser } from '@/lib/auth';
 import { fetchAPI } from '@/lib/api';
+import { AcademicTermProvider } from '@/context/AcademicTermContext';
 
 export default function StudentLayout({
   children,
@@ -61,22 +62,24 @@ export default function StudentLayout({
   const toggleMobileOpen = () => setMobileOpen((prev) => !prev);
 
   return (
-    <StudentLayoutContext.Provider value={{ mobileOpen, setMobileOpen, toggleMobileOpen }}>
-      <div className="min-h-screen bg-[#F8F9FC] flex select-none">
-        {/* Student Sidebar */}
-        <StudentSidebar
-          student={student}
-          mobileOpen={mobileOpen}
-          onCloseMobile={() => setMobileOpen(false)}
-          isExamLocked={isExamLocked}
-          pendingAssignmentsCount={pendingCount}
-        />
+    <AcademicTermProvider>
+      <StudentLayoutContext.Provider value={{ mobileOpen, setMobileOpen, toggleMobileOpen }}>
+        <div className="min-h-screen bg-[#F8F9FC] flex select-none">
+          {/* Student Sidebar */}
+          <StudentSidebar
+            student={student}
+            mobileOpen={mobileOpen}
+            onCloseMobile={() => setMobileOpen(false)}
+            isExamLocked={isExamLocked}
+            pendingAssignmentsCount={pendingCount}
+          />
 
-        {/* Main Content Area (Offset by 240px on desktop for fixed sidebar) */}
-        <div className="flex-1 lg:pl-[240px] flex flex-col min-w-0">
-          {children}
+          {/* Main Content Area (Offset by 240px on desktop for fixed sidebar) */}
+          <div className="flex-1 lg:pl-[240px] flex flex-col min-w-0">
+            {children}
+          </div>
         </div>
-      </div>
-    </StudentLayoutContext.Provider>
+      </StudentLayoutContext.Provider>
+    </AcademicTermProvider>
   );
 }

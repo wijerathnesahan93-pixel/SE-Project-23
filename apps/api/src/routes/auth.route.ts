@@ -1,8 +1,8 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import { UserRole, APIResponse } from '@lpf/shared';
+import { UserRole, USER_ROLES, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
 import { requireAuth, AuthenticatedUser, invalidateSessionCache } from '../middleware/auth.middleware';
 import { loginRateLimiter, resetLoginAttempts } from '../middleware/rateLimit.middleware';
@@ -189,6 +189,69 @@ authRouter.get('/me', requireAuth, (req: Request, res: Response<APIResponse>): v
       user: req.user,
     },
   });
+});
+
+// GET /api/v1/auth/current-term (the current term selected by an administrator)
+authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    let termSql: string;
+    let params: string[] = [];
+
+    if (req.user?.role === USER_ROLES.STUDENT) {
+      termSql = `
+        SELECT DISTINCT t.id, t.name, EXTRACT(YEAR FROM t.start_date)::int AS year, t.start_date, t.created_at
+        FROM student_group_assignments sga
+        JOIN academic_terms t
+          ON t.academic_group_id = sga.academic_group_id
+         AND t.academic_year_id = sga.academic_year_id
+        WHERE sga.student_id = $1
+          AND sga.is_active = true
+          AND t.is_current_session = true
+          AND COALESCE(t.status, 'in-progress') = 'in-progress'
+        ORDER BY t.start_date DESC, t.created_at DESC
+      `;
+      params = [req.user.id];
+    } else if (req.user?.role === USER_ROLES.TEACHER) {
+      termSql = `
+        SELECT DISTINCT t.id, t.name, EXTRACT(YEAR FROM t.start_date)::int AS year, t.start_date, t.created_at
+        FROM teacher_assignments ta
+        JOIN academic_terms t
+          ON t.academic_group_id = ta.academic_group_id
+         AND t.academic_year_id = ta.academic_year_id
+        WHERE ta.teacher_id = $1
+          AND t.is_current_session = true
+          AND COALESCE(t.status, 'in-progress') = 'in-progress'
+        ORDER BY t.start_date DESC, t.created_at DESC
+      `;
+      params = [req.user.id];
+    } else if (req.user?.role === USER_ROLES.ADMIN) {
+      termSql = `
+        SELECT DISTINCT id, name, EXTRACT(YEAR FROM start_date)::int AS year, start_date, created_at
+        FROM academic_terms
+        WHERE is_current_session = true
+          AND COALESCE(status, 'in-progress') = 'in-progress'
+        ORDER BY start_date DESC, created_at DESC
+      `;
+    } else {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You do not have access to the current academic term.' },
+      });
+      return;
+    }
+
+    const termRes = await query(termSql, params);
+    const term = termRes.rows[0];
+    const labels = [...new Set(termRes.rows.map((row) => `${row.name} - ${row.year}`))];
+    res.json({
+      success: true,
+      data: term
+        ? { id: term.id, name: term.name, year: term.year, label: labels.join(' · ') }
+        : { id: null, name: null, year: null, label: null },
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 // GET /api/v1/auth/institute (Public endpoint for global institutional branding & login screen)

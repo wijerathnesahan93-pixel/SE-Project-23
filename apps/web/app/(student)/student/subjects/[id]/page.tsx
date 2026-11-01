@@ -194,12 +194,6 @@ export default function StudentSubjectMaterialsPage() {
         searchPlaceholder="Search topics, subtopics, materials..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
-        rightBadge={
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F0FF] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#7655C9]">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>2026 - Term 1</span>
-          </div>
-        }
       />
 
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">

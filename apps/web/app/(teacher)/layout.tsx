@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { TeacherSidebar, TeacherProfile } from '@/components/teacher';
 import { getStoredUser, getStoredToken, clearAuthSession } from '@/lib/auth';
+import { AcademicTermProvider } from '@/context/AcademicTermContext';
 
 export default function TeacherLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -54,19 +55,21 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FC] flex">
-      {/* Teacher Navigation Sidebar */}
-      <TeacherSidebar
-        teacher={teacher}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        onLogout={handleLogout}
-      />
+    <AcademicTermProvider>
+      <div className="min-h-screen bg-[#F8F9FC] flex">
+        {/* Teacher Navigation Sidebar */}
+        <TeacherSidebar
+          teacher={teacher}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+          onLogout={handleLogout}
+        />
 
-      {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 xl:pl-72 flex flex-col min-w-0">
-        {children}
+        {/* Main Content Area */}
+        <div className="flex-1 lg:pl-64 xl:pl-72 flex flex-col min-w-0">
+          {children}
+        </div>
       </div>
-    </div>
+    </AcademicTermProvider>
   );
 }
