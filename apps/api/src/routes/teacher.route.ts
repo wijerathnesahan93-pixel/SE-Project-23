@@ -829,9 +829,36 @@ teacherRouter.post('/assignments', async (req: Request, res: Response<APIRespons
       return;
     }
 
-    // Resolve active term
-    const termRes = await query('SELECT id FROM academic_terms ORDER BY created_at ASC LIMIT 1');
-    const termId = termRes.rows[0]?.id || 'term_1_2026';
+    // Use the active term configured by an admin for this assignment's class.
+    const termRes = await query(`
+      SELECT id
+      FROM academic_terms
+      WHERE academic_group_id = $1
+        AND COALESCE(status, 'in-progress') <> 'completed'
+      ORDER BY
+        COALESCE(is_current_session, false) DESC,
+        (CURRENT_DATE BETWEEN start_date AND end_date) DESC,
+        CASE COALESCE(status, 'in-progress')
+          WHEN 'in-progress' THEN 0
+          WHEN 'upcoming' THEN 1
+          ELSE 2
+        END ASC,
+        start_date DESC,
+        created_at DESC
+      LIMIT 1
+    `, [academicGroupId]);
+    const termId = termRes.rows[0]?.id;
+
+    if (!termId) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ACADEMIC_TERM_REQUIRED',
+          message: 'No active academic term is configured for this class. Ask an administrator to create a term and mark it current or in progress.',
+        },
+      });
+      return;
+    }
 
     // Resolve topic ID
     let resolvedTopicId = topicId;
