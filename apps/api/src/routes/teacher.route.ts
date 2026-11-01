@@ -7,6 +7,21 @@ import { requireAuth, requireRole } from '../middleware/auth.middleware';
 
 export const teacherRouter = Router();
 
+function getUploadsDir(): string {
+  const candidates = [
+    path.resolve(process.cwd(), 'apps/web/public/uploads/materials'),
+    path.resolve(process.cwd(), '../web/public/uploads/materials'),
+    path.resolve(__dirname, '../../../../apps/web/public/uploads/materials'),
+    path.resolve(__dirname, '../../../web/public/uploads/materials'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  const fallback = candidates[0];
+  fs.mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
+
 // Strictly require TEACHER or ADMIN role across all teacher endpoints
 teacherRouter.use(requireAuth, requireRole([USER_ROLES.TEACHER, USER_ROLES.ADMIN]));
 
@@ -517,10 +532,7 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
         const rawBase64 = String(file.base64Data || '').trim();
         if (rawBase64) {
           try {
-            const uploadDir = path.resolve(__dirname, '../../../../apps/web/public/uploads/materials');
-            if (!fs.existsSync(uploadDir)) {
-              fs.mkdirSync(uploadDir, { recursive: true });
-            }
+            const uploadDir = getUploadsDir();
             const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
             fs.writeFileSync(path.join(uploadDir, fileName), Buffer.from(cleanBase64, 'base64'));
           } catch (writeErr) {
@@ -834,15 +846,9 @@ teacherRouter.post('/assignments', async (req: Request, res: Response<APIRespons
       SELECT id
       FROM academic_terms
       WHERE academic_group_id = $1
-        AND COALESCE(status, 'in-progress') <> 'completed'
+        AND is_current_session = true
+        AND COALESCE(status, 'in-progress') = 'in-progress'
       ORDER BY
-        COALESCE(is_current_session, false) DESC,
-        (CURRENT_DATE BETWEEN start_date AND end_date) DESC,
-        CASE COALESCE(status, 'in-progress')
-          WHEN 'in-progress' THEN 0
-          WHEN 'upcoming' THEN 1
-          ELSE 2
-        END ASC,
         start_date DESC,
         created_at DESC
       LIMIT 1
@@ -854,7 +860,7 @@ teacherRouter.post('/assignments', async (req: Request, res: Response<APIRespons
         success: false,
         error: {
           code: 'ACADEMIC_TERM_REQUIRED',
-          message: 'No active academic term is configured for this class. Ask an administrator to create a term and mark it current or in progress.',
+          message: 'No current in-progress term is selected for this class. Ask an administrator to choose the ongoing term in Class Terms.',
         },
       });
       return;
