@@ -574,7 +574,7 @@ export default function AdminClassesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-hidden">
+    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-clip">
       {/* 1. Global Navigation Sidebar */}
       <AdminSidebar
         mobileOpen={mobileMenuOpen}
@@ -583,7 +583,7 @@ export default function AdminClassesPage() {
         onLogout={handleLogout}
       />
 
-      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0 overflow-x-hidden">
+      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0">
         {/* 2. Global Header */}
         <AdminHeader
           user={{

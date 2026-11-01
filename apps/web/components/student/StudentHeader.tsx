@@ -39,7 +39,7 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
   const handleToggle = onToggleMobileMenu || toggleMobileOpen;
 
   return (
-    <header className="h-[72px] bg-white border-b border-[#EAE7F0] px-6 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-20 select-none">
+    <header className="h-[72px] bg-white/95 backdrop-blur-md border-b border-[#EAE7F0] px-6 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30 select-none shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
       {/* Left: Mobile menu button + Breadcrumbs */}
       <div className="flex items-center gap-3 min-w-0">
         <button

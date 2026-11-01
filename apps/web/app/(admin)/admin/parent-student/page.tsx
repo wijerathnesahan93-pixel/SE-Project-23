@@ -358,7 +358,7 @@ export default function ParentStudentLinkingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex w-full max-w-full overflow-x-hidden">
+    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex w-full max-w-full overflow-x-clip">
       {/* 1. Left Fixed Sidebar (240px) */}
       <AdminSidebar
         user={adminUser}
@@ -368,7 +368,7 @@ export default function ParentStudentLinkingPage() {
       />
 
       {/* 2. Main Page Area (Offset by 240px on desktop) */}
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px] w-full max-w-full overflow-x-hidden">
+      <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px] w-full max-w-full">
         {/* Top Sticky Header (72px) */}
         <AdminHeader
           user={adminUser}

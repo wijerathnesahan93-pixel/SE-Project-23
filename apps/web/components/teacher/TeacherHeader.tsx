@@ -30,7 +30,7 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
   onSearchChange,
 }) => {
   return (
-    <header className="sticky top-0 z-30 h-[72px] bg-white border-b border-[#EAE7F0] px-4 sm:px-8 flex items-center justify-between gap-3 max-w-full w-full">
+    <header className="sticky top-0 z-30 h-[72px] bg-white/95 backdrop-blur-md border-b border-[#EAE7F0] px-4 sm:px-8 flex items-center justify-between gap-3 max-w-full w-full shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
       {/* Left: Mobile Drawer Trigger + Breadcrumb */}
       <div className="flex items-center gap-3 min-w-0 flex-1 mr-2">
         {onOpenMobileMenu && (

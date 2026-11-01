@@ -65,11 +65,11 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   ];
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white justify-between select-none border-r border-[#EAE7F0]">
-      {/* Top Brand + Navigation */}
-      <div className="flex flex-col">
+    <div className="flex flex-col h-full bg-white justify-between select-none">
+      {/* Top Brand + Navigation (Scrollable if height constrained) */}
+      <div className="flex flex-col flex-1 overflow-y-auto">
         {/* Brand Lockup */}
-        <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
+        <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0] shrink-0">
           <Link href="/student/home" className="flex items-center gap-3 group min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#6C5CE7] flex items-center justify-center text-white shadow-sm shrink-0 group-hover:scale-105 transition-transform">
               <GraduationCap size={22} className="stroke-[2.2]" />
@@ -138,7 +138,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
         </div>
 
         {/* Support and Updates */}
-        <div className="px-3 pt-6">
+        <div className="px-3 pt-6 pb-4">
           <p className="px-3 text-[10px] font-bold tracking-wider text-[#9CA3AF] uppercase mb-2">
             Support and Updates
           </p>
@@ -167,7 +167,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
       </div>
 
       {/* Bottom User Pill */}
-      <div className="p-3 border-t border-[#EAE7F0]">
+      <div className="p-3 border-t border-[#EAE7F0] shrink-0 bg-white">
         <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F8F9FC] border border-gray-100">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-full bg-[#6C5CE7] text-white flex items-center justify-center text-xs font-bold shrink-0">
@@ -197,8 +197,8 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Persistent Sidebar */}
-      <aside className="hidden lg:block w-[240px] shrink-0 h-screen sticky top-0 z-30">
+      {/* Desktop Persistent Fixed Sidebar (240px) */}
+      <aside className="hidden lg:flex flex-col fixed inset-y-0 left-0 w-[240px] z-40 border-r border-[#EAE7F0] bg-white">
         {sidebarContent}
       </aside>
 
