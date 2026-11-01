@@ -56,7 +56,7 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
             <>
               <Link
                 href={breadcrumbParent.href}
-                className="text-[#6B7280] hover:text-[#6C5CE7] transition-colors"
+                className="text-[#6B7280] hover:text-[#7655C9] transition-colors"
               >
                 {breadcrumbParent.label}
               </Link>
@@ -82,7 +82,7 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
               placeholder={searchPlaceholder}
               value={searchValue || ''}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-[#F8F9FC] border border-[#EAE7F0] rounded-xl text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#6C5CE7] focus:bg-white transition-all"
+              className="w-full pl-9 pr-4 py-2 bg-[#F8F9FC] border border-[#EAE7F0] rounded-xl text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#7655C9] focus:bg-white transition-all"
             />
           </div>
         </div>
@@ -106,7 +106,7 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
 
         {/* User Mini Identity */}
         <div className="flex items-center gap-2.5 pl-2 border-l border-gray-200">
-          <div className="w-8 h-8 rounded-full bg-[#6C5CE7] text-white flex items-center justify-center text-xs font-bold shrink-0">
+          <div className="w-8 h-8 rounded-full bg-[#7655C9] text-white flex items-center justify-center text-xs font-bold shrink-0">
             {student.initials}
           </div>
           <div className="hidden sm:flex flex-col text-left">

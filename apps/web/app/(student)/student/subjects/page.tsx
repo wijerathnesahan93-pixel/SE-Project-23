@@ -94,7 +94,7 @@ export default function StudentSubjectsIndexPage() {
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         rightBadge={
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F0EBFA] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#6C5CE7]">
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F0FF] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#7655C9]">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>2026 Academic Session</span>
           </div>
@@ -121,21 +121,20 @@ export default function StudentSubjectsIndexPage() {
                 className="bg-white border border-[#EAE7F0] hover:border-[#DDD6FE] rounded-2xl p-5 sm:p-6 transition-all shadow-2xs hover:shadow-xs flex flex-col justify-between group"
               >
                 <div>
-                  <div className="h-28 bg-[#6C5CE7] rounded-xl flex items-center justify-center text-white mb-4 shadow-xs relative overflow-hidden group-hover:scale-[1.02] transition-transform">
-                    <div className="absolute inset-0 bg-gradient-to-tr from-purple-700 to-indigo-500 opacity-90"></div>
+                  <div className="h-28 bg-[#7655C9] rounded-xl flex items-center justify-center text-white mb-4 shadow-xs relative overflow-hidden group-hover:scale-[1.02] transition-transform">
                     <span className="relative z-10 text-xl font-black tracking-wide">
                       {subj.name.replace('Cambridge IGCSE ', '')}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold text-[#6C5CE7] bg-[#F0EBFA] px-2.5 py-0.5 rounded-md">
+                    <span className="text-[11px] font-bold text-[#7655C9] bg-[#F4F0FF] px-2.5 py-0.5 rounded-md">
                       Code: {subj.code}
                     </span>
                     <span className="text-xs text-gray-400 font-medium">{subj.topicsCount} Topics</span>
                   </div>
 
-                  <h3 className="text-base font-bold text-[#1F2937] group-hover:text-[#6C5CE7] transition-colors line-clamp-1">
+                  <h3 className="text-base font-bold text-[#1F2937] group-hover:text-[#7655C9] transition-colors line-clamp-1">
                     {subj.name}
                   </h3>
                   <p className="text-xs text-gray-500 mt-1 line-clamp-2">
@@ -151,7 +150,7 @@ export default function StudentSubjectsIndexPage() {
 
                   <Link
                     href={`/student/subjects/${subj.id}`}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#6C5CE7] text-white text-xs font-bold hover:bg-[#5b4cc4] transition-all shadow-xs"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6442B5] transition-all shadow-xs"
                   >
                     <span>View Topics</span>
                     <ChevronRight size={14} />

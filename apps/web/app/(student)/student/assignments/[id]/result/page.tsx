@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
@@ -117,7 +117,7 @@ function StudentAssessmentResultContent() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F8F9FC] flex flex-col items-center justify-center space-y-3">
-        <div className="w-8 h-8 border-2 border-[#6C5CE7] border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-2 border-[#7655C9] border-t-transparent rounded-full animate-spin" />
         <p className="text-xs font-semibold text-gray-500">Retrieving assessment evaluation...</p>
       </div>
     );
@@ -129,7 +129,7 @@ function StudentAssessmentResultContent() {
         <p className="text-sm font-bold text-gray-800">Result Not Available</p>
         <Link
           href="/student/assignments"
-          className="px-4 py-2 bg-[#6C5CE7] text-white text-xs font-bold rounded-xl"
+          className="px-4 py-2 bg-[#7655C9] text-white text-xs font-bold rounded-xl"
         >
           Back to Assignments
         </Link>
@@ -162,10 +162,10 @@ function StudentAssessmentResultContent() {
         </div>
 
         {/* Score Banner Card */}
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-l-[6px] border-l-[#6C5CE7]">
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-l-[6px] border-l-[#7655C9]">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F0EBFA] text-[#6C5CE7]">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F4F0FF] text-[#7655C9]">
                 {isMCQ ? 'MCQ Assessment' : 'Coursework Submission'}
               </span>
               <span className="text-xs text-gray-400">•</span>
@@ -177,13 +177,13 @@ function StudentAssessmentResultContent() {
               {assignment.title}
             </h1>
             <p className="text-xs text-gray-500">
-              Evaluated Topic Tag: <strong className="text-[#6C5CE7]">{assignment.topic.name}</strong> • Instructor: {assignment.teacher.name}
+              Evaluated Topic Tag: <strong className="text-[#7655C9]">{assignment.topic.name}</strong> • Instructor: {assignment.teacher.name}
             </p>
           </div>
 
           {/* Right Highlight Box */}
           <div className="p-4 rounded-2xl bg-[#FAF9FD] border border-purple-100 flex items-center gap-4 shrink-0">
-            <div className="w-12 h-12 rounded-xl bg-[#6C5CE7] text-white flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-[#7655C9] text-white flex items-center justify-center shrink-0">
               <Award size={24} />
             </div>
             <div>
@@ -192,7 +192,7 @@ function StudentAssessmentResultContent() {
                   <p className="text-xs text-gray-500 font-medium">Final Score Achieved</p>
                   <p className="text-lg sm:text-xl font-black text-gray-900">
                     {submission.score} / {assignment.maxMark}{' '}
-                    <span className="text-sm font-bold text-[#6C5CE7]">
+                    <span className="text-sm font-bold text-[#7655C9]">
                       ({submission.percentage.toFixed(1)}%)
                     </span>
                   </p>
@@ -308,7 +308,7 @@ function StudentAssessmentResultContent() {
                   {/* Solution Rationale Explanation */}
                   {q.solutionRationale && (
                     <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-100 text-xs text-gray-700 space-y-1">
-                      <p className="font-bold text-[#6C5CE7] flex items-center gap-1.5">
+                      <p className="font-bold text-[#7655C9] flex items-center gap-1.5">
                         <Sparkles size={13} />
                         <span>Teacher Solution Rationale:</span>
                       </p>
@@ -381,7 +381,7 @@ function StudentAssessmentResultContent() {
                   </p>
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#F0EBFA] border border-purple-100 text-xs text-[#6C5CE7] font-semibold">
+                <div className="p-3 rounded-xl bg-[#F4F0FF] border border-purple-100 text-xs text-[#7655C9] font-semibold">
                   Evidence Recorded: Student topic performance in &quot;{assignment.topic.name}&quot; has been recorded as{' '}
                   <strong>{submission.diagnosticTier}</strong>.
                 </div>
@@ -407,7 +407,7 @@ export default function StudentAssessmentResultPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F8F9FC] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#6C5CE7] border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-[#7655C9] border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

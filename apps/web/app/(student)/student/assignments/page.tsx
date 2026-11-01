@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
 import Link from 'next/link';
@@ -232,7 +232,7 @@ function StudentAssignmentsContent() {
               onClick={() => setActiveTab('ALL')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
                 activeTab === 'ALL'
-                  ? 'bg-[#6C5CE7] text-white shadow-xs'
+                  ? 'bg-[#7655C9] text-white shadow-xs'
                   : 'bg-white border border-gray-200 text-[#4B5563] hover:bg-gray-50'
               }`}
             >
@@ -243,7 +243,7 @@ function StudentAssignmentsContent() {
               onClick={() => setActiveTab('PENDING')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
                 activeTab === 'PENDING'
-                  ? 'bg-[#6C5CE7] text-white shadow-xs'
+                  ? 'bg-[#7655C9] text-white shadow-xs'
                   : 'bg-white border border-gray-200 text-[#4B5563] hover:bg-gray-50'
               }`}
             >
@@ -254,7 +254,7 @@ function StudentAssignmentsContent() {
               onClick={() => setActiveTab('SUBMITTED')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
                 activeTab === 'SUBMITTED'
-                  ? 'bg-[#6C5CE7] text-white shadow-xs'
+                  ? 'bg-[#7655C9] text-white shadow-xs'
                   : 'bg-white border border-gray-200 text-[#4B5563] hover:bg-gray-50'
               }`}
             >
@@ -265,7 +265,7 @@ function StudentAssignmentsContent() {
               onClick={() => setActiveTab('EVALUATED')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
                 activeTab === 'EVALUATED'
-                  ? 'bg-[#6C5CE7] text-white shadow-xs'
+                  ? 'bg-[#7655C9] text-white shadow-xs'
                   : 'bg-white border border-gray-200 text-[#4B5563] hover:bg-gray-50'
               }`}
             >
@@ -312,12 +312,12 @@ function StudentAssignmentsContent() {
         <div className="space-y-4">
           {loading ? (
             <div className="bg-white rounded-2xl border border-gray-200 p-16 text-center space-y-3">
-              <div className="w-8 h-8 border-2 border-[#6C5CE7] border-t-transparent rounded-full animate-spin mx-auto" />
+              <div className="w-8 h-8 border-2 border-[#7655C9] border-t-transparent rounded-full animate-spin mx-auto" />
               <p className="text-xs font-semibold text-gray-500">Loading your coursework and assessments...</p>
             </div>
           ) : filteredAssignments.length === 0 ? (
             <div className="bg-white rounded-2xl border border-dashed border-gray-300 p-16 text-center space-y-3">
-              <div className="w-14 h-14 mx-auto rounded-full bg-[#F0EBFA] flex items-center justify-center text-[#6C5CE7]">
+              <div className="w-14 h-14 mx-auto rounded-full bg-[#F4F0FF] flex items-center justify-center text-[#7655C9]">
                 <FileText size={26} />
               </div>
               <h3 className="text-sm font-bold text-gray-800">No Assignments Found</h3>
@@ -346,7 +346,7 @@ function StudentAssignmentsContent() {
               return (
                 <div
                   key={asg.id}
-                  className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs hover:shadow-xs transition-all flex flex-col md:flex-row md:items-center justify-between gap-5 border-l-[4px] border-l-[#6C5CE7]"
+                  className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs hover:shadow-xs transition-all flex flex-col md:flex-row md:items-center justify-between gap-5 border-l-[4px] border-l-[#7655C9]"
                 >
                   {/* Left Column: Metadata & Badges */}
                   <div className="space-y-2 flex-1 min-w-0">
@@ -358,7 +358,7 @@ function StudentAssignmentsContent() {
 
                       {/* Type Badge */}
                       {isMCQ ? (
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F0EBFA] text-[#6C5CE7]">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F4F0FF] text-[#7655C9]">
                           MCQ Assignment
                         </span>
                       ) : (
@@ -416,7 +416,7 @@ function StudentAssignmentsContent() {
                     {/* Metadata line */}
                     <p className="text-xs text-[#6B7280]">
                       Subject: <strong className="text-gray-700">{asg.subject?.name}</strong> • Topic Tag:{' '}
-                      <span className="text-[#6C5CE7] font-semibold">{asg.topic?.name}</span>
+                      <span className="text-[#7655C9] font-semibold">{asg.topic?.name}</span>
                       {isMCQ && ` (${asg.questionCount} Four-Option Questions) • Auto-marked on submission`}
                       {!isMCQ && ` • Maximum Mark: ${asg.maxMark} • Teacher manual marking`}
                     </p>
@@ -485,7 +485,7 @@ function StudentAssignmentsContent() {
                       ) : (
                         <Link
                           href={`/student/assignments/${asg.id}/mcq`}
-                          className="px-6 py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-bold shadow-xs transition-colors"
+                          className="px-6 py-2.5 rounded-xl bg-[#7655C9] hover:bg-[#6442B5] text-white text-xs font-bold shadow-xs transition-colors"
                         >
                           Attempt MCQ
                         </Link>
@@ -493,14 +493,14 @@ function StudentAssignmentsContent() {
                     ) : isEvaluated ? (
                       <Link
                         href={`/student/assignments/${asg.id}/result`}
-                        className="px-5 py-2.5 rounded-xl bg-[#F0EBFA] hover:bg-[#E5DCF8] text-xs font-bold text-[#6C5CE7] transition-colors"
+                        className="px-5 py-2.5 rounded-xl bg-[#F4F0FF] hover:bg-[#E5DCF8] text-xs font-bold text-[#7655C9] transition-colors"
                       >
                         View Feedback
                       </Link>
                     ) : isSubmitted ? (
                       <Link
                         href={`/student/assignments/${asg.id}/result`}
-                        className="px-5 py-2.5 rounded-xl bg-[#F0EBFA] hover:bg-[#E5DCF8] text-xs font-bold text-[#6C5CE7] transition-colors"
+                        className="px-5 py-2.5 rounded-xl bg-[#F4F0FF] hover:bg-[#E5DCF8] text-xs font-bold text-[#7655C9] transition-colors"
                       >
                         View Submission
                       </Link>
@@ -508,7 +508,7 @@ function StudentAssignmentsContent() {
                       <button
                         type="button"
                         onClick={() => setUploadModalAsg(asg)}
-                        className="px-6 py-2.5 rounded-xl border-2 border-[#6C5CE7] text-[#6C5CE7] hover:bg-[#F0EBFA] text-xs font-bold transition-colors"
+                        className="px-6 py-2.5 rounded-xl border-2 border-[#7655C9] text-[#7655C9] hover:bg-[#F4F0FF] text-xs font-bold transition-colors"
                       >
                         Upload Work
                       </button>
@@ -548,15 +548,15 @@ function StudentAssignmentsContent() {
             </div>
 
             {/* Drag & Drop Dropzone */}
-            <div className="p-6 rounded-2xl border-2 border-dashed border-[#6C5CE7]/40 bg-[#FAF9FD] text-center space-y-3">
-              <div className="w-12 h-12 mx-auto rounded-full bg-[#F0EBFA] flex items-center justify-center text-[#6C5CE7]">
+            <div className="p-6 rounded-2xl border-2 border-dashed border-[#7655C9]/40 bg-[#FAF9FD] text-center space-y-3">
+              <div className="w-12 h-12 mx-auto rounded-full bg-[#F4F0FF] flex items-center justify-center text-[#7655C9]">
                 <UploadCloud size={24} />
               </div>
               <div>
                 <p className="text-xs font-bold text-gray-800">
                   Drag and drop your completed file here, or
                 </p>
-                <label className="mt-2 inline-block px-4 py-1.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-bold cursor-pointer transition-colors shadow-2xs">
+                <label className="mt-2 inline-block px-4 py-1.5 rounded-xl bg-[#7655C9] hover:bg-[#6442B5] text-white text-xs font-bold cursor-pointer transition-colors shadow-2xs">
                   Browse File
                   <input
                     type="file"
@@ -619,13 +619,13 @@ function StudentAssignmentsContent() {
                 value={submissionNote}
                 onChange={(e) => setSubmissionNote(e.target.value)}
                 placeholder="Add any specific context, proof explanations, or comments for the teacher..."
-                className="w-full text-xs p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-1 focus:ring-[#6C5CE7] text-gray-800 placeholder-gray-400"
+                className="w-full text-xs p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-1 focus:ring-[#7655C9] text-gray-800 placeholder-gray-400"
               />
             </div>
 
             {/* Pedagogical Impact Notice */}
-            <div className="p-3.5 rounded-xl bg-[#F0EBFA]/60 border border-purple-100 flex items-start gap-3 text-xs text-[#5B4CD9]">
-              <AlertCircle size={16} className="shrink-0 mt-0.5 text-[#6C5CE7]" />
+            <div className="p-3.5 rounded-xl bg-[#F4F0FF]/60 border border-purple-100 flex items-start gap-3 text-xs text-[#6442B5]">
+              <AlertCircle size={16} className="shrink-0 mt-0.5 text-[#7655C9]" />
               <div className="space-y-0.5 text-[11px] leading-relaxed">
                 <p className="font-bold text-gray-800">Manual Evaluation and Topic Impact Notice</p>
                 <p className="text-gray-600">
@@ -650,7 +650,7 @@ function StudentAssignmentsContent() {
                 type="button"
                 disabled={!selectedFile || uploading}
                 onClick={handleUploadSubmit}
-                className="px-6 py-2 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] disabled:opacity-50 text-white text-xs font-bold shadow-xs transition-colors"
+                className="px-6 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6442B5] disabled:opacity-50 text-white text-xs font-bold shadow-xs transition-colors"
               >
                 {uploading ? 'Submitting...' : 'Submit Coursework'}
               </button>
@@ -667,7 +667,7 @@ export default function StudentAssignmentsPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F8F9FC] flex items-center justify-center">
-          <div className="w-8 h-8 border-2 border-[#6C5CE7] border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-[#7655C9] border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

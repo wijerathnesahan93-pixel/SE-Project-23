@@ -168,7 +168,7 @@ export default function StudentSubjectMaterialsPage() {
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         rightBadge={
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F0EBFA] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#6C5CE7]">
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F0FF] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#7655C9]">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>2026 - Term 1</span>
           </div>
@@ -179,9 +179,9 @@ export default function StudentSubjectMaterialsPage() {
           {/* Breadcrumb Title Matching Image 1 */}
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
-              <Link href="/student/home" className="hover:text-[#6C5CE7]">Home</Link>
+              <Link href="/student/home" className="hover:text-[#7655C9]">Home</Link>
               <span>/</span>
-              <Link href="/student/subjects" className="hover:text-[#6C5CE7]">My Subjects</Link>
+              <Link href="/student/subjects" className="hover:text-[#7655C9]">My Subjects</Link>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2937] tracking-tight">
               My Enrolled Subjects | {subject.name.replace('Cambridge IGCSE ', '')}
@@ -191,7 +191,7 @@ export default function StudentSubjectMaterialsPage() {
           {/* Assigned Teacher Card Matching Image 1 */}
           <div className="bg-white border border-[#EAE7F0] rounded-2xl p-4 sm:p-5 shadow-2xs flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#F0EBFA] text-[#6C5CE7] flex items-center justify-center font-bold">
+              <div className="w-10 h-10 rounded-xl bg-[#F4F0FF] text-[#7655C9] flex items-center justify-center font-bold">
                 <GraduationCap size={20} />
               </div>
               <div>
@@ -201,7 +201,7 @@ export default function StudentSubjectMaterialsPage() {
             </div>
 
             <div className="text-right">
-              <span className="text-xs font-bold text-[#6C5CE7] bg-[#F0EBFA] px-2.5 py-1 rounded-lg">
+              <span className="text-xs font-bold text-[#7655C9] bg-[#F4F0FF] px-2.5 py-1 rounded-lg">
                 Syllabus Code: {subject.code}
               </span>
             </div>
@@ -222,7 +222,7 @@ export default function StudentSubjectMaterialsPage() {
               <button
                 type="button"
                 onClick={handleToggleAll}
-                className="text-xs font-bold text-[#6C5CE7] hover:underline cursor-pointer"
+                className="text-xs font-bold text-[#7655C9] hover:underline cursor-pointer"
               >
                 {allExpanded ? 'Collapse All Topics' : 'Expand All Topics'}
               </button>
@@ -251,7 +251,7 @@ export default function StudentSubjectMaterialsPage() {
                         <button
                           type="button"
                           className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
-                            isExpanded ? 'bg-[#F0EBFA] text-[#6C5CE7]' : 'bg-gray-100 text-gray-500'
+                            isExpanded ? 'bg-[#F4F0FF] text-[#7655C9]' : 'bg-gray-100 text-gray-500'
                           }`}
                         >
                           <ChevronDown
@@ -284,9 +284,9 @@ export default function StudentSubjectMaterialsPage() {
                     {isExpanded && (
                       <div className="px-5 pb-6 pt-1 space-y-6 border-t border-purple-50">
                         {topic.subtopics.map((subtopic, sIdx) => (
-                          <div key={subtopic.id} className="space-y-3 pl-3 sm:pl-5 border-l-2 border-[#6C5CE7]">
+                          <div key={subtopic.id} className="space-y-3 pl-3 sm:pl-5 border-l-2 border-[#7655C9]">
                             {/* Subtopic Header */}
-                            <p className="text-xs font-bold text-[#6C5CE7] uppercase tracking-wide">
+                            <p className="text-xs font-bold text-[#7655C9] uppercase tracking-wide">
                               SUBTOPIC {index + 1}.{sIdx + 1}: {subtopic.name}
                             </p>
 
@@ -295,7 +295,7 @@ export default function StudentSubjectMaterialsPage() {
                               {subtopic.materials.map((file) => (
                                 <div
                                   key={file.id}
-                                  className="p-3.5 sm:p-4 rounded-xl border border-gray-200/80 bg-white hover:border-[#6C5CE7] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                                  className="p-3.5 sm:p-4 rounded-xl border border-gray-200/80 bg-white hover:border-[#7655C9] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
                                 >
                                   <div className="flex items-center gap-3.5 min-w-0">
                                     <span
@@ -343,13 +343,13 @@ export default function StudentSubjectMaterialsPage() {
 
                         {/* Active Task Banner Matching Image 1 */}
                         {topic.activeTask && (
-                          <div className="p-3.5 sm:p-4 rounded-xl bg-[#F0EBFA] border border-[#DDD6FE] text-[#6C5CE7] text-xs sm:text-sm font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="p-3.5 sm:p-4 rounded-xl bg-[#F4F0FF] border border-[#DDD6FE] text-[#7655C9] text-xs sm:text-sm font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <span>
                               Active Task: {topic.activeTask.title} {topic.activeTask.deadlineFormatted}
                             </span>
                             <Link
                               href={topic.activeTask.actionUrl}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#6C5CE7] text-white text-xs font-bold hover:bg-[#5b4cc4] transition-all shrink-0 self-start sm:self-center"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6442B5] transition-all shrink-0 self-start sm:self-center"
                             >
                               <span>Attempt MCQ</span>
                               <ArrowRight size={13} />

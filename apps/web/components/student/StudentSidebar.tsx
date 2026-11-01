@@ -71,14 +71,14 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0] shrink-0">
           <Link href="/student/home" className="flex items-center gap-3 group min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#6C5CE7] flex items-center justify-center text-white shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-[#7655C9] flex items-center justify-center text-white shadow-sm shrink-0 group-hover:scale-105 transition-transform">
               <GraduationCap size={22} className="stroke-[2.2]" />
             </div>
             <div className="flex flex-col min-w-0">
               <span className="text-sm font-bold tracking-tight text-[#1F2937] truncate">
                 LPF IntelliLearn
               </span>
-              <span className="text-[11px] font-semibold text-[#6C5CE7] truncate">
+              <span className="text-[11px] font-semibold text-[#7655C9] truncate">
                 Student Portal
               </span>
             </div>
@@ -109,14 +109,14 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
                   href={item.href}
                   className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                     isActive
-                      ? 'bg-[#F0EBFA] text-[#6C5CE7] shadow-2xs'
+                      ? 'bg-[#F4F0FF] text-[#7655C9] shadow-2xs font-bold'
                       : 'text-[#4B5563] hover:bg-gray-50 hover:text-gray-900'
                   }`}
                 >
                   <div className="flex items-center gap-3">
                     <Icon
                       size={17}
-                      className={isActive ? 'text-[#6C5CE7]' : 'text-gray-400'}
+                      className={isActive ? 'text-[#7655C9]' : 'text-gray-400'}
                     />
                     <span>{item.label}</span>
                   </div>
@@ -124,7 +124,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         isActive
-                          ? 'bg-[#6C5CE7] text-white'
+                          ? 'bg-[#7655C9] text-white'
                           : 'bg-gray-100 text-gray-600'
                       }`}
                     >
@@ -155,11 +155,11 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
               href="/student/ai-assistant"
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                 pathname.startsWith('/student/ai-assistant')
-                  ? 'bg-[#F0EBFA] text-[#6C5CE7]'
+                  ? 'bg-[#F4F0FF] text-[#7655C9] font-bold'
                   : 'text-[#4B5563] hover:bg-gray-50'
               }`}
             >
-              <Sparkles size={16} className="text-[#6C5CE7]" />
+              <Sparkles size={16} className="text-[#7655C9]" />
               <span>AI Learning Assistant</span>
             </Link>
           )}
@@ -170,7 +170,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
       <div className="p-3 border-t border-[#EAE7F0] shrink-0 bg-white">
         <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F8F9FC] border border-gray-100">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#6C5CE7] text-white flex items-center justify-center text-xs font-bold shrink-0">
+            <div className="w-8 h-8 rounded-full bg-[#7655C9] text-white flex items-center justify-center text-xs font-bold shrink-0">
               {student.initials}
             </div>
             <div className="min-w-0">

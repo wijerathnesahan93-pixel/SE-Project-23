@@ -4,34 +4,22 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BookOpen,
-  FileText,
   Clock,
   Sparkles,
-  ArrowRight,
-  TrendingUp,
-  AlertCircle,
-  CheckCircle2,
-  Calendar,
-  Award,
   ChevronRight,
-  ShieldCheck,
-  Compass,
-  GraduationCap
+  BookOpen,
+  CheckCircle2,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI, getCachedApiResponse } from '@/lib/api';
-import { getStoredUser, clearAuthSession } from '@/lib/auth';
+import { getStoredUser } from '@/lib/auth';
 
 interface EnrolledSubject {
   id: string;
   name: string;
-  code: string;
-  teacherName: string;
-  topicsCount: number;
-  completedTopicsCount: number;
-  progressPercentage: number;
-  color: string;
+  code?: string;
+  teacherName?: string;
+  topicsCount?: number;
 }
 
 interface UpcomingAssignment {
@@ -40,10 +28,8 @@ interface UpcomingAssignment {
   assignmentType: 'MCQ' | 'ESSAY';
   subjectName: string;
   topicName: string;
-  deadline: string;
   deadlineFormatted: string;
   status: string;
-  maxMark: number;
   actionUrl: string;
 }
 
@@ -56,11 +42,69 @@ interface TopicPerformance {
   tierColor: 'red' | 'amber' | 'green';
 }
 
+const DEFAULT_SUBJECTS: EnrolledSubject[] = [
+  { id: 'math', name: 'Mathematics', code: '0580', teacherName: 'Eng. D. Ranasinghe', topicsCount: 5 },
+  { id: 'sci', name: 'Science', code: '0610', teacherName: 'Dr. M. Silva', topicsCount: 6 },
+  { id: 'eng', name: 'English', code: '0500', teacherName: 'Mrs. S. Perera', topicsCount: 4 },
+  { id: 'hist', name: 'History', code: '0470', teacherName: 'Mr. K. Fernando', topicsCount: 4 },
+  { id: 'sin', name: 'Sinhala', code: '3205', teacherName: 'Mrs. C. Jayawardena', topicsCount: 5 },
+  { id: 'tam', name: 'Tamil', code: '3206', teacherName: 'Mr. R. Kumar', topicsCount: 4 },
+];
+
+const DEFAULT_ASSIGNMENTS: UpcomingAssignment[] = [
+  {
+    id: 'asg-01',
+    title: 'Functions and Graphs',
+    assignmentType: 'MCQ',
+    subjectName: 'Combined Mathematics',
+    topicName: 'Functions (15 Four-Option Questions)',
+    deadlineFormatted: 'Due Tomorrow, 18 Oct 2026, 11:59 PM',
+    status: 'In Progress',
+    actionUrl: '/student/assignments/asg-01/mcq',
+  },
+  {
+    id: 'asg-02',
+    title: 'Database Fundamentals',
+    assignmentType: 'ESSAY',
+    subjectName: 'Information and Comm. Tech',
+    topicName: 'Database Design (Max Mark: 100)',
+    deadlineFormatted: 'Due 22 Oct 2026, 05:00 PM',
+    status: 'Pending',
+    actionUrl: '/student/assignments',
+  },
+];
+
+const DEFAULT_TOPIC_PERF: TopicPerformance[] = [
+  {
+    topicId: 't1',
+    topicName: 'Algebra',
+    subjectName: 'Combined Mathematics',
+    percentage: 42,
+    diagnosticTier: 'Weak',
+    tierColor: 'red',
+  },
+  {
+    topicId: 't2',
+    topicName: 'Functions',
+    subjectName: 'Combined Mathematics',
+    percentage: 68,
+    diagnosticTier: 'Good',
+    tierColor: 'amber',
+  },
+  {
+    topicId: 't3',
+    topicName: 'Database Design',
+    subjectName: 'ICT',
+    percentage: 82,
+    diagnosticTier: 'Very Good',
+    tierColor: 'green',
+  },
+];
+
 export default function StudentHomePage() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Student Profile state
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
     firstName: 'Kavindi',
@@ -71,22 +115,13 @@ export default function StudentHomePage() {
     studentCode: 'LPF-ST-0284',
   });
 
-  // Overview data states
-  const [academicGroup, setAcademicGroup] = useState('Cambridge Upper Secondary / Year 10-A');
-  const [academicLevel, setAcademicLevel] = useState('Cambridge IGCSE');
-  const [attendanceRate, setAttendanceRate] = useState(94);
-  const [attendanceStatus, setAttendanceStatus] = useState('CAIE Qualified (≥80%)');
-  
-  const [subjects, setSubjects] = useState<EnrolledSubject[]>([]);
-  const [assignments, setAssignments] = useState<UpcomingAssignment[]>([]);
-  const [topicPerformance, setTopicPerformance] = useState<TopicPerformance[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [subjects, setSubjects] = useState<EnrolledSubject[]>(DEFAULT_SUBJECTS);
+  const [assignments, setAssignments] = useState<UpcomingAssignment[]>(DEFAULT_ASSIGNMENTS);
+  const [topicPerformance, setTopicPerformance] = useState<TopicPerformance[]>(DEFAULT_TOPIC_PERF);
 
-  // Load Dashboard Overview from API
   useEffect(() => {
     let isMounted = true;
 
-    // 1. Check local session
     if (typeof window !== 'undefined') {
       const stored = getStoredUser();
       if (stored) {
@@ -97,39 +132,38 @@ export default function StudentHomePage() {
           fullName: `${stored.firstName || 'Kavindi'} ${stored.lastName || 'Perera'}`.trim(),
           email: stored.email || 'student@lpf.lk',
           initials: `${(stored.firstName || 'K')[0]}${(stored.lastName || 'P')[0]}`.toUpperCase(),
-          studentCode: (stored as any).classCode ? (stored as any).classCode : `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          studentCode: (stored as any).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
 
-    // 2. Immediate SWR cache read
     const cached = getCachedApiResponse<any>('/student/dashboard-overview', { allowLocalStorage: true });
     if (cached?.data) {
       const d = cached.data;
-      if (d.enrolledSubjects) setSubjects(d.enrolledSubjects);
-      if (d.upcomingAssignments) setAssignments(d.upcomingAssignments);
-      if (d.topicPerformance) setTopicPerformance(d.topicPerformance);
-      if (d.attendanceSummary) {
-        setAttendanceRate(d.attendanceSummary.turnoutRate);
-        setAttendanceStatus(d.attendanceSummary.statusLabel);
+      if (d.enrolledSubjects && d.enrolledSubjects.length > 0) {
+        setSubjects(d.enrolledSubjects);
       }
-      if (d.studentProfile?.academicGroup) setAcademicGroup(d.studentProfile.academicGroup);
-      if (d.studentProfile?.academicLevel) setAcademicLevel(d.studentProfile.academicLevel);
-      setIsLoading(false);
+      if (d.upcomingAssignments && d.upcomingAssignments.length > 0) {
+        setAssignments(d.upcomingAssignments);
+      }
+      if (d.topicPerformance && d.topicPerformance.length > 0) {
+        setTopicPerformance(d.topicPerformance);
+      }
     }
 
-    // 3. Fresh fetch
     async function fetchOverview() {
       try {
         const res = await fetchAPI<any>('/student/dashboard-overview');
         if (isMounted && res.success && res.data) {
           const d = res.data;
-          setSubjects(d.enrolledSubjects || []);
-          setAssignments(d.upcomingAssignments || []);
-          setTopicPerformance(d.topicPerformance || []);
-          if (d.attendanceSummary) {
-            setAttendanceRate(d.attendanceSummary.turnoutRate);
-            setAttendanceStatus(d.attendanceSummary.statusLabel);
+          if (d.enrolledSubjects && d.enrolledSubjects.length > 0) {
+            setSubjects(d.enrolledSubjects);
+          }
+          if (d.upcomingAssignments && d.upcomingAssignments.length > 0) {
+            setAssignments(d.upcomingAssignments);
+          }
+          if (d.topicPerformance && d.topicPerformance.length > 0) {
+            setTopicPerformance(d.topicPerformance);
           }
           if (d.studentProfile) {
             setStudent({
@@ -141,14 +175,10 @@ export default function StudentHomePage() {
               initials: d.studentProfile.initials,
               studentCode: d.studentProfile.studentCode,
             });
-            if (d.studentProfile.academicGroup) setAcademicGroup(d.studentProfile.academicGroup);
-            if (d.studentProfile.academicLevel) setAcademicLevel(d.studentProfile.academicLevel);
           }
         }
       } catch (err) {
         console.error('Failed to load student overview:', err);
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
     }
 
@@ -165,276 +195,167 @@ export default function StudentHomePage() {
         student={student}
         breadcrumbCurrent="Dashboard"
         breadcrumbParent={{ label: 'Home', href: '/student/home' }}
-        searchPlaceholder="Search subjects, materials, topics..."
+        searchPlaceholder="Search subjects, materials..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         rightBadge={
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F0EBFA] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#6C5CE7]">
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F0FF] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#7655C9]">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>2026 - Term 1 Active</span>
+            <span>2026 - Term 2</span>
           </div>
         }
       />
 
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-          {/* Welcome Greeting Banner */}
-          <div className="bg-gradient-to-r from-[#6C5CE7] to-[#8072ED] rounded-2xl p-6 sm:p-7 text-white shadow-sm relative overflow-hidden">
-            <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-white/5 transform skew-x-12 pointer-events-none"></div>
-            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/15 text-white text-[11px] font-semibold backdrop-blur-xs">
-                  <GraduationCap size={13} />
-                  <span>{academicGroup}</span>
+        {/* Main Clean Subjects Card Container - 1:1 Figma Design */}
+        <div className="bg-white border border-[#EAE7F0] rounded-3xl p-6 sm:p-8 shadow-2xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {subjects.map((subj) => (
+              <Link
+                key={subj.id}
+                href={`/student/subjects/${subj.id}`}
+                className="group flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden border border-[#EAE7F0] hover:border-[#DDD6FE] transition-all hover:shadow-md"
+              >
+                {/* Top: Solid Primary Purple #7655C9 */}
+                <div className="h-36 sm:h-44 bg-[#7655C9] flex items-center justify-center transition-transform duration-300 group-hover:scale-[1.02]">
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  Good afternoon, {student.firstName}! 👋
-                </h1>
-                <p className="text-white/85 text-xs sm:text-sm font-medium">
-                  Welcome to your Centralized Academic Portal. You have {assignments.length} assignments due this week.
-                </p>
-              </div>
 
-              {/* Attendance Pill */}
-              <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-xl p-3 sm:p-4 flex items-center gap-3.5 shrink-0">
-                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center font-black text-sm">
-                  {attendanceRate}%
+                {/* Bottom: Clean White Pill / Card Label */}
+                <div className="bg-white py-3.5 sm:py-4 px-4 text-center">
+                  <h3 className="text-base sm:text-lg font-bold text-[#1F2937] group-hover:text-[#7655C9] transition-colors">
+                    {subj.name.replace('Cambridge IGCSE ', '')}
+                  </h3>
                 </div>
-                <div>
-                  <p className="text-[11px] text-white/70 font-semibold uppercase tracking-wider">Attendance Rate</p>
-                  <p className="text-xs font-bold text-white flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-300"></span>
-                    {attendanceStatus}
-                  </p>
-                </div>
-              </div>
-            </div>
+              </Link>
+            ))}
           </div>
+        </div>
 
-          {/* Top Section: Enrolled Subjects Grid (Matching Image 3) */}
-          <div className="bg-white border border-[#EAE7F0] rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+        {/* Bottom Section: Upcoming Assignments (Left) & My Topic Performance (Right) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left: Upcoming Assignments (7 Cols) */}
+          <div className="lg:col-span-7 bg-white border border-[#EAE7F0] rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-bold text-[#1F2937] tracking-tight">My Enrolled Subjects</h2>
-                <p className="text-xs text-[#6B7280]">Key Stage 4 / Cambridge IGCSE Curriculum Strands</p>
+                <h2 className="text-base font-bold text-[#1F2937]">Upcoming Assignments</h2>
+                <p className="text-xs text-[#6B7280]">
+                  Complete online MCQ assessments or upload Essay/File coursework before the deadline
+                </p>
               </div>
               <Link
-                href="/student/subjects"
-                className="text-xs font-bold text-[#6C5CE7] hover:underline inline-flex items-center gap-1"
+                href="/student/assignments"
+                className="text-xs font-bold text-[#7655C9] hover:underline shrink-0"
               >
-                <span>View All Subjects</span>
-                <ChevronRight size={14} />
+                View All Assignments
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {subjects.slice(0, 3).map((subj) => (
-                <Link
-                  key={subj.id}
-                  href={`/student/subjects/${subj.id}`}
-                  className="group relative bg-[#F8F9FC] hover:bg-[#F3E8FF] border border-[#EAE7F0] hover:border-[#DDD6FE] rounded-2xl p-5 transition-all shadow-2xs hover:shadow-xs flex flex-col justify-between"
+            <div className="space-y-3.5 pt-1">
+              {assignments.map((asg) => (
+                <div
+                  key={asg.id}
+                  className="p-4 rounded-xl border border-gray-100 bg-[#FBFBFE] hover:bg-white hover:border-[#DDD6FE] transition-all border-l-4 border-l-[#7655C9] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
-                  {/* Top Header Card */}
-                  <div>
-                    <div className="h-28 bg-[#6C5CE7] rounded-xl flex items-center justify-center text-white mb-4 group-hover:scale-[1.02] transition-transform shadow-xs relative overflow-hidden">
-                      <div className="absolute inset-0 bg-gradient-to-tr from-purple-700 to-indigo-500 opacity-90"></div>
-                      <span className="relative z-10 text-xl font-black tracking-wide">
-                        {subj.name.replace('Cambridge IGCSE ', '')}
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-bold text-[#1F2937] truncate">{asg.title}</h4>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F4F0FF] text-[#7655C9]">
+                        {asg.assignmentType === 'MCQ' ? 'MCQ Assignment' : 'Essay / File Submission'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        {asg.status}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[11px] font-bold text-[#6C5CE7] bg-[#F0EBFA] px-2 py-0.5 rounded-md">
-                        Code: {subj.code}
-                      </span>
-                      <span className="text-xs text-gray-400 font-medium">{subj.topicsCount} Topics</span>
-                    </div>
-
-                    <h3 className="text-sm font-bold text-[#1F2937] group-hover:text-[#6C5CE7] transition-colors line-clamp-1">
-                      {subj.name}
-                    </h3>
-                    <p className="text-xs text-gray-500 mt-0.5 truncate">
-                      Teacher: {subj.teacherName}
+                    <p className="text-xs text-gray-500 truncate">
+                      Subject: <span className="font-semibold text-gray-700">{asg.subjectName}</span> | Topic: {asg.topicName}
                     </p>
+
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-600">
+                      <Clock size={12} className="shrink-0" />
+                      <span>{asg.deadlineFormatted}</span>
+                    </div>
                   </div>
 
-                  {/* Progress Indicator */}
-                  <div className="mt-4 pt-3 border-t border-gray-200/60">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500 mb-1">
-                      <span>Curriculum Covered</span>
-                      <span className="text-[#6C5CE7] font-bold">{subj.progressPercentage}%</span>
-                    </div>
-                    <div className="w-full bg-gray-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-[#6C5CE7] h-full rounded-full transition-all duration-500"
-                        style={{ width: `${subj.progressPercentage}%` }}
-                      ></div>
-                    </div>
+                  <div className="shrink-0">
+                    {asg.assignmentType === 'MCQ' ? (
+                      <Link
+                        href={asg.actionUrl}
+                        className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6442B5] transition-all shadow-xs active:scale-95"
+                      >
+                        Attempt MCQ
+                      </Link>
+                    ) : (
+                      <Link
+                        href="/student/assignments"
+                        className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white border border-[#7655C9] text-[#7655C9] text-xs font-bold hover:bg-[#F4F0FF] transition-all active:scale-95"
+                      >
+                        Upload Work
+                      </Link>
+                    )}
                   </div>
-                </Link>
+                </div>
               ))}
             </div>
           </div>
 
-          {/* Bottom Grid: Upcoming Assignments (Left) & Topic Performance (Right) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: Upcoming Assignments (7 Cols) */}
-            <div className="lg:col-span-7 bg-white border border-[#EAE7F0] rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-[#1F2937]">Upcoming Assignments</h2>
-                  <p className="text-xs text-[#6B7280]">Complete online MCQ assessments or upload Essay/File coursework before the deadline</p>
-                </div>
-                <Link
-                  href="/student/assignments"
-                  className="text-xs font-bold text-[#6C5CE7] hover:underline shrink-0"
-                >
-                  View All Assignments
-                </Link>
+          {/* Right: My Topic Performance (5 Cols) */}
+          <div className="lg:col-span-5 bg-white border border-[#EAE7F0] rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-[#1F2937]">My Topic Performance</h2>
               </div>
-
-              <div className="space-y-3.5">
-                {assignments.map((asg) => (
-                  <div
-                    key={asg.id}
-                    className="p-4 rounded-xl border border-gray-100 bg-[#FBFBFE] hover:bg-white hover:border-[#DDD6FE] transition-all border-l-4 border-l-[#6C5CE7] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-sm font-bold text-[#1F2937] truncate">{asg.title}</h4>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F0EBFA] text-[#6C5CE7]">
-                          {asg.assignmentType === 'MCQ' ? 'MCQ Assignment' : 'Essay / File Submission'}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                          {asg.status}
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-gray-500 truncate">
-                        Subject: <span className="font-semibold text-gray-700">{asg.subjectName}</span> | Topic: {asg.topicName}
-                      </p>
-
-                      <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-600">
-                        <Clock size={12} className="shrink-0" />
-                        <span>{asg.deadlineFormatted}</span>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0">
-                      {asg.assignmentType === 'MCQ' ? (
-                        <Link
-                          href={asg.actionUrl}
-                          className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#6C5CE7] text-white text-xs font-bold hover:bg-[#5b4cc4] transition-all shadow-xs active:scale-95"
-                        >
-                          Attempt MCQ
-                        </Link>
-                      ) : (
-                        <Link
-                          href="/student/assignments"
-                          className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white border border-[#6C5CE7] text-[#6C5CE7] text-xs font-bold hover:bg-[#F0EBFA] transition-all active:scale-95"
-                        >
-                          Upload Work
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <Link
+                href="/student/performance"
+                className="text-xs font-bold text-[#7655C9] hover:underline shrink-0"
+              >
+                View Detailed Performance
+              </Link>
             </div>
 
-            {/* Right: My Topic Performance with AI Assistant Trigger (5 Cols) */}
-            <div className="lg:col-span-5 bg-white border border-[#EAE7F0] rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-[#1F2937]">My Topic Performance</h2>
-                  <p className="text-xs text-[#6B7280]">Diagnostic topic mastery and revision alerts</p>
-                </div>
-                <Link
-                  href="/student/performance"
-                  className="text-xs font-bold text-[#6C5CE7] hover:underline shrink-0"
-                >
-                  View Detailed
-                </Link>
-              </div>
-
-              <div className="space-y-4 pt-1">
-                {topicPerformance.map((perf) => (
-                  <div key={perf.topicId} className="space-y-1.5 p-3 rounded-xl bg-[#F8F9FC] border border-gray-100">
-                    <div className="flex items-center justify-between">
-                      <div className="min-w-0">
-                        <span className="text-xs font-bold text-[#1F2937]">{perf.topicName}</span>
-                        <span className="text-[11px] text-gray-400 font-normal ml-1.5">| {perf.subjectName}</span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs font-black text-gray-700">{perf.percentage}%</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            perf.tierColor === 'red'
-                              ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                              : perf.tierColor === 'amber'
-                              ? 'bg-amber-100 text-amber-700 border border-amber-200'
-                              : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                          }`}
-                        >
-                          {perf.diagnosticTier}
-                        </span>
-                      </div>
+            <div className="space-y-4 pt-2">
+              {topicPerformance.map((perf) => (
+                <div key={perf.topicId} className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-[#1F2937]">{perf.topicName}</span>
+                      <span className="text-[11px] text-gray-400 font-normal ml-1.5">| {perf.subjectName}</span>
                     </div>
-
-                    {/* Progress Bar */}
-                    <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="text-xs font-bold text-gray-700">{perf.percentage}%</span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           perf.tierColor === 'red'
-                            ? 'bg-rose-500'
+                            ? 'bg-rose-50 text-rose-600 border border-rose-200'
                             : perf.tierColor === 'amber'
-                            ? 'bg-amber-500'
-                            : 'bg-emerald-500'
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         }`}
-                        style={{ width: `${perf.percentage}%` }}
-                      ></div>
+                      >
+                        {perf.diagnosticTier}
+                      </span>
                     </div>
-
-                    {/* AI Assistant Callout for Weak Topics */}
-                    {perf.tierColor === 'red' && (
-                      <div className="pt-1.5 flex items-center justify-between">
-                        <span className="text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                          <AlertCircle size={12} />
-                          <span>Requires diagnostic revision</span>
-                        </span>
-                        <Link
-                          href={`/student/ai-assistant?topic=${perf.topicId}&topicName=${encodeURIComponent(perf.topicName)}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#6C5CE7] text-white text-[10px] font-bold hover:bg-[#5b4cc4] transition-all shadow-2xs"
-                        >
-                          <Sparkles size={11} />
-                          <span>Revise with AI</span>
-                        </Link>
-                      </div>
-                    )}
                   </div>
-                ))}
-              </div>
 
-              {/* Bottom Quick AI Assistant Card */}
-              <div className="p-4 rounded-xl bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-100 flex items-center justify-between gap-3 mt-4">
-                <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-[#6C5CE7] flex items-center gap-1.5">
-                    <Sparkles size={14} />
-                    <span>AI Learning Assistant</span>
-                  </p>
-                  <p className="text-[11px] text-gray-600">
-                    Ask questions, solve past paper doubts, or practice weak topics.
-                  </p>
+                  {/* Clean Thin Progress Bar */}
+                  <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        perf.tierColor === 'red'
+                          ? 'bg-rose-500'
+                          : perf.tierColor === 'amber'
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${perf.percentage}%` }}
+                    ></div>
+                  </div>
                 </div>
-                <Link
-                  href="/student/ai-assistant"
-                  className="px-3 py-1.5 rounded-lg bg-[#6C5CE7] text-white text-xs font-bold hover:bg-[#5b4cc4] shrink-0"
-                >
-                  Open AI
-                </Link>
-              </div>
+              ))}
             </div>
           </div>
-        </main>
+        </div>
+      </main>
     </>
   );
 }
