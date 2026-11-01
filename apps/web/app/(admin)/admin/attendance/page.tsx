@@ -36,6 +36,9 @@ import {
 export default function AdminAttendancePage() {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Prevent SSR/CSR hydration mismatch for dynamic selects
+  const [isMounted, setIsMounted] = useState(false);
+  useEffect(() => { setIsMounted(true); }, []);
 
   // Data states initialized consistently for SSR parity, then hydrated from dual-tier cache
   const [classes, setClasses] = useState<AcademicClass[]>([]);
@@ -221,17 +224,16 @@ export default function AdminAttendancePage() {
                   <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D] w-full sm:w-auto">
                     <Calendar size={13} className="text-[#777386] shrink-0" />
                     <select
-                      suppressHydrationWarning
                       value={selectedTermId}
                       onChange={(e) => setSelectedTermId(e.target.value)}
                       className="bg-transparent text-xs font-bold text-[#24212D] focus:outline-none cursor-pointer pr-1 w-full truncate"
                     >
-                      {terms.map((t) => (
+                      <option value="all_year">Full Academic Year 2026</option>
+                      {isMounted && terms.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.name} (2026 Academic Year)
                         </option>
                       ))}
-                      <option value="all_year">Full Academic Year 2026</option>
                     </select>
                   </div>
                 </div>
