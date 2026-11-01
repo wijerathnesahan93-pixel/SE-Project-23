@@ -18,6 +18,9 @@ import { warmUpDatabase } from './db';
 dotenv.config({ path: '../../.env' });
 dotenv.config();
 
+import path from 'node:path';
+import fs from 'node:fs';
+
 const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 4000;
@@ -58,8 +61,15 @@ app.use(
 );
 
 app.use(generalApiRateLimiter);
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Serve static uploads
+const uploadsDir = path.resolve(__dirname, '../../web/public/uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+app.use('/uploads', express.static(uploadsDir));
 
 // Routes
 app.use(API_PREFIX, healthRouter);

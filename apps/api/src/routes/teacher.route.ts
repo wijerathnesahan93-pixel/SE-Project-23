@@ -1,4 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
 import { USER_ROLES, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
 import { requireAuth, requireRole } from '../middleware/auth.middleware';
@@ -510,6 +512,21 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
         const isSafe = !rawUrl || rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/uploads/');
         const fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
         const storageKey = `materials/${fileName}`;
+
+        // Save base64 payload to web public uploads folder if provided
+        const rawBase64 = String(file.base64Data || '').trim();
+        if (rawBase64) {
+          try {
+            const uploadDir = path.resolve(__dirname, '../../../../apps/web/public/uploads/materials');
+            if (!fs.existsSync(uploadDir)) {
+              fs.mkdirSync(uploadDir, { recursive: true });
+            }
+            const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
+            fs.writeFileSync(path.join(uploadDir, fileName), Buffer.from(cleanBase64, 'base64'));
+          } catch (writeErr) {
+            console.error('Failed to write uploaded file to disk:', writeErr);
+          }
+        }
 
         await query(
           `INSERT INTO learning_material_files (id, material_id, file_name, file_url, file_size_bytes, mime_type, storage_key)

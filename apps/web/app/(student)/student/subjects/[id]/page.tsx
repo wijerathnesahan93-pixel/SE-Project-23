@@ -13,7 +13,9 @@ import {
   ArrowRight,
   Sparkles,
   Layers,
-  GraduationCap
+  GraduationCap,
+  X,
+  Eye
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI, getCachedApiResponse } from '@/lib/api';
@@ -22,7 +24,7 @@ import { getStoredUser } from '@/lib/auth';
 interface MaterialFile {
   id: string;
   title: string;
-  format: 'PDF' | 'PPTX' | 'DOCX';
+  format: 'PDF' | 'PPTX' | 'DOCX' | 'PNG' | 'JPG' | string;
   uploadedBy: string;
   addedDate: string;
   fileSize: string;
@@ -85,10 +87,35 @@ export default function StudentSubjectMaterialsPage() {
   });
 
   const [topics, setTopics] = useState<TopicItem[]>([]);
-  const [expandedTopicIds, setExpandedTopicIds] = useState<Record<string, boolean>>({
-    top_01_functions: true, // Topic 1 expanded by default as in Image 1
-  });
+  const [expandedTopicIds, setExpandedTopicIds] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
+  const [previewFile, setPreviewFile] = useState<MaterialFile | null>(null);
+
+  const handleOpenFile = (file: MaterialFile) => {
+    const isImage = file.format === 'PNG' || file.format === 'JPG' || /\.(png|jpe?g|webp|gif|svg)$/i.test(file.title);
+    const isPdf = file.format === 'PDF' || /\.pdf$/i.test(file.title);
+    if (isImage || isPdf) {
+      setPreviewFile(file);
+    } else {
+      const url = (file.fileUrl && file.fileUrl !== '#')
+        ? file.fileUrl
+        : `/uploads/materials/${encodeURIComponent(file.title)}`;
+      window.open(url, '_blank');
+    }
+  };
+
+  const handleDownload = (file: MaterialFile) => {
+    const url = (file.fileUrl && file.fileUrl !== '#')
+      ? file.fileUrl
+      : `/uploads/materials/${encodeURIComponent(file.title)}`;
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.title;
+    link.target = '_blank';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   // Load subject materials from API
   useEffect(() => {
@@ -310,10 +337,14 @@ export default function StudentSubjectMaterialsPage() {
                                 >
                                   <div className="flex items-center gap-3.5 min-w-0">
                                     <span
-                                      className={`px-2 py-1.5 rounded-lg text-[10px] font-black shrink-0 tracking-wider ${
+                                      className={`px-2 py-1.5 rounded-lg text-[10px] font-black shrink-0 tracking-wider border ${
                                         file.format === 'PDF'
-                                          ? 'bg-rose-50 text-rose-600 border border-rose-200'
-                                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                          ? 'bg-rose-50 text-rose-600 border-rose-200'
+                                          : file.format === 'PPTX'
+                                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                          : file.format === 'PNG' || file.format === 'JPG'
+                                          ? 'bg-purple-50 text-[#7655C9] border-[#DDD6FE]'
+                                          : 'bg-blue-50 text-blue-600 border-blue-200'
                                       }`}
                                     >
                                       {file.format}
@@ -333,17 +364,19 @@ export default function StudentSubjectMaterialsPage() {
                                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                                     <button
                                       type="button"
-                                      onClick={() => alert(`Opening ${file.title}...`)}
-                                      className="px-3.5 py-1.5 rounded-lg border border-gray-200 text-[#4B5563] text-xs font-bold hover:bg-gray-50 transition-all"
+                                      onClick={() => handleOpenFile(file)}
+                                      className="px-3.5 py-1.5 rounded-lg border border-gray-200 text-[#4B5563] text-xs font-bold hover:bg-[#F4F0FF] hover:text-[#7655C9] hover:border-[#DDD6FE] transition-all cursor-pointer flex items-center gap-1.5"
                                     >
-                                      Open
+                                      <Eye size={13} />
+                                      <span>Open</span>
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => alert(`Downloading ${file.title}...`)}
-                                      className="px-3.5 py-1.5 rounded-lg border border-gray-200 text-[#4B5563] text-xs font-bold hover:bg-gray-50 transition-all"
+                                      onClick={() => handleDownload(file)}
+                                      className="px-3.5 py-1.5 rounded-lg border border-gray-200 text-[#4B5563] text-xs font-bold hover:bg-[#F4F0FF] hover:text-[#7655C9] hover:border-[#DDD6FE] transition-all cursor-pointer flex items-center gap-1.5"
                                     >
-                                      Save
+                                      <Download size={13} />
+                                      <span>Save</span>
                                     </button>
                                   </div>
                                 </div>
@@ -376,6 +409,94 @@ export default function StudentSubjectMaterialsPage() {
           )}
         </div>
       </main>
+
+      {/* File Interactive Preview Modal */}
+      {previewFile && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden border border-gray-100">
+            {/* Modal Header */}
+            <div className="p-4 sm:px-6 flex items-center justify-between border-b border-gray-100 bg-[#FAF9FD]">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase tracking-wider ${
+                  previewFile.format === 'PDF' ? 'bg-rose-100 text-rose-700'
+                  : previewFile.format === 'PNG' || previewFile.format === 'JPG' ? 'bg-purple-100 text-[#7655C9]'
+                  : 'bg-blue-100 text-blue-700'
+                }`}>
+                  {previewFile.format}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-[#1F2937] truncate">
+                    {previewFile.title}
+                  </h3>
+                  <p className="text-[11px] text-gray-400">
+                    {previewFile.fileSize} • Uploaded by {previewFile.uploadedBy}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewFile.fileUrl && previewFile.fileUrl !== '#' ? previewFile.fileUrl : `/uploads/materials/${encodeURIComponent(previewFile.title)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-2 text-gray-500 hover:text-[#7655C9] hover:bg-purple-50 rounded-lg transition-colors border border-transparent hover:border-purple-200"
+                  title="Open in new tab"
+                >
+                  <ExternalLink size={16} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleDownload(previewFile)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6442B5] transition-all shadow-xs"
+                >
+                  <Download size={13} />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewFile(null)}
+                  className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors ml-1"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1 flex items-center justify-center bg-gray-50/50 min-h-[340px]">
+              {(previewFile.format === 'PNG' || previewFile.format === 'JPG' || /\.(png|jpe?g|webp|gif|svg)$/i.test(previewFile.title)) ? (
+                <div className="flex flex-col items-center justify-center w-full">
+                  <img
+                    src={previewFile.fileUrl && previewFile.fileUrl !== '#' ? previewFile.fileUrl : `/uploads/materials/${encodeURIComponent(previewFile.title)}`}
+                    alt={previewFile.title}
+                    className="max-h-[68vh] w-auto max-w-full rounded-xl object-contain shadow-sm border border-gray-200 bg-white"
+                  />
+                </div>
+              ) : (previewFile.format === 'PDF' || /\.pdf$/i.test(previewFile.title)) ? (
+                <iframe
+                  src={previewFile.fileUrl && previewFile.fileUrl !== '#' ? previewFile.fileUrl : `/uploads/materials/${encodeURIComponent(previewFile.title)}`}
+                  className="w-full h-[68vh] rounded-xl border border-gray-200 bg-white"
+                  title={previewFile.title}
+                />
+              ) : (
+                <div className="text-center py-12 space-y-3">
+                  <FileText size={48} className="mx-auto text-gray-300" />
+                  <p className="text-sm font-bold text-gray-700">Preview not supported directly in browser</p>
+                  <p className="text-xs text-gray-400">Please download the document to open it with your local reader.</p>
+                  <button
+                    type="button"
+                    onClick={() => handleDownload(previewFile)}
+                    className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6442B5] transition-all"
+                  >
+                    <Download size={14} />
+                    <span>Download File</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -1141,10 +1141,15 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
           id: st.id,
           name: st.name,
           materials: filesRes.rows.map(f => {
-            const format = f.mime_type?.includes('pdf') || f.title?.endsWith('.pdf') ? 'PDF'
-              : f.title?.endsWith('.pptx') || f.title?.endsWith('.ppt') ? 'PPTX'
+            const titleLower = (f.title || '').toLowerCase();
+            const mimeLower = (f.mime_type || '').toLowerCase();
+            const format = (mimeLower.includes('pdf') || titleLower.endsWith('.pdf')) ? 'PDF'
+              : (mimeLower.includes('image') || titleLower.match(/\.(png|jpe?g|webp|gif|svg)$/)) ? 'PNG'
+              : (mimeLower.includes('presentation') || titleLower.endsWith('.pptx') || titleLower.endsWith('.ppt')) ? 'PPTX'
               : 'DOCX';
             const sizeMb = f.file_size_bytes ? `${(f.file_size_bytes / (1024 * 1024)).toFixed(1)} MB` : '1.5 MB';
+            const rawUrl = f.file_url || '';
+            const normalizedUrl = rawUrl.startsWith('http') || rawUrl.startsWith('/') ? rawUrl : `/uploads/materials/${rawUrl}`;
             return {
               id: f.id,
               title: f.title,
@@ -1152,7 +1157,7 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
               uploadedBy: f.uploader_name || subject.teacher_name || 'Faculty Teacher',
               addedDate: new Date(f.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
               fileSize: sizeMb,
-              fileUrl: f.file_url || '#',
+              fileUrl: normalizedUrl,
             };
           }),
         });

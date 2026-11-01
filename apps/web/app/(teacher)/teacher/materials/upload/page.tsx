@@ -195,6 +195,27 @@ function UploadMaterialsContent() {
     setSubmitting(true);
 
     try {
+      const filesWithData = await Promise.all(
+        files.map(async (f) => {
+          let base64Data = '';
+          if (f.file) {
+            base64Data = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(reader.result as string);
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(f.file!);
+            });
+          }
+          return {
+            fileName: f.name,
+            fileSizeBytes: f.sizeBytes,
+            mimeType: f.mimeType,
+            fileUrl: `/uploads/materials/${f.name.replace(/[^a-zA-Z0-9._\-]/g, '_')}`,
+            base64Data,
+          };
+        })
+      );
+
       const payload = {
         subjectId: selectedSubjectId,
         academicGroupId: selectedGroupId || null,
@@ -202,12 +223,7 @@ function UploadMaterialsContent() {
         subtopicName: subtopicName.trim() || 'General Learning Materials',
         title: materialTitle.trim(),
         description: description.trim(),
-        files: files.map((f) => ({
-          fileName: f.name,
-          fileSizeBytes: f.sizeBytes,
-          mimeType: f.mimeType,
-          fileUrl: `/uploads/materials/${f.name}`,
-        })),
+        files: filesWithData,
       };
 
       const res = await fetchAPI<any>('/teacher/materials', {
