@@ -19,7 +19,7 @@ import {
   Compass,
   GraduationCap
 } from 'lucide-react';
-import { StudentHeader, StudentSidebar, StudentProfile } from '@/components/student';
+import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI, getCachedApiResponse } from '@/lib/api';
 import { getStoredUser, clearAuthSession } from '@/lib/auth';
 
@@ -58,7 +58,6 @@ interface TopicPerformance {
 
 export default function StudentHomePage() {
   const router = useRouter();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Student Profile state
@@ -161,34 +160,23 @@ export default function StudentHomePage() {
   }, []);
 
   return (
-    <div className="flex h-screen bg-[#F8F9FC] overflow-hidden select-none">
-      {/* 1. Student Navigation Sidebar */}
-      <StudentSidebar
+    <>
+      <StudentHeader
         student={student}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        pendingAssignmentsCount={assignments.length}
+        breadcrumbCurrent="Dashboard"
+        breadcrumbParent={{ label: 'Home', href: '/student/home' }}
+        searchPlaceholder="Search subjects, materials, topics..."
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        rightBadge={
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F0EBFA] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#6C5CE7]">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span>2026 - Term 1 Active</span>
+          </div>
+        }
       />
 
-      {/* 2. Main Scrollable Container */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        <StudentHeader
-          student={student}
-          breadcrumbCurrent="Dashboard"
-          breadcrumbParent={{ label: 'Home', href: '/student/home' }}
-          searchPlaceholder="Search subjects, materials, topics..."
-          searchValue={searchQuery}
-          onSearchChange={setSearchQuery}
-          onToggleMobileMenu={() => setMobileMenuOpen(true)}
-          rightBadge={
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F0EBFA] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#6C5CE7]">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>2026 - Term 1 Active</span>
-            </div>
-          }
-        />
-
-        <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+      <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
           {/* Welcome Greeting Banner */}
           <div className="bg-gradient-to-r from-[#6C5CE7] to-[#8072ED] rounded-2xl p-6 sm:p-7 text-white shadow-sm relative overflow-hidden">
             <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-white/5 transform skew-x-12 pointer-events-none"></div>
@@ -447,7 +435,6 @@ export default function StudentHomePage() {
             </div>
           </div>
         </main>
-      </div>
-    </div>
+    </>
   );
 }

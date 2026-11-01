@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import { StudentSidebar, StudentProfile } from '@/components/student';
+import { StudentSidebar, StudentProfile, StudentLayoutContext } from '@/components/student';
 import { getStoredUser } from '@/lib/auth';
+import { fetchAPI } from '@/lib/api';
 
 export default function StudentLayout({
   children,
@@ -12,6 +13,7 @@ export default function StudentLayout({
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState<number>(0);
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
     firstName: 'Kavindi',
@@ -37,25 +39,44 @@ export default function StudentLayout({
         fullName: `${firstName} ${lastName}`.trim(),
         email: user.email || 'student@lpf.lk',
         initials: `${firstName[0] || 'S'}${lastName[0] || 'T'}`.toUpperCase(),
-        studentCode: `LPF-ST-${(user.id || '0284').slice(-4).toUpperCase()}`,
+        studentCode: (user as any).classCode || `LPF-ST-${(user.id || '0284').slice(-4).toUpperCase()}`,
       });
     }
-  }, []);
+
+    setMobileOpen(false);
+
+    // Fetch assignments count for sidebar badge
+    fetchAPI<any>('/student/assignments')
+      .then((res) => {
+        if (res?.success && Array.isArray(res?.data)) {
+          const pending = res.data.filter(
+            (a: any) => a.status === 'Pending' || a.status === 'In Progress'
+          ).length;
+          setPendingCount(pending);
+        }
+      })
+      .catch(() => {});
+  }, [pathname]);
+
+  const toggleMobileOpen = () => setMobileOpen((prev) => !prev);
 
   return (
-    <div className="min-h-screen bg-[#F8F9FC] flex">
-      {/* Student Sidebar */}
-      <StudentSidebar
-        student={student}
-        mobileOpen={mobileOpen}
-        onCloseMobile={() => setMobileOpen(false)}
-        isExamLocked={isExamLocked}
-      />
+    <StudentLayoutContext.Provider value={{ mobileOpen, setMobileOpen, toggleMobileOpen }}>
+      <div className="min-h-screen bg-[#F8F9FC] flex select-none">
+        {/* Student Sidebar */}
+        <StudentSidebar
+          student={student}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+          isExamLocked={isExamLocked}
+          pendingAssignmentsCount={pendingCount}
+        />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {children}
+        {/* Main Content Area */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {children}
+        </div>
       </div>
-    </div>
+    </StudentLayoutContext.Provider>
   );
 }

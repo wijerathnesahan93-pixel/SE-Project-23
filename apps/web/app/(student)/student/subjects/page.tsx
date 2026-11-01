@@ -10,7 +10,7 @@ import {
   Layers,
   ArrowRight
 } from 'lucide-react';
-import { StudentHeader, StudentSidebar, StudentProfile } from '@/components/student';
+import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
 
@@ -26,7 +26,6 @@ interface SubjectItem {
 }
 
 export default function StudentSubjectsIndexPage() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   const [student, setStudent] = useState<StudentProfile>({
@@ -86,33 +85,23 @@ export default function StudentSubjectsIndexPage() {
   );
 
   return (
-    <div className="flex h-screen bg-[#F8F9FC] overflow-hidden select-none">
-      {/* 1. Student Navigation Sidebar */}
-      <StudentSidebar
+    <>
+      <StudentHeader
         student={student}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        breadcrumbCurrent="My Subjects"
+        breadcrumbParent={{ label: 'Home', href: '/student/home' }}
+        searchPlaceholder="Search enrolled subjects by name or syllabus code..."
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        rightBadge={
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F0EBFA] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#6C5CE7]">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span>2026 Academic Session</span>
+          </div>
+        }
       />
 
-      {/* 2. Main Scrollable Container */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        <StudentHeader
-          student={student}
-          breadcrumbCurrent="My Subjects"
-          breadcrumbParent={{ label: 'Home', href: '/student/home' }}
-          searchPlaceholder="Search enrolled subjects by name or syllabus code..."
-          searchValue={searchQuery}
-          onSearchChange={setSearchQuery}
-          onToggleMobileMenu={() => setMobileMenuOpen(true)}
-          rightBadge={
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F0EBFA] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#6C5CE7]">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>2026 Academic Session</span>
-            </div>
-          }
-        />
-
-        <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+      <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2937] tracking-tight">
@@ -172,7 +161,6 @@ export default function StudentSubjectsIndexPage() {
             ))}
           </div>
         </main>
-      </div>
-    </div>
+    </>
   );
 }
