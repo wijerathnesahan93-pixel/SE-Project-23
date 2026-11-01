@@ -742,53 +742,46 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       todayStatus: 'PRESENT',
     };
 
-    // 3. Fetch Enrolled Subjects
+    // 3. Fetch Enrolled Subjects (Strictly Enrolled or Assigned via Class Cohort)
     const subjRes = await query(`
       SELECT 
         s.id, s.name, s.code, s.description, s.cover_image_url,
-        u.first_name as teacher_first_name, u.last_name as teacher_last_name,
+        COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name,
         (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
       FROM subjects s
-      LEFT JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1
-      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
-      LEFT JOIN users u ON u.id = ta.teacher_id
-      GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name
-      ORDER BY s.name ASC
-      LIMIT 6
-    `, [studentId]);
-
-    let subjectsList = subjRes.rows;
-    // If not enrolled directly, check academic group subjects
-    if (subjectsList.length === 0) {
-      const groupSubjRes = await query(`
-        SELECT 
-          s.id, s.name, s.code, s.description, s.cover_image_url,
-          u.first_name as teacher_first_name, u.last_name as teacher_last_name,
-          (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
+      INNER JOIN (
+        -- 1. Direct enrollments for this student
+        SELECT se.subject_id, NULL::varchar as group_id
+        FROM subject_enrollments se
+        WHERE se.student_id = $1
+        
+        UNION
+        
+        -- 2. Subjects assigned to student's active class cohort / academic group
+        SELECT ta.subject_id, sga.academic_group_id as group_id
         FROM student_group_assignments sga
         JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-        JOIN subjects s ON s.id = ta.subject_id
-        LEFT JOIN users u ON u.id = ta.teacher_id
         WHERE sga.student_id = $1 AND sga.is_active = true
-        GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name
-        ORDER BY s.name ASC
-      `, [studentId]);
-      subjectsList = groupSubjRes.rows;
-    }
+      ) enr ON enr.subject_id = s.id
+      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
+      LEFT JOIN users u ON u.id = ta.teacher_id
+      GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
+      ORDER BY s.name ASC
+    `, [studentId]);
 
-    const enrolledSubjects = subjectsList.map((s, idx) => ({
+    const enrolledSubjects = subjRes.rows.map((s, idx) => ({
       id: s.id,
       name: s.name,
       code: s.code,
       coverImageUrl: s.cover_image_url || null,
-      teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Unassigned',
+      teacherName: s.teacher_name || 'Unassigned',
       topicsCount: parseInt(s.topics_count, 10) || 0,
       completedTopicsCount: 0,
       progressPercentage: 0,
       color: ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'][idx % 6],
     }));
 
-    // 4. Fetch Upcoming Assignments (Real assignments only, no dummy fallbacks)
+    // 4. Fetch Upcoming Assignments (Enrolled subjects / cohort assignments only)
     const asgRes = await query(`
       SELECT 
         a.id, a.title, a.assignment_type, a.deadline, a.max_mark,
@@ -797,6 +790,16 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
         sub.id as submission_id, sub.status as submission_status
       FROM assignments a
       JOIN subjects s ON s.id = a.subject_id
+      INNER JOIN (
+        SELECT se.subject_id
+        FROM subject_enrollments se
+        WHERE se.student_id = $1
+        UNION
+        SELECT ta.subject_id
+        FROM student_group_assignments sga
+        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        WHERE sga.student_id = $1 AND sga.is_active = true
+      ) enr ON enr.subject_id = a.subject_id
       LEFT JOIN topics t ON t.id = a.topic_id
       LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
       WHERE a.is_published = true AND (sub.status IS NULL OR sub.status != 'GRADED')
@@ -887,43 +890,37 @@ studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
     const subjRes = await query(`
       SELECT 
         s.id, s.name, s.code, s.description, s.cover_image_url,
-        u.first_name as teacher_first_name, u.last_name as teacher_last_name,
-        u.email as teacher_email,
+        COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name,
+        COALESCE(STRING_AGG(DISTINCT u.email, ', '), '') as teacher_email,
         (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
       FROM subjects s
-      LEFT JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1
-      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
+      INNER JOIN (
+        -- 1. Direct enrollments for this student
+        SELECT se.subject_id, NULL::varchar as group_id
+        FROM subject_enrollments se
+        WHERE se.student_id = $1
+        
+        UNION
+        
+        -- 2. Subjects assigned to student's active class cohort / academic group
+        SELECT ta.subject_id, sga.academic_group_id as group_id
+        FROM student_group_assignments sga
+        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        WHERE sga.student_id = $1 AND sga.is_active = true
+      ) enr ON enr.subject_id = s.id
+      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
       LEFT JOIN users u ON u.id = ta.teacher_id
-      GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name, u.email
+      GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
       ORDER BY s.name ASC
     `, [studentId]);
 
-    let subjects = subjRes.rows;
-    if (subjects.length === 0) {
-      const groupSubjRes = await query(`
-        SELECT 
-          s.id, s.name, s.code, s.description, s.cover_image_url,
-          u.first_name as teacher_first_name, u.last_name as teacher_last_name,
-          u.email as teacher_email,
-          (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
-        FROM student_group_assignments sga
-        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-        JOIN subjects s ON s.id = ta.subject_id
-        LEFT JOIN users u ON u.id = ta.teacher_id
-        WHERE sga.student_id = $1 AND sga.is_active = true
-        GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name, u.email
-        ORDER BY s.name ASC
-      `, [studentId]);
-      subjects = groupSubjRes.rows;
-    }
-
-    const formattedSubjects = subjects.map((s, idx) => ({
+    const formattedSubjects = subjRes.rows.map((s, idx) => ({
       id: s.id,
       name: s.name,
       code: s.code,
       coverImageUrl: s.cover_image_url || null,
       description: s.description || 'Core syllabus and coursework materials.',
-      teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Unassigned',
+      teacherName: s.teacher_name || 'Unassigned',
       teacherEmail: s.teacher_email || '',
       topicsCount: parseInt(s.topics_count, 10) || 0,
       color: ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'][idx % 6],
@@ -1077,32 +1074,32 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
     const subjRes = await query(`
       SELECT 
         s.id, s.name, s.code, s.description,
-        u.first_name as teacher_first_name, u.last_name as teacher_last_name
+        COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name
       FROM subjects s
       LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
       LEFT JOIN users u ON u.id = ta.teacher_id
       WHERE s.id = $1
+      GROUP BY s.id, s.name, s.code, s.description
       LIMIT 1
     `, [subjectId]);
 
-    const subject = subjRes.rows[0] || {
-      id: subjectId,
-      name: 'Cambridge IGCSE Mathematics',
-      code: '0580',
-      description: 'Core and Extended mathematics syllabus.',
-      teacher_first_name: 'Eng. D.',
-      teacher_last_name: 'Ranasinghe',
-    };
+    if (subjRes.rows.length === 0) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Subject not found.' },
+      });
+      return;
+    }
+
+    const subject = subjRes.rows[0];
 
     // Fetch Topics for this subject
     const topicsRes = await query(`
-      SELECT id, name
+      SELECT id, name, created_at
       FROM topics
       WHERE subject_id = $1
       ORDER BY created_at ASC
     `, [subjectId]);
-
-    const topics = topicsRes.rows;
 
     // Fetch active assignments for this subject
     const activeTasksRes = await query(`
@@ -1110,156 +1107,72 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
       FROM assignments a
       WHERE a.subject_id = $1 AND a.is_published = true
       ORDER BY a.deadline ASC
-      LIMIT 5
     `, [subjectId]);
 
-    const activeTasks = activeTasksRes.rows;
+    const formattedTopics = [];
+    for (let idx = 0; idx < topicsRes.rows.length; idx++) {
+      const t = topicsRes.rows[idx];
+      const matchingTask = activeTasksRes.rows.find(a => a.topic_id === t.id);
 
-    let formattedTopics = [
-      {
-        id: 'top_01_functions',
-        topicNumber: 'Topic 01',
-        title: 'Functions',
-        subtopicsCount: 2,
-        filesCount: 3,
-        subtopics: [
-          {
-            id: 'st_01_inverse',
-            name: 'Inverse and Domain Restrictions',
-            materials: [
-              {
-                id: 'mat_01',
-                title: 'Lecture 04 - Domain Restrictions and Inverse Steps.pdf',
-                format: 'PDF',
-                uploadedBy: subject.teacher_first_name ? `${subject.teacher_first_name} ${subject.teacher_last_name}` : 'Eng. D. Ranasinghe',
-                addedDate: '15 Oct 2026',
-                fileSize: '2.4 MB',
-                fileUrl: '#',
-              },
-            ],
-          },
-          {
-            id: 'st_02_graphs',
-            name: 'Graphs and Transformations',
-            materials: [
-              {
-                id: 'mat_02',
-                title: 'Slide Deck - Graphical Transformations and Asymptotes.pptx',
-                format: 'PPTX',
-                uploadedBy: subject.teacher_first_name ? `${subject.teacher_first_name} ${subject.teacher_last_name}` : 'Eng. D. Ranasinghe',
-                addedDate: '12 Oct 2026',
-                fileSize: '3.8 MB',
-                fileUrl: '#',
-              },
-            ],
-          },
-        ],
-        activeTask: {
-          id: 'asg_mcq_functions',
-          title: 'MCQ Assignment 02 (Functions and Graphs)',
-          assignmentType: 'MCQ',
-          deadlineFormatted: 'due tomorrow',
-          actionUrl: '/student/assignments',
-        },
-      },
-      {
-        id: 'top_02_calc',
-        topicNumber: 'Topic 02',
-        title: 'Differential Calculus',
-        subtopicsCount: 3,
-        filesCount: 6,
-        subtopics: [
-          {
-            id: 'st_03_diff_rules',
-            name: 'Basic Differentiation & Power Rule',
-            materials: [
-              {
-                id: 'mat_03',
-                title: 'Calculus Handout 01 - Power, Product and Quotient Rules.pdf',
-                format: 'PDF',
-                uploadedBy: 'Eng. D. Ranasinghe',
-                addedDate: '18 Oct 2026',
-                fileSize: '3.1 MB',
-                fileUrl: '#',
-              },
-            ],
-          },
-        ],
-        activeTask: null,
-      },
-      {
-        id: 'top_03_alg',
-        topicNumber: 'Topic 03',
-        title: 'Algebra and Polynomials',
-        subtopicsCount: 2,
-        filesCount: 5,
-        subtopics: [
-          {
-            id: 'st_04_poly',
-            name: 'Polynomial Division and Factor Theorem',
-            materials: [
-              {
-                id: 'mat_04',
-                title: 'Algebra Summary Notes & Factor Theorem Practice.pdf',
-                format: 'PDF',
-                uploadedBy: 'Eng. D. Ranasinghe',
-                addedDate: '20 Oct 2026',
-                fileSize: '1.9 MB',
-                fileUrl: '#',
-              },
-            ],
-          },
-        ],
-        activeTask: null,
-      },
-      {
-        id: 'top_04_trig',
-        topicNumber: 'Topic 04',
-        title: 'Trigonometry & Circular Measure',
-        subtopicsCount: 2,
-        filesCount: 4,
-        subtopics: [],
-        activeTask: null,
-      },
-    ];
+      const subtopicsRes = await query(`
+        SELECT st.id, st.name
+        FROM subtopics st
+        WHERE st.topic_id = $1
+        ORDER BY st.created_at ASC
+      `, [t.id]);
 
-    // If database has dynamic topics, prepend or merge them
-    if (topics.length > 0) {
-      const dbTopics = topics.map((t, idx) => {
-        const matchingTask = activeTasks.find(a => a.topic_id === t.id);
-        return {
-          id: t.id,
-          topicNumber: `Topic ${String(idx + 1).padStart(2, '0')}`,
-          title: t.name,
-          subtopicsCount: 2,
-          filesCount: 3,
-          subtopics: [
-            {
-              id: `st_${t.id}_1`,
-              name: 'Core Concepts & Analytical Framework',
-              materials: [
-                {
-                  id: `mat_${t.id}_1`,
-                  title: `${t.name} - Official Syllabus Study Notes.pdf`,
-                  format: 'PDF',
-                  uploadedBy: subject.teacher_first_name ? `${subject.teacher_first_name} ${subject.teacher_last_name}` : 'Eng. D. Ranasinghe',
-                  addedDate: '24 Oct 2026',
-                  fileSize: '2.8 MB',
-                  fileUrl: '#',
-                },
-              ],
-            },
-          ],
-          activeTask: matchingTask ? {
-            id: matchingTask.id,
-            title: matchingTask.title,
-            assignmentType: matchingTask.assignment_type,
-            deadlineFormatted: 'due soon',
-            actionUrl: matchingTask.assignment_type === 'MCQ' ? `/student/assignments/${matchingTask.id}/mcq` : `/student/assignments`,
-          } : null,
-        };
+      const subtopics = [];
+      let totalFiles = 0;
+
+      for (const st of subtopicsRes.rows) {
+        const filesRes = await query(`
+          SELECT lmf.id, lmf.file_name as title, lmf.file_url, lmf.mime_type, lmf.file_size_bytes, lmf.created_at,
+                 CONCAT(u.first_name, ' ', u.last_name) as uploader_name
+          FROM learning_materials lm
+          JOIN learning_material_files lmf ON lmf.material_id = lm.id
+          LEFT JOIN users u ON u.id = lm.created_by
+          WHERE lm.subtopic_id = $1
+          ORDER BY lmf.created_at DESC
+        `, [st.id]);
+
+        totalFiles += filesRes.rows.length;
+
+        subtopics.push({
+          id: st.id,
+          name: st.name,
+          materials: filesRes.rows.map(f => {
+            const format = f.mime_type?.includes('pdf') || f.title?.endsWith('.pdf') ? 'PDF'
+              : f.title?.endsWith('.pptx') || f.title?.endsWith('.ppt') ? 'PPTX'
+              : 'DOCX';
+            const sizeMb = f.file_size_bytes ? `${(f.file_size_bytes / (1024 * 1024)).toFixed(1)} MB` : '1.5 MB';
+            return {
+              id: f.id,
+              title: f.title,
+              format,
+              uploadedBy: f.uploader_name || subject.teacher_name || 'Faculty Teacher',
+              addedDate: new Date(f.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+              fileSize: sizeMb,
+              fileUrl: f.file_url || '#',
+            };
+          }),
+        });
+      }
+
+      formattedTopics.push({
+        id: t.id,
+        topicNumber: `Topic ${String(idx + 1).padStart(2, '0')}`,
+        title: t.name,
+        subtopicsCount: subtopics.length,
+        filesCount: totalFiles,
+        subtopics,
+        activeTask: matchingTask ? {
+          id: matchingTask.id,
+          title: matchingTask.title,
+          assignmentType: matchingTask.assignment_type,
+          deadlineFormatted: `due ${new Date(matchingTask.deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`,
+          actionUrl: matchingTask.assignment_type === 'MCQ' ? `/student/assignments/${matchingTask.id}/mcq` : `/student/assignments`,
+        } : null,
       });
-      formattedTopics = [...dbTopics, ...formattedTopics.slice(dbTopics.length)];
     }
 
     res.json({
@@ -1270,9 +1183,7 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
           name: subject.name,
           code: subject.code,
           description: subject.description,
-          assignedTeacher: subject.teacher_first_name 
-            ? `${subject.teacher_first_name} ${subject.teacher_last_name}` 
-            : 'Eng. D. Ranasinghe',
+          assignedTeacher: subject.teacher_name || 'Unassigned',
         },
         topics: formattedTopics,
       },

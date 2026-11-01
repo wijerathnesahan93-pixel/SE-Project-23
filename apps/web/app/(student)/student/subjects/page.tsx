@@ -27,18 +27,7 @@ interface SubjectItem {
 }
 
 function getSubjectCover(subj: SubjectItem): string | null {
-  if (subj.coverImageUrl) return subj.coverImageUrl;
-  const lower = (subj.name || '').toLowerCase();
-  if (lower.includes('math')) return 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('bio')) return 'https://images.unsplash.com/photo-1530497610245-94d3c16cda28?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('business')) return 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('chem')) return 'https://images.unsplash.com/photo-1603126857599-f6e157fa2fe6?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('comput') || lower.includes('cs')) return 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('econ')) return 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('phys')) return 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('eng')) return 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('sci')) return 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=600&auto=format&fit=crop&q=80';
-  return null;
+  return subj.coverImageUrl || null;
 }
 
 export default function StudentSubjectsIndexPage() {
@@ -129,9 +118,22 @@ export default function StudentSubjectsIndexPage() {
             </div>
           </div>
 
-          {/* Subjects Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredSubjects.map((subj) => (
+          {/* Loading or Empty State or Subjects Grid */}
+          {isLoading ? (
+            <div className="py-20 text-center text-sm font-semibold text-gray-400">Loading your subjects...</div>
+          ) : filteredSubjects.length === 0 ? (
+            <div className="bg-white border border-[#EAE7F0] rounded-2xl p-12 text-center space-y-3 shadow-2xs">
+              <div className="w-14 h-14 rounded-2xl bg-[#F4F0FF] text-[#7655C9] flex items-center justify-center mx-auto">
+                <BookOpen size={28} />
+              </div>
+              <h3 className="text-base font-bold text-[#1F2937]">No Enrolled Subjects Yet</h3>
+              <p className="text-xs sm:text-sm text-gray-500 max-w-md mx-auto">
+                Your school administrator has not assigned any subjects to your class cohort yet. Once subjects are allocated, your curriculum will appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredSubjects.map((subj) => (
               <div
                 key={subj.id}
                 className="bg-white border border-[#EAE7F0] hover:border-[#DDD6FE] rounded-2xl p-5 sm:p-6 transition-all shadow-2xs hover:shadow-xs flex flex-col justify-between group"
@@ -186,7 +188,8 @@ export default function StudentSubjectsIndexPage() {
               </div>
             ))}
           </div>
-        </main>
+        )}
+      </main>
     </>
   );
 }

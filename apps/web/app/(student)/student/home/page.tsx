@@ -26,21 +26,7 @@ interface EnrolledSubject {
 }
 
 function getSubjectCover(subj: EnrolledSubject): string | null {
-  if (subj.coverImageUrl) return subj.coverImageUrl;
-  const lower = (subj.name || '').toLowerCase();
-  if (lower.includes('math')) return 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('bio')) return 'https://images.unsplash.com/photo-1530497610245-94d3c16cda28?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('business')) return 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('chem')) return 'https://images.unsplash.com/photo-1603126857599-f6e157fa2fe6?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('comput') || lower.includes('cs')) return 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('econ')) return 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('phys')) return 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('eng')) return 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('sci')) return 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('hist')) return 'https://images.unsplash.com/photo-1461360370896-922624d12aa1?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('sin')) return 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600&auto=format&fit=crop&q=80';
-  if (lower.includes('tam')) return 'https://images.unsplash.com/photo-1512820790803-83ca734da794?w=600&auto=format&fit=crop&q=80';
-  return null;
+  return subj.coverImageUrl || null;
 }
 
 interface UpcomingAssignment {

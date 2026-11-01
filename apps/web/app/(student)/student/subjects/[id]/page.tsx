@@ -229,8 +229,19 @@ export default function StudentSubjectMaterialsPage() {
             </div>
 
             {/* Topics Accordion List */}
-            <div className="space-y-4">
-              {topics.map((topic, index) => {
+            {topics.length === 0 ? (
+              <div className="bg-white border border-[#EAE7F0] rounded-2xl p-12 text-center space-y-3 shadow-2xs">
+                <div className="w-14 h-14 rounded-2xl bg-[#F4F0FF] text-[#7655C9] flex items-center justify-center mx-auto">
+                  <BookOpen size={28} />
+                </div>
+                <h3 className="text-base font-bold text-[#1F2937]">No Topics Available Yet</h3>
+                <p className="text-xs sm:text-sm text-gray-500 max-w-md mx-auto">
+                  Your assigned faculty teacher has not published study materials or topic modules for this subject yet.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {topics.map((topic, index) => {
                 const isExpanded = !!expandedTopicIds[topic.id];
 
                 return (
@@ -362,8 +373,9 @@ export default function StudentSubjectMaterialsPage() {
                 );
               })}
             </div>
-          </div>
-        </main>
+          )}
+        </div>
+      </main>
     </>
   );
 }
