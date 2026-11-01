@@ -27,18 +27,26 @@ const MONTH_NAMES = [
 const DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
 export default function StudentAttendancePage() {
-  const [currentYear, setCurrentYear] = useState(2026);
-  const [currentMonth, setCurrentMonth] = useState(9); // 0-indexed, 9 = October
+  const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
+  const [currentMonth, setCurrentMonth] = useState(new Date().getMonth()); // 0-indexed
   const [searchQuery, setSearchQuery] = useState('');
 
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
+  });
+
+  const [attendanceRecords, setAttendanceRecords] = useState<Record<number, string>>({});
+  const [summaryStats, setSummaryStats] = useState({
+    present: 0,
+    excused: 0,
+    unexcused: 0,
+    rate: 100,
   });
 
   useEffect(() => {
@@ -47,16 +55,41 @@ export default function StudentAttendancePage() {
       if (stored) {
         setStudent({
           id: stored.id,
-          firstName: stored.firstName || 'Kavindi',
-          lastName: stored.lastName || 'Perera',
-          fullName: `${stored.firstName || 'Kavindi'} ${stored.lastName || 'Perera'}`.trim(),
+          firstName: stored.firstName || 'Student',
+          lastName: stored.lastName || '',
+          fullName: `${stored.firstName || 'Student'} ${stored.lastName || ''}`.trim(),
           email: stored.email || 'student@lpf.lk',
-          initials: `${(stored.firstName || 'K')[0]}${(stored.lastName || 'P')[0]}`.toUpperCase(),
+          initials: `${(stored.firstName || 'S')[0]}${(stored.lastName || 'T')[0] || ''}`.toUpperCase(),
           studentCode: (stored as any).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
   }, []);
+
+  // Fetch real attendance records for selected month & year
+  useEffect(() => {
+    fetchAPI<any>(`/student/attendance?year=${currentYear}&month=${currentMonth + 1}`)
+      .then((res) => {
+        if (res?.success && res?.data) {
+          const map: Record<number, string> = {};
+          (res.data.records || []).forEach((r: any) => {
+            if (r.day_number) map[r.day_number] = r.status;
+          });
+          setAttendanceRecords(map);
+          if (res.data.summary) {
+            setSummaryStats({
+              present: res.data.summary.presentCount || 0,
+              excused: res.data.summary.excusedCount || 0,
+              unexcused: res.data.summary.unexcusedCount || 0,
+              rate: res.data.summary.attendanceRate || 100,
+            });
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load real attendance:', err);
+      });
+  }, [currentYear, currentMonth]);
 
   const prevMonth = () => {
     if (currentMonth === 0) {
@@ -76,41 +109,54 @@ export default function StudentAttendancePage() {
     }
   };
 
-  // Generate 35 cells (Mon-first grid) matching Figma
+  // Generate 35 cells (Mon-first grid) dynamically based on actual calendar and real records
   const generateMonthCells = (): DayCell[] => {
-    // For October 2026, Oct 1 is Thursday (index 3 in Mon-first)
-    // Mon 28, Tue 29, Wed 30 Sep
     const cells: DayCell[] = [];
+    const firstDay = new Date(currentYear, currentMonth, 1);
+    const startDow = (firstDay.getDay() + 6) % 7; // Mon = 0, Sun = 6
+    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const daysInPrevMonth = new Date(currentYear, currentMonth, 0).getDate();
+    const today = new Date();
 
-    // Preceding September days
-    cells.push({ dayNumber: 28, isCurrentMonth: false });
-    cells.push({ dayNumber: 29, isCurrentMonth: false });
-    cells.push({ dayNumber: 30, isCurrentMonth: false });
+    // Preceding month trailing days
+    for (let i = startDow - 1; i >= 0; i--) {
+      cells.push({ dayNumber: daysInPrevMonth - i, isCurrentMonth: false });
+    }
 
-    // October 1 - 31
-    for (let d = 1; d <= 31; d++) {
-      // Determine day of week: Mon=0, Tue=1, ..., Sat=5, Sun=6
+    // Current month days
+    for (let d = 1; d <= daysInMonth; d++) {
       const dateObj = new Date(currentYear, currentMonth, d);
       const dow = (dateObj.getDay() + 6) % 7;
       const isWeekend = dow === 5 || dow === 6;
+      const isToday =
+        dateObj.getDate() === today.getDate() &&
+        dateObj.getMonth() === today.getMonth() &&
+        dateObj.getFullYear() === today.getFullYear();
 
-      if (d === 16) {
+      const recordStatus = attendanceRecords[d];
+
+      if (isToday) {
         cells.push({ dayNumber: d, isCurrentMonth: true, status: 'Today', isToday: true, label: 'Today' });
       } else if (isWeekend) {
         cells.push({ dayNumber: d, isCurrentMonth: true, status: 'Weekend', label: 'Weekend' });
-      } else if (d === 14) {
-        cells.push({ dayNumber: d, isCurrentMonth: true, status: 'Excused', label: 'Excused' });
-      } else if (d < 16) {
+      } else if (recordStatus === 'PRESENT') {
         cells.push({ dayNumber: d, isCurrentMonth: true, status: 'Present', label: 'Present' });
-      } else if (d <= 23) {
+      } else if (recordStatus === 'EXCUSED') {
+        cells.push({ dayNumber: d, isCurrentMonth: true, status: 'Excused', label: 'Excused' });
+      } else if (recordStatus === 'UNEXCUSED') {
+        cells.push({ dayNumber: d, isCurrentMonth: true, status: 'Unexcused', label: 'Unexcused' });
+      } else if (dateObj > today) {
         cells.push({ dayNumber: d, isCurrentMonth: true, status: 'Upcoming', label: 'Class 08:30' });
       } else {
         cells.push({ dayNumber: d, isCurrentMonth: true });
       }
     }
 
-    // Trailing November day
-    cells.push({ dayNumber: 1, isCurrentMonth: false });
+    // Trailing month days to round out 35 or 42 cells
+    const remaining = 35 - cells.length > 0 ? 35 - cells.length : 42 - cells.length;
+    for (let d = 1; d <= remaining; d++) {
+      cells.push({ dayNumber: d, isCurrentMonth: false });
+    }
 
     return cells;
   };
@@ -129,7 +175,7 @@ export default function StudentAttendancePage() {
         rightBadge={
           <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F0FF] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#7655C9]">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>2026 - Term 2</span>
+            <span>2026 Academic Session</span>
           </div>
         }
       />
@@ -182,7 +228,7 @@ export default function StudentAttendancePage() {
             ))}
           </div>
 
-          {/* Calendar Grid (7 columns x 5 rows) */}
+          {/* Calendar Grid (7 columns) */}
           <div className="grid grid-cols-7 gap-3">
             {cells.map((cell, idx) => {
               const isToday = cell.isToday;
@@ -248,15 +294,15 @@ export default function StudentAttendancePage() {
           <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-start gap-6 text-xs font-semibold text-[#4B5563]">
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-[#10B981]"></span>
-              <span>Present (37)</span>
+              <span>Present ({summaryStats.present})</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-[#F59E0B]"></span>
-              <span>Excused (02)</span>
+              <span>Excused ({summaryStats.excused})</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-[#EF4444]"></span>
-              <span>Unexcused (01)</span>
+              <span>Unexcused ({summaryStats.unexcused})</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-full bg-[#9CA3AF]"></span>
@@ -283,7 +329,7 @@ export default function StudentAttendancePage() {
             </li>
             <li className="flex items-start gap-2 font-bold text-[#7655C9]">
               <span>•</span>
-              <span>Minimum requirement to sit for term exams: 80% (You are currently at 92.5%).</span>
+              <span>Minimum requirement to sit for term exams: 80% (Your current cumulative attendance is {summaryStats.rate}%).</span>
             </li>
           </ul>
           <p className="text-[11px] text-[#9CA3AF] pt-1">

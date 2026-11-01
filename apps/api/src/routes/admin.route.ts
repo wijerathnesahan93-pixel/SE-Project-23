@@ -1462,10 +1462,13 @@ adminRouter.get('/subjects', async (req: Request, res: Response, next: NextFunct
         s.assessment_model,
         s.grading_scale,
         s.credit_hours,
+        s.cover_image_url,
         s.created_at,
-        COUNT(DISTINCT ta.teacher_id)::int as teacher_count
+        COUNT(DISTINCT ta.teacher_id)::int as teacher_count,
+        COALESCE(STRING_AGG(DISTINCT CONCAT(u.first_name, ' ', u.last_name), ', '), '') as teacher_names
       FROM subjects s
       LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id IS NOT NULL
+      LEFT JOIN users u ON u.id = ta.teacher_id
       WHERE 1=1
     `;
     const params: any[] = [];
@@ -1494,7 +1497,7 @@ adminRouter.get('/subjects', async (req: Request, res: Response, next: NextFunct
 // ============================================================================
 adminRouter.post('/subjects', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { name, code, description, keyStage, examBoard } = req.body;
+    const { name, code, description, keyStage, examBoard, coverImageUrl } = req.body;
     if (!name || !code) {
       res.status(400).json({ success: false, error: { message: 'Subject name and code are required.' } });
       return;
@@ -1509,15 +1512,144 @@ adminRouter.post('/subjects', async (req: Request, res: Response, next: NextFunc
     }
 
     const result = await query(`
-      INSERT INTO subjects (id, name, code, description, key_stage, exam_board)
-      VALUES ($1, $2, $3, $4, $5, $6)
+      INSERT INTO subjects (id, name, code, description, key_stage, exam_board, cover_image_url)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING *;
-    `, [id, name.trim(), cleanCode, description || null, keyStage || 'KS1_KS2', examBoard || 'CUSTOM']);
+    `, [id, name.trim(), cleanCode, description || null, keyStage || 'KS1_KS2', examBoard || 'CUSTOM', coverImageUrl || null]);
 
     res.status(201).json({
       success: true,
       data: result.rows[0],
       message: 'New subject created successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 18c. PATCH /api/v1/admin/subjects/:id
+// Update subject cover image or details
+// ============================================================================
+adminRouter.patch('/subjects/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { name, description, coverImageUrl, keyStage, examBoard } = req.body;
+
+    const fields: string[] = [];
+    const values: any[] = [];
+
+    if (name) {
+      values.push(name.trim());
+      fields.push(`name = $${values.length}`);
+    }
+    if (description !== undefined) {
+      values.push(description);
+      fields.push(`description = $${values.length}`);
+    }
+    if (coverImageUrl !== undefined) {
+      values.push(coverImageUrl);
+      fields.push(`cover_image_url = $${values.length}`);
+    }
+    if (keyStage) {
+      values.push(keyStage);
+      fields.push(`key_stage = $${values.length}`);
+    }
+    if (examBoard) {
+      values.push(examBoard);
+      fields.push(`exam_board = $${values.length}`);
+    }
+
+    if (fields.length === 0) {
+      res.status(400).json({ success: false, error: { message: 'No fields provided to update.' } });
+      return;
+    }
+
+    values.push(id);
+    const result = await query(
+      `UPDATE subjects SET ${fields.join(', ')} WHERE id = $${values.length} RETURNING *;`,
+      values
+    );
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Subject not found.' } });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: result.rows[0],
+      message: 'Subject updated successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// 18d. POST /api/v1/admin/subjects/:id/assign-teacher
+// Assign a teacher to a subject (optionally linked to a class cohort)
+// ============================================================================
+adminRouter.post('/subjects/:id/assign-teacher', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id: subjectId } = req.params;
+    const { teacherId, classId } = req.body;
+
+    if (!teacherId) {
+      res.status(400).json({ success: false, error: { message: 'teacherId is required.' } });
+      return;
+    }
+
+    // 1. Update teacher specialization in users table
+    await query(`UPDATE users SET specialization_subject_id = $1 WHERE id = $2 AND role = 'TEACHER'`, [subjectId, teacherId]);
+
+    // 2. If classId provided, assign to that class cohort in teacher_assignments
+    if (classId) {
+      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+      const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+      await query(`
+        INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (academic_group_id, subject_id, academic_year_id)
+        DO UPDATE SET teacher_id = EXCLUDED.teacher_id;
+      `, [assignId, teacherId, subjectId, classId, yearId]);
+
+      // Auto-enroll all students in that class cohort into this subject
+      const enrolledStudents = await query(`
+        SELECT student_id FROM student_group_assignments WHERE academic_group_id = $1 AND is_active = true
+      `, [classId]);
+
+      for (const row of enrolledStudents.rows) {
+        const seId = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await query(`
+          INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+          VALUES ($1, $2, $3, $4)
+          ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
+        `, [seId, row.student_id, subjectId, yearId]);
+      }
+    } else {
+      // If no specific class provided, link to all active academic groups for this key stage or assign generally
+      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+      
+      const firstClass = await query(`SELECT id FROM academic_groups LIMIT 1`);
+      if (firstClass.rows.length > 0) {
+        const targetClassId = firstClass.rows[0].id;
+        const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await query(`
+          INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
+          VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (academic_group_id, subject_id, academic_year_id)
+          DO UPDATE SET teacher_id = EXCLUDED.teacher_id;
+        `, [assignId, teacherId, subjectId, targetClassId, yearId]);
+      }
+    }
+
+    res.json({
+      success: true,
+      message: 'Teacher assigned to subject successfully.',
     });
   } catch (err) {
     next(err);

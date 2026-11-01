@@ -758,15 +758,22 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
     `, [studentId]);
 
     let subjectsList = subjRes.rows;
+    // If not enrolled directly, check academic group subjects
     if (subjectsList.length === 0) {
-      const allSubjRes = await query(`
-        SELECT s.id, s.name, s.code, s.description, s.cover_image_url,
-               (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
-        FROM subjects s
+      const groupSubjRes = await query(`
+        SELECT 
+          s.id, s.name, s.code, s.description, s.cover_image_url,
+          u.first_name as teacher_first_name, u.last_name as teacher_last_name,
+          (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
+        FROM student_group_assignments sga
+        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        JOIN subjects s ON s.id = ta.subject_id
+        LEFT JOIN users u ON u.id = ta.teacher_id
+        WHERE sga.student_id = $1 AND sga.is_active = true
+        GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name
         ORDER BY s.name ASC
-        LIMIT 6
-      `);
-      subjectsList = allSubjRes.rows;
+      `, [studentId]);
+      subjectsList = groupSubjRes.rows;
     }
 
     const enrolledSubjects = subjectsList.map((s, idx) => ({
@@ -774,14 +781,14 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       name: s.name,
       code: s.code,
       coverImageUrl: s.cover_image_url || null,
-      teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Eng. D. Ranasinghe',
-      topicsCount: parseInt(s.topics_count, 10) || 5,
-      completedTopicsCount: Math.min(parseInt(s.topics_count, 10) || 5, 2 + (idx % 3)),
-      progressPercentage: 50 + (idx * 15) % 45,
+      teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Unassigned',
+      topicsCount: parseInt(s.topics_count, 10) || 0,
+      completedTopicsCount: 0,
+      progressPercentage: 0,
       color: ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'][idx % 6],
     }));
 
-    // 4. Fetch Upcoming Assignments
+    // 4. Fetch Upcoming Assignments (Real assignments only, no dummy fallbacks)
     const asgRes = await query(`
       SELECT 
         a.id, a.title, a.assignment_type, a.deadline, a.max_mark,
@@ -794,52 +801,31 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
       WHERE a.is_published = true AND (sub.status IS NULL OR sub.status != 'GRADED')
       ORDER BY a.deadline ASC
-      LIMIT 4
+      LIMIT 6
     `, [studentId]);
 
-    let upcomingAssignments = asgRes.rows.map(a => ({
-      id: a.id,
-      title: a.title,
-      assignmentType: a.assignment_type,
-      subjectName: a.subject_name,
-      topicName: a.topic_name || 'General Syllabus',
-      deadline: a.deadline,
-      deadlineFormatted: 'Due Tomorrow, 11:59 PM • Auto-marked (AI hidden during attempt)',
-      status: a.submission_id ? 'In Progress' : 'Pending',
-      maxMark: parseFloat(a.max_mark) || 100,
-      actionUrl: a.assignment_type === 'MCQ' ? `/student/assignments/${a.id}/mcq` : `/student/assignments`,
-    }));
+    const upcomingAssignments = asgRes.rows.map(a => {
+      const deadlineDate = new Date(a.deadline);
+      const isTomorrow = Math.abs(deadlineDate.getTime() - Date.now()) < 86400000;
+      const formatted = isTomorrow
+        ? `Due Tomorrow, ${deadlineDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : `Due ${deadlineDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${deadlineDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
-    if (upcomingAssignments.length === 0) {
-      upcomingAssignments = [
-        {
-          id: 'asg_demo_01',
-          title: 'Functions and Graphs',
-          assignmentType: 'MCQ',
-          subjectName: 'Combined Mathematics',
-          topicName: 'Functions (15 Four-Option Questions)',
-          deadline: new Date(Date.now() + 86400000).toISOString(),
-          deadlineFormatted: 'Due Tomorrow, 11:59 PM • Auto-marked (AI hidden during attempt)',
-          status: 'In Progress',
-          maxMark: 15,
-          actionUrl: '/student/assignments',
-        },
-        {
-          id: 'asg_demo_02',
-          title: 'Database Fundamentals',
-          assignmentType: 'ESSAY',
-          subjectName: 'Information and Comm. Tech',
-          topicName: 'Database Design (Max Mark: 100)',
-          deadline: new Date(Date.now() + 172800000).toISOString(),
-          deadlineFormatted: 'Due in 2 days, 05:00 PM • Upload PDF/DOCX for teacher marking',
-          status: 'Pending',
-          maxMark: 100,
-          actionUrl: '/student/assignments',
-        },
-      ];
-    }
+      return {
+        id: a.id,
+        title: a.title,
+        assignmentType: a.assignment_type,
+        subjectName: a.subject_name,
+        topicName: a.topic_name || 'General Syllabus',
+        deadline: a.deadline,
+        deadlineFormatted: formatted,
+        status: a.submission_id ? 'In Progress' : 'Pending',
+        maxMark: parseFloat(a.max_mark) || 100,
+        actionUrl: a.assignment_type === 'MCQ' ? `/student/assignments/${a.id}/mcq` : `/student/assignments`,
+      };
+    });
 
-    // 5. Fetch Topic Performance & Diagnostic Tiers
+    // 5. Fetch Topic Performance & Diagnostic Tiers (Real graded submissions only)
     const perfRes = await query(`
       SELECT 
         t.id as topic_id,
@@ -855,7 +841,7 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       ORDER BY avg_percentage ASC
     `, [studentId]);
 
-    let topicPerformance = perfRes.rows.map(p => {
+    const topicPerformance = perfRes.rows.map(p => {
       const pct = p.avg_percentage;
       let tier = 'Good';
       let tierColor: 'red' | 'amber' | 'green' = 'amber';
@@ -875,35 +861,6 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
         tierColor,
       };
     });
-
-    if (topicPerformance.length === 0) {
-      topicPerformance = [
-        {
-          topicId: 'top_math_alg',
-          topicName: 'Algebra',
-          subjectName: 'Combined Mathematics',
-          percentage: 42,
-          diagnosticTier: 'Weak',
-          tierColor: 'red',
-        },
-        {
-          topicId: 'top_math_func',
-          topicName: 'Functions',
-          subjectName: 'Combined Mathematics',
-          percentage: 68,
-          diagnosticTier: 'Good',
-          tierColor: 'amber',
-        },
-        {
-          topicId: 'top_ict_db',
-          topicName: 'Database Design',
-          subjectName: 'ICT',
-          percentage: 82,
-          diagnosticTier: 'Very Good',
-          tierColor: 'green',
-        },
-      ];
-    }
 
     res.json({
       success: true,
@@ -943,13 +900,21 @@ studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
 
     let subjects = subjRes.rows;
     if (subjects.length === 0) {
-      const allSubjRes = await query(`
-        SELECT s.id, s.name, s.code, s.description, s.cover_image_url,
-               (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
-        FROM subjects s
+      const groupSubjRes = await query(`
+        SELECT 
+          s.id, s.name, s.code, s.description, s.cover_image_url,
+          u.first_name as teacher_first_name, u.last_name as teacher_last_name,
+          u.email as teacher_email,
+          (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
+        FROM student_group_assignments sga
+        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        JOIN subjects s ON s.id = ta.subject_id
+        LEFT JOIN users u ON u.id = ta.teacher_id
+        WHERE sga.student_id = $1 AND sga.is_active = true
+        GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name, u.email
         ORDER BY s.name ASC
-      `);
-      subjects = allSubjRes.rows;
+      `, [studentId]);
+      subjects = groupSubjRes.rows;
     }
 
     const formattedSubjects = subjects.map((s, idx) => ({
@@ -958,15 +923,143 @@ studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       code: s.code,
       coverImageUrl: s.cover_image_url || null,
       description: s.description || 'Core syllabus and coursework materials.',
-      teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Eng. D. Ranasinghe',
-      teacherEmail: s.teacher_email || 'teacher@lpf.lk',
-      topicsCount: parseInt(s.topics_count, 10) || 4,
+      teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Unassigned',
+      teacherEmail: s.teacher_email || '',
+      topicsCount: parseInt(s.topics_count, 10) || 0,
       color: ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'][idx % 6],
     }));
 
     res.json({
       success: true,
       data: { subjects: formattedSubjects },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ----------------------------------------------------------------------------
+// 7.1 Real Student Attendance Data
+// ----------------------------------------------------------------------------
+studentRouter.get('/attendance', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    const year = parseInt(req.query.year as string, 10) || new Date().getFullYear();
+    const month = parseInt(req.query.month as string, 10) || (new Date().getMonth() + 1);
+
+    const records = await query(`
+      SELECT 
+        date, 
+        status, 
+        notes,
+        EXTRACT(DAY FROM date)::int as day_number
+      FROM attendance_records
+      WHERE student_id = $1 
+        AND EXTRACT(YEAR FROM date) = $2 
+        AND EXTRACT(MONTH FROM date) = $3
+      ORDER BY date ASC
+    `, [studentId, year, month]);
+
+    const summaryRes = await query(`
+      SELECT 
+        COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
+        COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
+        COUNT(*) FILTER (WHERE status = 'UNEXCUSED')::int as unexcused_count,
+        COUNT(*)::int as total_records
+      FROM attendance_records
+      WHERE student_id = $1
+    `, [studentId]);
+
+    const summary = summaryRes.rows[0] || { present_count: 0, excused_count: 0, unexcused_count: 0, total_records: 0 };
+    const totalDays = summary.total_records || 1;
+    const rate = Math.round(((summary.present_count + summary.excused_count) / totalDays) * 100);
+
+    res.json({
+      success: true,
+      data: {
+        year,
+        month,
+        records: records.rows,
+        summary: {
+          presentCount: summary.present_count,
+          excusedCount: summary.excused_count,
+          unexcusedCount: summary.unexcused_count,
+          attendanceRate: rate,
+          statusLabel: rate >= 80 ? 'CAIE Qualified (>=80%)' : 'Attendance Advisory Required',
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ----------------------------------------------------------------------------
+// 7.2 Real Student Performance Data
+// ----------------------------------------------------------------------------
+studentRouter.get('/performance', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+
+    // Topic diagnostic evidence from real graded submissions
+    const topicsRes = await query(`
+      SELECT 
+        t.id as topic_id,
+        t.name as topic_name,
+        s.name as subject_name,
+        ROUND(AVG(sub.final_percentage))::int as percentage,
+        COUNT(sub.id)::int as assessments_count
+      FROM submissions sub
+      JOIN assignments a ON a.id = sub.assignment_id
+      JOIN topics t ON t.id = a.topic_id
+      JOIN subjects s ON s.id = a.subject_id
+      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+      GROUP BY t.id, t.name, s.name
+      ORDER BY percentage ASC
+    `, [studentId]);
+
+    const topicEvidence = topicsRes.rows.map(p => {
+      const pct = p.percentage;
+      let tier = 'Good';
+      let tierColor: 'red' | 'amber' | 'green' = 'amber';
+      if (pct < 50) {
+        tier = 'Weak';
+        tierColor = 'red';
+      } else if (pct >= 75) {
+        tier = 'Very Good';
+        tierColor = 'green';
+      }
+      return {
+        topicId: p.topic_id,
+        topicName: p.topic_name,
+        subjectName: p.subject_name,
+        percentage: pct,
+        diagnosticTier: tier,
+        tierColor,
+        assessmentsCount: p.assessments_count,
+      };
+    });
+
+    // Subject progression (Term marks if present)
+    const subjRes = await query(`
+      SELECT 
+        s.id, s.name, s.code,
+        COALESCE(ROUND(AVG(sub.final_percentage))::int, 0) as avg_score
+      FROM subject_enrollments se
+      JOIN subjects s ON s.id = se.subject_id
+      LEFT JOIN assignments a ON a.subject_id = s.id
+      LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1 AND sub.status = 'GRADED'
+      WHERE se.student_id = $1
+      GROUP BY s.id, s.name, s.code
+      ORDER BY s.name ASC
+    `, [studentId]);
+
+    res.json({
+      success: true,
+      data: {
+        topicEvidence,
+        subjects: subjRes.rows,
+      },
     });
   } catch (error) {
     next(error);
