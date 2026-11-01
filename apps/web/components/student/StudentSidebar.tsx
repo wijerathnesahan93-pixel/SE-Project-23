@@ -70,7 +70,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
       <div className="flex flex-col">
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
-          <Link href="/student/assignments" className="flex items-center gap-3 group min-w-0">
+          <Link href="/student/home" className="flex items-center gap-3 group min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#6C5CE7] flex items-center justify-center text-white shadow-sm shrink-0 group-hover:scale-105 transition-transform">
               <GraduationCap size={22} className="stroke-[2.2]" />
             </div>

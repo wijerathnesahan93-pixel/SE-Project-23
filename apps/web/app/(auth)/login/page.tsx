@@ -82,7 +82,7 @@ export default function LoginPage() {
         if (user.role === 'TEACHER') {
           router.push('/teacher');
         } else if (user.role === 'STUDENT') {
-          router.push('/student/assignments');
+          router.push('/student/home');
         } else {
           router.push('/admin');
         }
