@@ -184,7 +184,7 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
 
     // Fetch subjects assigned to this teacher
     const subjectsRes = await query(`
-      SELECT DISTINCT s.id, s.name, s.code, s.description
+      SELECT DISTINCT s.id, s.name, s.code, s.description, s.cover_image_url
       FROM teacher_assignments ta
       JOIN subjects s ON ta.subject_id = s.id
       WHERE ta.teacher_id = $1
@@ -345,6 +345,32 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
         selectedSubject: activeSubject,
         selectedGroup: classGroup || groupsList[0]?.name || '',
         topics: finalTopics,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ============================================================================
+// 2.1 PATCH /api/v1/teacher/subjects/:id/cover
+// Allows teacher to update or customize subject cover image
+// ============================================================================
+teacherRouter.patch('/subjects/:id/cover', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const subjectId = req.params.id;
+    const { coverImageUrl } = req.body;
+    if (!coverImageUrl || typeof coverImageUrl !== 'string') {
+      res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'coverImageUrl string is required' } });
+      return;
+    }
+    await query('UPDATE subjects SET cover_image_url = $1 WHERE id = $2', [coverImageUrl.trim(), subjectId]);
+    res.json({
+      success: true,
+      data: {
+        subjectId,
+        coverImageUrl: coverImageUrl.trim(),
+        message: 'Subject cover image updated successfully',
       },
     });
   } catch (error) {

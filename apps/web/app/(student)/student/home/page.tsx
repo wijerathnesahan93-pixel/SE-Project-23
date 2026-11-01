@@ -20,6 +20,25 @@ interface EnrolledSubject {
   code?: string;
   teacherName?: string;
   topicsCount?: number;
+  coverImageUrl?: string | null;
+}
+
+function getSubjectCover(subj: EnrolledSubject): string | null {
+  if (subj.coverImageUrl) return subj.coverImageUrl;
+  const lower = (subj.name || '').toLowerCase();
+  if (lower.includes('math')) return 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('bio')) return 'https://images.unsplash.com/photo-1530497610245-94d3c16cda28?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('business')) return 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('chem')) return 'https://images.unsplash.com/photo-1603126857599-f6e157fa2fe6?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('comput') || lower.includes('cs')) return 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('econ')) return 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('phys')) return 'https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('eng')) return 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('sci')) return 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('hist')) return 'https://images.unsplash.com/photo-1461360370896-922624d12aa1?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('sin')) return 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600&auto=format&fit=crop&q=80';
+  if (lower.includes('tam')) return 'https://images.unsplash.com/photo-1512820790803-83ca734da794?w=600&auto=format&fit=crop&q=80';
+  return null;
 }
 
 interface UpcomingAssignment {
@@ -210,24 +229,42 @@ export default function StudentHomePage() {
         {/* Main Clean Subjects Card Container - 1:1 Figma Design */}
         <div className="bg-white border border-[#EAE7F0] rounded-3xl p-6 sm:p-8 shadow-2xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {subjects.map((subj) => (
-              <Link
-                key={subj.id}
-                href={`/student/subjects/${subj.id}`}
-                className="group flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden border border-[#EAE7F0] hover:border-[#DDD6FE] transition-all hover:shadow-md"
-              >
-                {/* Top: Solid Primary Purple #7655C9 */}
-                <div className="h-36 sm:h-44 bg-[#7655C9] flex items-center justify-center transition-transform duration-300 group-hover:scale-[1.02]">
-                </div>
+            {subjects.map((subj) => {
+              const coverUrl = getSubjectCover(subj);
 
-                {/* Bottom: Clean White Pill / Card Label */}
-                <div className="bg-white py-3.5 sm:py-4 px-4 text-center">
-                  <h3 className="text-base sm:text-lg font-bold text-[#1F2937] group-hover:text-[#7655C9] transition-colors">
-                    {subj.name.replace('Cambridge IGCSE ', '')}
-                  </h3>
-                </div>
-              </Link>
-            ))}
+              return (
+                <Link
+                  key={subj.id}
+                  href={`/student/subjects/${subj.id}`}
+                  className="group flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden border border-[#EAE7F0] hover:border-[#DDD6FE] transition-all hover:shadow-md"
+                >
+                  {/* Top: Teacher-Uploaded Cover Image / Subject Illustration with subtle #7655C9 brand tint */}
+                  <div className="relative h-36 sm:h-44 bg-[#7655C9] overflow-hidden flex items-center justify-center">
+                    {coverUrl ? (
+                      <>
+                        <img
+                          src={coverUrl}
+                          alt={subj.name}
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                        {/* Soft Brand Overlay ensuring cohesive visual unity */}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-[#7655C9]/15 to-transparent pointer-events-none" />
+                      </>
+                    ) : (
+                      <div className="w-full h-full bg-[#7655C9] transition-transform duration-300 group-hover:scale-[1.02]" />
+                    )}
+                  </div>
+
+                  {/* Bottom: Clean White Pill / Card Label */}
+                  <div className="bg-white py-3.5 sm:py-4 px-4 text-center">
+                    <h3 className="text-base sm:text-lg font-bold text-[#1F2937] group-hover:text-[#7655C9] transition-colors">
+                      {subj.name.replace('Cambridge IGCSE ', '')}
+                    </h3>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </div>
 

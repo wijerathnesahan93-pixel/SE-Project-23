@@ -745,14 +745,14 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
     // 3. Fetch Enrolled Subjects
     const subjRes = await query(`
       SELECT 
-        s.id, s.name, s.code, s.description,
+        s.id, s.name, s.code, s.description, s.cover_image_url,
         u.first_name as teacher_first_name, u.last_name as teacher_last_name,
         (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
       FROM subjects s
       LEFT JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1
       LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
       LEFT JOIN users u ON u.id = ta.teacher_id
-      GROUP BY s.id, s.name, s.code, s.description, u.first_name, u.last_name
+      GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name
       ORDER BY s.name ASC
       LIMIT 6
     `, [studentId]);
@@ -760,7 +760,7 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
     let subjectsList = subjRes.rows;
     if (subjectsList.length === 0) {
       const allSubjRes = await query(`
-        SELECT s.id, s.name, s.code, s.description,
+        SELECT s.id, s.name, s.code, s.description, s.cover_image_url,
                (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
         FROM subjects s
         ORDER BY s.name ASC
@@ -773,11 +773,12 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       id: s.id,
       name: s.name,
       code: s.code,
+      coverImageUrl: s.cover_image_url || null,
       teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Eng. D. Ranasinghe',
       topicsCount: parseInt(s.topics_count, 10) || 5,
       completedTopicsCount: Math.min(parseInt(s.topics_count, 10) || 5, 2 + (idx % 3)),
       progressPercentage: 50 + (idx * 15) % 45,
-      color: ['#6C5CE7', '#00B894', '#0984E3', '#E17055', '#6C5CE7', '#FD79A8'][idx % 6],
+      color: ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'][idx % 6],
     }));
 
     // 4. Fetch Upcoming Assignments
@@ -928,7 +929,7 @@ studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
 
     const subjRes = await query(`
       SELECT 
-        s.id, s.name, s.code, s.description,
+        s.id, s.name, s.code, s.description, s.cover_image_url,
         u.first_name as teacher_first_name, u.last_name as teacher_last_name,
         u.email as teacher_email,
         (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
@@ -936,14 +937,14 @@ studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       LEFT JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1
       LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
       LEFT JOIN users u ON u.id = ta.teacher_id
-      GROUP BY s.id, s.name, s.code, s.description, u.first_name, u.last_name, u.email
+      GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url, u.first_name, u.last_name, u.email
       ORDER BY s.name ASC
     `, [studentId]);
 
     let subjects = subjRes.rows;
     if (subjects.length === 0) {
       const allSubjRes = await query(`
-        SELECT s.id, s.name, s.code, s.description,
+        SELECT s.id, s.name, s.code, s.description, s.cover_image_url,
                (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
         FROM subjects s
         ORDER BY s.name ASC
@@ -955,11 +956,12 @@ studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       id: s.id,
       name: s.name,
       code: s.code,
+      coverImageUrl: s.cover_image_url || null,
       description: s.description || 'Core syllabus and coursework materials.',
       teacherName: s.teacher_first_name ? `${s.teacher_first_name} ${s.teacher_last_name}`.trim() : 'Eng. D. Ranasinghe',
       teacherEmail: s.teacher_email || 'teacher@lpf.lk',
       topicsCount: parseInt(s.topics_count, 10) || 4,
-      color: ['#6C5CE7', '#00B894', '#0984E3', '#E17055', '#6C5CE7', '#FD79A8'][idx % 6],
+      color: ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'][idx % 6],
     }));
 
     res.json({
