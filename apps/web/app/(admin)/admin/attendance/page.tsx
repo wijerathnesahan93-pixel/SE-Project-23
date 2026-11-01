@@ -37,47 +37,19 @@ export default function AdminAttendancePage() {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Data states hydrated instantly from persistent dual-tier cache (0ms render on refresh)
-  const [classes, setClasses] = useState<AcademicClass[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
-    return Array.isArray(cached?.data?.classes) ? cached.data.classes : [];
-  });
-  const [terms, setTerms] = useState<AcademicTerm[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
-    return Array.isArray(cached?.data?.terms) ? cached.data.terms : [];
-  });
-  const [selectedTermId, setSelectedTermId] = useState<string>('term_2026_t1');
-  const [selectedClassId, setSelectedClassId] = useState<string>(() => {
-    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
-    return cached?.data?.classes?.[0]?.id || '';
-  });
+  // Data states initialized consistently for SSR parity, then hydrated from dual-tier cache
+  const [classes, setClasses] = useState<AcademicClass[]>([]);
+  const [terms, setTerms] = useState<AcademicTerm[]>([]);
+  const [selectedTermId, setSelectedTermId] = useState<string>('all_year');
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
   
   // Selected class data
-  const [selectedClassInfo, setSelectedClassInfo] = useState<any>(() => {
-    const cachedClasses = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
-    const classId = cachedClasses?.data?.classes?.[0]?.id;
-    if (classId) {
-      const cachedRoster = getCachedApiResponse<any>(`/admin/attendance/class/${classId}?preview=true`) || getCachedApiResponse<any>(`/admin/attendance/class/${classId}`);
-      return cachedRoster?.data?.classInfo || null;
-    }
-    return null;
-  });
-  const [students, setStudents] = useState<StudentAttendance[]>(() => {
-    const cachedClasses = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
-    const classId = cachedClasses?.data?.classes?.[0]?.id;
-    if (classId) {
-      const cachedRoster = getCachedApiResponse<any>(`/admin/attendance/class/${classId}?preview=true`) || getCachedApiResponse<any>(`/admin/attendance/class/${classId}`);
-      return Array.isArray(cachedRoster?.data?.students) ? cachedRoster.data.students : [];
-    }
-    return [];
-  });
+  const [selectedClassInfo, setSelectedClassInfo] = useState<any>(null);
+  const [students, setStudents] = useState<StudentAttendance[]>([]);
   
   // Filtering & Modal states
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'ELIGIBLE' | 'AT_RISK'>('ALL');
-  const [isLoadingClasses, setIsLoadingClasses] = useState(() => {
-    const cached = getCachedApiResponse<any>('/admin/attendance/classes?preview=true') || getCachedApiResponse<any>('/admin/attendance/classes');
-    return !Array.isArray(cached?.data?.classes) || cached.data.classes.length === 0;
-  });
+  const [isLoadingClasses, setIsLoadingClasses] = useState(true);
   const [isLoadingRoster, setIsLoadingRoster] = useState(false);
   const [selectedStudentForLog, setSelectedStudentForLog] = useState<StudentAttendance | null>(null);
   const [selectedStudentForExcuse, setSelectedStudentForExcuse] = useState<StudentAttendance | null>(null);
@@ -135,8 +107,30 @@ export default function AdminAttendancePage() {
     }
   }, []);
 
-  // Initial load
+  // Initial load: Hydrate immediately from persistent cache post-hydration, then revalidate via API
   useEffect(() => {
+    const cachedClasses = getCachedApiResponse<any>('/admin/attendance/classes?preview=true', { allowLocalStorage: true }) 
+      || getCachedApiResponse<any>('/admin/attendance/classes', { allowLocalStorage: true });
+    
+    if (cachedClasses?.data?.classes && Array.isArray(cachedClasses.data.classes)) {
+      setClasses(cachedClasses.data.classes);
+      setIsLoadingClasses(false);
+      if (cachedClasses.data.terms?.length) {
+        setTerms(cachedClasses.data.terms);
+        setSelectedTermId(cachedClasses.data.terms[0].id);
+      }
+      const firstClassId = cachedClasses.data.classes[0]?.id;
+      if (firstClassId) {
+        setSelectedClassId(firstClassId);
+        const cachedRoster = getCachedApiResponse<any>(`/admin/attendance/class/${firstClassId}?preview=true`, { allowLocalStorage: true })
+          || getCachedApiResponse<any>(`/admin/attendance/class/${firstClassId}`, { allowLocalStorage: true });
+        if (cachedRoster?.data) {
+          setSelectedClassInfo(cachedRoster.data.classInfo);
+          setStudents(cachedRoster.data.students || []);
+        }
+      }
+    }
+
     loadClasses();
   }, [loadClasses]);
 
@@ -227,6 +221,7 @@ export default function AdminAttendancePage() {
                   <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-[#EAE7F0] shadow-2xs text-xs font-bold text-[#24212D] w-full sm:w-auto">
                     <Calendar size={13} className="text-[#777386] shrink-0" />
                     <select
+                      suppressHydrationWarning
                       value={selectedTermId}
                       onChange={(e) => setSelectedTermId(e.target.value)}
                       className="bg-transparent text-xs font-bold text-[#24212D] focus:outline-none cursor-pointer pr-1 w-full truncate"

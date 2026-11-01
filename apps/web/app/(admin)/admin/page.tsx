@@ -100,36 +100,14 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [adminUser, setAdminUser] = useState<AdminUserProfile>(DEFAULT_ADMIN_USER);
-  // Real data states initialized with persistent dual-tier cache for 0ms instant render on refresh
-  const [academicPeriod, setAcademicPeriod] = useState<string>(() => {
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
-    return cached?.data ? parseOverviewData(cached.data).period : '2026 - Term 1';
-  });
-  const [instituteActiveBadge, setInstituteActiveBadge] = useState<string>(() => {
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
-    return cached?.data ? parseOverviewData(cached.data).badge : 'LPF Academy - Academic Year 2026 Active';
-  });
-
-  const [kpiStats, setKpiStats] = useState<KpiStat[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
-    return cached?.data ? parseOverviewData(cached.data).stats : DEFAULT_KPI_STATS;
-  });
-  const [attendanceGroups, setAttendanceGroups] = useState<AttendanceGroupRow[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
-    return cached?.data ? parseOverviewData(cached.data).groups : DEFAULT_ATTENDANCE_GROUPS;
-  });
-  const [totalGroupsCount, setTotalGroupsCount] = useState<number>(() => {
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
-    return cached?.data ? parseOverviewData(cached.data).groupsCount : 0;
-  });
-  const [hasData, setHasData] = useState<boolean>(() => {
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
-    return Boolean(cached?.data);
-  });
-  const [isLoading, setIsLoading] = useState<boolean>(() => {
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
-    return !cached?.data;
-  });
+  // Real data states initialized with standard defaults for SSR parity, then hydrated in useEffect
+  const [academicPeriod, setAcademicPeriod] = useState<string>('2026 - Term 1');
+  const [instituteActiveBadge, setInstituteActiveBadge] = useState<string>('LPF Academy - Academic Year 2026 Active');
+  const [kpiStats, setKpiStats] = useState<KpiStat[]>(DEFAULT_KPI_STATS);
+  const [attendanceGroups, setAttendanceGroups] = useState<AttendanceGroupRow[]>(DEFAULT_ATTENDANCE_GROUPS);
+  const [totalGroupsCount, setTotalGroupsCount] = useState<number>(0);
+  const [hasData, setHasData] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
   // Check session, route protection, and fast-load cache + background revalidation
   useEffect(() => {

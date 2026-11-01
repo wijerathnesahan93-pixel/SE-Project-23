@@ -42,36 +42,18 @@ export default function UserManagementPage() {
   const [selectedRole, setSelectedRole] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState(() => {
-    const cached = getCachedApiResponse<any>('/admin/users');
-    return !Array.isArray(cached?.data?.users) || cached.data.users.length === 0;
-  });
+  const [loading, setLoading] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  // Users and auxiliary dropdown lists (hydrated from in-memory SWR cache for instant 0ms navigation)
-  const [usersList, setUsersList] = useState<UserAccount[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/users');
-    return Array.isArray(cached?.data?.users) ? cached.data.users : [];
-  });
-  const [classesList, setClassesList] = useState<any[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/classes');
-    return Array.isArray(cached?.data?.cohorts) ? cached.data.cohorts : [];
-  });
-  const [subjectsList, setSubjectsList] = useState<any[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/subjects');
-    return Array.isArray(cached?.data?.subjects) ? cached.data.subjects : [];
-  });
-  const [stats, setStats] = useState<UserStats>(() => {
-    const cached = getCachedApiResponse<any>('/admin/users');
-    if (cached?.data?.stats) {
-      return cached.data.stats;
-    }
-    return {
-      studentsActive: 0,
-      teachersActive: 0,
-      parentsActive: 0,
-      adminsActive: 1,
-    };
+  // Users and auxiliary dropdown lists (initialized cleanly for SSR parity, then hydrated in loadPageData)
+  const [usersList, setUsersList] = useState<UserAccount[]>([]);
+  const [classesList, setClassesList] = useState<any[]>([]);
+  const [subjectsList, setSubjectsList] = useState<any[]>([]);
+  const [stats, setStats] = useState<UserStats>({
+    studentsActive: 0,
+    teachersActive: 0,
+    parentsActive: 0,
+    adminsActive: 1,
   });
 
   // Calculate stats from list

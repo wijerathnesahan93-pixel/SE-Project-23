@@ -43,40 +43,12 @@ export default function ParentStudentLinkingPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5;
 
-  // Data state (hydrated instantly from in-memory SWR cache for 0ms navigation)
-  const [relationships, setRelationships] = useState<ParentStudentRelationship[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
-    if (Array.isArray(cached?.data?.relationships)) {
-      return cached.data.relationships;
-    }
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (stored) return JSON.parse(stored);
-      } catch {}
-    }
-    return [];
-  });
-
-  const [candidateParents, setCandidateParents] = useState<CandidateUser[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
-    return Array.isArray(cached?.data?.candidateParents) ? cached.data.candidateParents : [];
-  });
-
-  const [candidateStudents, setCandidateStudents] = useState<CandidateUser[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
-    return Array.isArray(cached?.data?.candidateStudents) ? cached.data.candidateStudents : [];
-  });
-
-  const [availableGroups, setAvailableGroups] = useState<string[]>(() => {
-    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
-    return Array.isArray(cached?.data?.availableGroups) ? cached.data.availableGroups : [];
-  });
-
-  const [loading, setLoading] = useState(() => {
-    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
-    return !cached?.data?.relationships;
-  });
+  // Data state initialized cleanly for SSR parity, then hydrated in useEffect
+  const [relationships, setRelationships] = useState<ParentStudentRelationship[]>([]);
+  const [candidateParents, setCandidateParents] = useState<CandidateUser[]>([]);
+  const [candidateStudents, setCandidateStudents] = useState<CandidateUser[]>([]);
+  const [availableGroups, setAvailableGroups] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
 
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 

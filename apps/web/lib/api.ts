@@ -20,6 +20,27 @@ const inFlightRequests = new Map<string, Promise<APIResponse<any>>>();
 const CACHE_TTL_MS = 120000;
 const PERSISTENT_CACHE_PREFIX = 'lpf_api_cache_v1_';
 
+// Track whether initial client hydration has completed.
+// During SSR (Node.js) AND during the initial client hydration pass, isClientHydrated is false.
+// This guarantees that the initial render on the client matches the server render 100%,
+// permanently preventing React Hydration Mismatch errors across all pages.
+let isClientHydrated = false;
+
+if (typeof window !== 'undefined') {
+  // Flag hydration completion after initial synchronous render pass
+  setTimeout(() => {
+    isClientHydrated = true;
+  }, 0);
+}
+
+export function markClientHydrated(): void {
+  isClientHydrated = true;
+}
+
+export function isHydrated(): boolean {
+  return isClientHydrated;
+}
+
 export function invalidateApiCache(prefix?: string): void {
   if (!prefix) {
     apiCache.clear();
@@ -58,7 +79,10 @@ export function invalidateApiCache(prefix?: string): void {
   }
 }
 
-export function getCachedApiResponse<T>(endpoint: string): APIResponse<T> | null {
+export function getCachedApiResponse<T>(
+  endpoint: string,
+  options?: { allowLocalStorage?: boolean }
+): APIResponse<T> | null {
   // 1. Check fast in-memory RAM cache first
   const item = apiCache.get(endpoint);
   if (item && Date.now() - item.timestamp < CACHE_TTL_MS) {
@@ -66,7 +90,10 @@ export function getCachedApiResponse<T>(endpoint: string): APIResponse<T> | null
   }
 
   // 2. Check persistent localStorage cache (survives hard F5 page refresh)
-  if (typeof window !== 'undefined') {
+  // To permanently prevent React Hydration Mismatches between server HTML and initial client render,
+  // do not read localStorage during the synchronous initial SSR hydration pass unless explicitly requested.
+  const canReadStorage = typeof window !== 'undefined' && (isClientHydrated || options?.allowLocalStorage);
+  if (canReadStorage) {
     try {
       const raw = localStorage.getItem(`${PERSISTENT_CACHE_PREFIX}${endpoint}`);
       if (raw) {
