@@ -31,6 +31,24 @@ interface SubjectProgression {
   growth: number;
   examMark: number;
   assignmentMark: number;
+  activeTermScore?: number;
+  termScores?: Array<{
+    termId: string;
+    termName: string;
+    score: number;
+    asgMark: number;
+    examMark: number;
+  }>;
+}
+
+interface AcademicTermInfo {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  status: string;
+  is_current_session: boolean;
+  year?: number;
 }
 
 export default function StudentPerformancePage() {
@@ -50,6 +68,8 @@ export default function StudentPerformancePage() {
 
   const [topicEvidence, setTopicEvidence] = useState<TopicEvidence[]>([]);
   const [subjectProgressions, setSubjectProgressions] = useState<SubjectProgression[]>([]);
+  const [academicTerms, setAcademicTerms] = useState<AcademicTermInfo[]>([]);
+  const [currentTerm, setCurrentTerm] = useState<AcademicTermInfo | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -76,21 +96,14 @@ export default function StudentPerformancePage() {
           if (Array.isArray(res.data.topicEvidence)) {
             setTopicEvidence(res.data.topicEvidence);
           }
-          if (Array.isArray(res.data.subjects)) {
-            const progs: SubjectProgression[] = res.data.subjects.map((s: any, idx: number) => {
-              const baseScore = s.avg_score || 60;
-              return {
-                id: s.id,
-                name: s.name,
-                shortName: s.name.replace('Cambridge IGCSE ', '').replace('Cambridge International AS & A Level ', ''),
-                term1Score: Math.max(30, baseScore - 12),
-                term2Score: baseScore,
-                growth: 12.0,
-                examMark: Math.min(100, baseScore - 5),
-                assignmentMark: Math.min(100, baseScore + 6),
-              };
-            });
-            setSubjectProgressions(progs);
+          if (Array.isArray(res.data.terms)) {
+            setAcademicTerms(res.data.terms);
+          }
+          if (res.data.currentTerm) {
+            setCurrentTerm(res.data.currentTerm);
+          }
+          if (Array.isArray(res.data.progressions)) {
+            setSubjectProgressions(res.data.progressions);
           }
         }
       })
@@ -293,18 +306,20 @@ export default function StudentPerformancePage() {
                 <div className="flex items-center gap-3 text-xs font-semibold text-[#4B5563]">
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-sm bg-[#DDD6FE]"></span>
-                    <span>Term 1</span>
+                    <span>{academicTerms[0]?.name || 'Term 1'}</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-[#7655C9]"></span>
-                    <span>Term 2</span>
-                  </div>
+                  {academicTerms.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-[#7655C9]"></span>
+                      <span>{academicTerms[1]?.name || 'Term 2'}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
               {subjectProgressions.length === 0 ? (
                 <div className="py-12 text-center text-xs text-gray-500">
-                  Progression tracking will appear once term exam marks are recorded.
+                  Progression tracking will appear once term exam marks or assignments are recorded.
                 </div>
               ) : (
                 <>
@@ -321,76 +336,91 @@ export default function StudentPerformancePage() {
                       </div>
 
                       {/* Bars grouped per subject */}
-                      {subjectProgressions.slice(0, 3).map((subj) => (
-                        <div key={subj.id} className="relative z-10 flex flex-col items-center gap-1 h-full justify-end">
-                          <div className="flex items-end gap-1.5 h-36">
-                            {/* Term 1 Bar */}
-                            <div className="flex flex-col items-center gap-1">
-                              <span className="text-[10px] font-bold text-gray-500">{subj.term1Score}%</span>
-                              <div
-                                className="w-5 sm:w-6 bg-[#DDD6FE] rounded-t-md transition-all duration-500"
-                                style={{ height: `${(subj.term1Score / 100) * 110}px` }}
-                              ></div>
+                      {subjectProgressions.slice(0, 3).map((subj) => {
+                        const hasTerm2 = academicTerms.length > 1;
+                        return (
+                          <div key={subj.id} className="relative z-10 flex flex-col items-center gap-1 h-full justify-end">
+                            <div className="flex items-end gap-1.5 h-36">
+                              {/* Term 1 Bar */}
+                              <div className="flex flex-col items-center gap-1">
+                                <span className="text-[10px] font-bold text-gray-500">{subj.term1Score}%</span>
+                                <div
+                                  className="w-5 sm:w-6 bg-[#DDD6FE] rounded-t-md transition-all duration-500"
+                                  style={{ height: `${(Math.max(0, Math.min(100, subj.term1Score)) / 100) * 110}px` }}
+                                ></div>
+                              </div>
+
+                              {/* Term 2 Bar (Primary #7655C9) */}
+                              {hasTerm2 && (
+                                <div className="flex flex-col items-center gap-1">
+                                  <span className="text-[10px] font-bold text-[#7655C9]">{subj.term2Score}%</span>
+                                  <div
+                                    className="w-5 sm:w-6 bg-[#7655C9] rounded-t-md transition-all duration-500"
+                                    style={{ height: `${(Math.max(0, Math.min(100, subj.term2Score)) / 100) * 110}px` }}
+                                  ></div>
+                                </div>
+                              )}
                             </div>
 
-                            {/* Term 2 Bar (Primary #7655C9) */}
-                            <div className="flex flex-col items-center gap-1">
-                              <span className="text-[10px] font-bold text-[#7655C9]">{subj.term2Score}%</span>
-                              <div
-                                className="w-5 sm:w-6 bg-[#7655C9] rounded-t-md transition-all duration-500"
-                                style={{ height: `${(subj.term2Score / 100) * 110}px` }}
-                              ></div>
-                            </div>
+                            {/* Subject Label */}
+                            <p className="text-[11px] font-bold text-[#1F2937] text-center mt-2 leading-tight max-w-[85px] truncate">
+                              {subj.shortName}
+                            </p>
+                            {hasTerm2 && subj.growth !== 0 ? (
+                              <p className={`text-[10px] font-bold ${subj.growth >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                {subj.growth >= 0 ? `+${subj.growth.toFixed(1)}%` : `${subj.growth.toFixed(1)}%`} Growth
+                              </p>
+                            ) : (
+                              <p className="text-[10px] font-bold text-[#7655C9]">
+                                {subj.term1Score > 0 ? `${subj.term1Score}% Blended` : 'No marks yet'}
+                              </p>
+                            )}
                           </div>
-
-                          {/* Subject Label */}
-                          <p className="text-[11px] font-bold text-[#1F2937] text-center mt-2 leading-tight max-w-[85px] truncate">
-                            {subj.shortName}
-                          </p>
-                          <p className="text-[10px] font-bold text-emerald-600">
-                            +{subj.growth.toFixed(1)}% Growth
-                          </p>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 
                   {/* Overall Term Growth Callout Banner */}
                   <div className="bg-[#F8F5FF] border border-[#EAE5F8] rounded-xl p-3 flex items-center gap-2.5 text-xs font-semibold text-[#7655C9]">
                     <Info size={16} className="shrink-0 text-[#7655C9]" />
-                    <span>Consistent academic growth observed across your active subjects</span>
+                    <span>
+                      {academicTerms.length > 1
+                        ? 'Continuous growth analysis calculated between academic terms'
+                        : `Current evaluation progress for ${currentTerm?.name || 'Active Term'}`}
+                    </span>
                   </div>
                 </>
               )}
             </div>
 
-            {/* Bottom Card: Term 2 Evaluation Component Analysis */}
+            {/* Bottom Card: Term Evaluation Component Analysis */}
             <div className="bg-white border border-[#EAE7F0] rounded-3xl p-6 sm:p-7 shadow-2xs space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-[#1F2937]">
-                  Term Evaluation Component Analysis
+                  {currentTerm ? `${currentTerm.name} Component Breakdown` : 'Term Evaluation Component Analysis'}
                 </h2>
 
                 {/* Legend */}
                 <div className="flex items-center gap-3 text-xs font-semibold text-[#4B5563]">
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-sm bg-[#7655C9]"></span>
-                    <span>Exam Marks</span>
+                    <span>Exam (60%)</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-sm bg-[#DDD6FE]"></span>
-                    <span>Coursework</span>
+                    <span>Coursework (40%)</span>
                   </div>
                 </div>
               </div>
 
               {subjectProgressions.length === 0 ? (
                 <div className="py-8 text-center text-xs text-gray-500">
-                  Component analysis will appear once exams are submitted.
+                  Component analysis will appear once exams or coursework are submitted.
                 </div>
               ) : (
                 <div className="space-y-4 pt-1">
-                  {subjectProgressions.slice(0, 3).map((subj) => (
+                  {subjectProgressions.slice(0, 4).map((subj) => (
                     <div key={subj.id} className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-[#1F2937]">{subj.shortName}</span>
@@ -402,13 +432,13 @@ export default function StudentPerformancePage() {
                       {/* Dual Horizontal Stacked Progress Bar */}
                       <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden flex">
                         <div
-                          className="bg-[#7655C9] h-full"
-                          style={{ width: `${subj.examMark * 0.55}%` }}
+                          className="bg-[#7655C9] h-full transition-all duration-500"
+                          style={{ width: `${subj.examMark * 0.6}%` }}
                           title={`Exam: ${subj.examMark}%`}
                         ></div>
                         <div
-                          className="bg-[#DDD6FE] h-full"
-                          style={{ width: `${subj.assignmentMark * 0.45}%` }}
+                          className="bg-[#DDD6FE] h-full transition-all duration-500"
+                          style={{ width: `${subj.assignmentMark * 0.4}%` }}
                           title={`Assignments: ${subj.assignmentMark}%`}
                         ></div>
                       </div>

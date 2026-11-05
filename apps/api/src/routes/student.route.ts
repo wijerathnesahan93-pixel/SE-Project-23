@@ -1037,25 +1037,175 @@ studentRouter.get('/performance', async (req: Request, res: Response<APIResponse
       };
     });
 
-    // Subject progression (Term marks if present)
+    // 1. Get student's class cohort terms
+    const termsRes = await query(`
+      SELECT t.id, t.name, t.start_date, t.end_date, t.status, t.is_current_session,
+             EXTRACT(YEAR FROM t.start_date)::int as year
+      FROM academic_terms t
+      WHERE t.academic_group_id IN (
+        SELECT sga.academic_group_id
+        FROM student_group_assignments sga
+        WHERE sga.student_id = $1 AND sga.is_active = true
+      )
+      ORDER BY t.start_date ASC
+    `, [studentId]);
+
+    // 2. Get student's enrolled subjects (enrolled or cohort assigned)
     const subjRes = await query(`
-      SELECT 
-        s.id, s.name, s.code,
-        COALESCE(ROUND(AVG(sub.final_percentage))::int, 0) as avg_score
-      FROM subject_enrollments se
-      JOIN subjects s ON s.id = se.subject_id
-      LEFT JOIN assignments a ON a.subject_id = s.id
-      LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1 AND sub.status = 'GRADED'
-      WHERE se.student_id = $1
-      GROUP BY s.id, s.name, s.code
+      SELECT DISTINCT s.id, s.name, s.code
+      FROM subjects s
+      INNER JOIN (
+        SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1
+        UNION
+        SELECT ta.subject_id
+        FROM student_group_assignments sga
+        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        WHERE sga.student_id = $1 AND sga.is_active = true
+      ) enr ON enr.subject_id = s.id
       ORDER BY s.name ASC
     `, [studentId]);
+
+    const activeTerm = termsRes.rows.find(t => t.is_current_session) || termsRes.rows[0];
+    const progressions: any[] = [];
+
+    if (termsRes.rows.length > 0) {
+      for (const s of subjRes.rows) {
+        const termScores: any[] = [];
+        let currentExamMark = 0;
+        let currentAsgMark = 0;
+
+        for (const t of termsRes.rows) {
+          // Continuous assessment / quiz score for this term timeline
+          const asgRes = await query(`
+            SELECT 
+              COALESCE(ROUND(AVG(sub.final_percentage))::int, 0) as avg_asg,
+              COUNT(sub.id)::int as count_asg
+            FROM assignments a
+            JOIN submissions sub ON sub.assignment_id = a.id
+            WHERE a.subject_id = $1
+              AND sub.student_id = $2
+              AND sub.status = 'GRADED'
+              AND (a.academic_term_id = $3 OR (a.academic_term_id IS NULL AND a.created_at BETWEEN $4 AND $5))
+          `, [s.id, studentId, t.id, t.start_date, t.end_date]);
+
+          // Physical exam score for this term timeline
+          const examRes = await query(`
+            SELECT 
+              COALESCE(ROUND(AVG((pem.awarded_mark / pem.max_mark) * 100))::int, 0) as exam_score,
+              COUNT(*)::int as count_exam
+            FROM physical_exam_marks pem
+            WHERE pem.subject_id = $1
+              AND pem.student_id = $2
+              AND pem.academic_term_id = $3
+          `, [s.id, studentId, t.id]);
+
+          const asg = asgRes.rows[0]?.avg_asg || 0;
+          const asgCount = asgRes.rows[0]?.count_asg || 0;
+          const exam = examRes.rows[0]?.exam_score || 0;
+          const examCount = examRes.rows[0]?.count_exam || 0;
+
+          let blendedScore = 0;
+          if (examCount > 0 && asgCount > 0) {
+            blendedScore = Math.round(exam * 0.6 + asg * 0.4);
+          } else if (asgCount > 0) {
+            blendedScore = asg;
+          } else if (examCount > 0) {
+            blendedScore = exam;
+          }
+
+          termScores.push({
+            termId: t.id,
+            termName: t.name,
+            score: blendedScore,
+            asgMark: asg,
+            examMark: exam,
+          });
+
+          if (t.id === activeTerm?.id) {
+            currentAsgMark = asg;
+            currentExamMark = exam;
+          }
+        }
+
+        const t1Score = termScores[0]?.score || 0;
+        const t2Score = termScores[1]?.score || 0;
+        const growth = (t1Score > 0 && t2Score > 0) ? Number((t2Score - t1Score).toFixed(1)) : 0;
+
+        progressions.push({
+          id: s.id,
+          name: s.name,
+          shortName: s.name.replace('Cambridge IGCSE ', '').replace('Cambridge International AS & A Level ', ''),
+          term1Score: t1Score,
+          term2Score: t2Score,
+          growth,
+          examMark: currentExamMark,
+          assignmentMark: currentAsgMark,
+          activeTermScore: (currentExamMark > 0 && currentAsgMark > 0)
+            ? Math.round(currentExamMark * 0.6 + currentAsgMark * 0.4)
+            : (currentAsgMark || currentExamMark || 0),
+          termScores,
+        });
+      }
+    } else {
+      // Fallback if no cohort terms have been defined yet
+      for (const s of subjRes.rows) {
+        const asgRes = await query(`
+          SELECT 
+            COALESCE(ROUND(AVG(sub.final_percentage))::int, 0) as avg_asg,
+            COUNT(sub.id)::int as count_asg
+          FROM assignments a
+          JOIN submissions sub ON sub.assignment_id = a.id
+          WHERE a.subject_id = $1
+            AND sub.student_id = $2
+            AND sub.status = 'GRADED'
+        `, [s.id, studentId]);
+
+        const examRes = await query(`
+          SELECT 
+            COALESCE(ROUND(AVG((pem.awarded_mark / pem.max_mark) * 100))::int, 0) as exam_score,
+            COUNT(*)::int as count_exam
+          FROM physical_exam_marks pem
+          WHERE pem.subject_id = $1
+            AND pem.student_id = $2
+        `, [s.id, studentId]);
+
+        const asg = asgRes.rows[0]?.avg_asg || 0;
+        const exam = examRes.rows[0]?.exam_score || 0;
+        const asgCount = asgRes.rows[0]?.count_asg || 0;
+        const examCount = examRes.rows[0]?.count_exam || 0;
+
+        let blendedScore = 0;
+        if (examCount > 0 && asgCount > 0) {
+          blendedScore = Math.round(exam * 0.6 + asg * 0.4);
+        } else if (asgCount > 0) {
+          blendedScore = asg;
+        } else if (examCount > 0) {
+          blendedScore = exam;
+        }
+
+        progressions.push({
+          id: s.id,
+          name: s.name,
+          shortName: s.name.replace('Cambridge IGCSE ', '').replace('Cambridge International AS & A Level ', ''),
+          term1Score: blendedScore,
+          term2Score: blendedScore,
+          growth: 0,
+          examMark: exam,
+          assignmentMark: asg,
+          activeTermScore: blendedScore,
+          termScores: [],
+        });
+      }
+    }
 
     res.json({
       success: true,
       data: {
         topicEvidence,
         subjects: subjRes.rows,
+        progressions,
+        terms: termsRes.rows,
+        currentTerm: activeTerm || null,
       },
     });
   } catch (error) {

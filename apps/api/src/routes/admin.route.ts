@@ -1120,13 +1120,19 @@ adminRouter.post('/classes/:id/terms', async (req: Request, res: Response, next:
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      if (isCurrent) {
+      const hasExistingCurrent = await client.query(
+        'SELECT id FROM academic_terms WHERE academic_group_id = $1 AND is_current_session = true',
+        [id]
+      );
+      const shouldBeCurrent = isCurrent || (hasExistingCurrent.rows.length === 0 && termStatus === 'in-progress');
+
+      if (shouldBeCurrent) {
         await client.query('UPDATE academic_terms SET is_current_session = false WHERE academic_group_id = $1', [id]);
       }
       await client.query(`
         INSERT INTO academic_terms (id, academic_year_id, academic_group_id, name, start_date, end_date, cycle_code, date_note, status, is_current_session)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      `, [termId, yearId, id, termName, startDate, endDate, cycleCode, dateNote || 'Term Opening to Vacation', termStatus, isCurrent]);
+      `, [termId, yearId, id, termName, startDate, endDate, cycleCode, dateNote || 'Term Opening to Vacation', termStatus, shouldBeCurrent]);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');

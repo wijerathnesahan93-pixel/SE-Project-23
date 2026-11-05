@@ -199,38 +199,63 @@ authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<
 
     if (req.user?.role === USER_ROLES.STUDENT) {
       termSql = `
-        SELECT DISTINCT t.id, t.name, EXTRACT(YEAR FROM t.start_date)::int AS year, t.start_date, t.created_at
-        FROM student_group_assignments sga
-        JOIN academic_terms t
-          ON t.academic_group_id = sga.academic_group_id
-         AND t.academic_year_id = sga.academic_year_id
-        WHERE sga.student_id = $1
-          AND sga.is_active = true
-          AND t.is_current_session = true
-          AND COALESCE(t.status, 'in-progress') = 'in-progress'
-        ORDER BY t.start_date DESC, t.created_at DESC
+        SELECT t.id, t.name, EXTRACT(YEAR FROM t.start_date)::int AS year, t.start_date, t.created_at
+        FROM academic_terms t
+        WHERE t.academic_group_id IN (
+          SELECT sga.academic_group_id
+          FROM student_group_assignments sga
+          WHERE sga.student_id = $1 AND sga.is_active = true
+        )
+          AND COALESCE(t.status, 'in-progress') <> 'completed'
+        ORDER BY 
+          t.is_current_session DESC,
+          (CURRENT_DATE BETWEEN t.start_date AND t.end_date) DESC,
+          CASE COALESCE(t.status, 'in-progress')
+            WHEN 'in-progress' THEN 0
+            WHEN 'upcoming' THEN 1
+            ELSE 2
+          END ASC,
+          t.start_date DESC,
+          t.created_at DESC
       `;
       params = [req.user.id];
     } else if (req.user?.role === USER_ROLES.TEACHER) {
       termSql = `
-        SELECT DISTINCT t.id, t.name, EXTRACT(YEAR FROM t.start_date)::int AS year, t.start_date, t.created_at
-        FROM teacher_assignments ta
-        JOIN academic_terms t
-          ON t.academic_group_id = ta.academic_group_id
-         AND t.academic_year_id = ta.academic_year_id
-        WHERE ta.teacher_id = $1
-          AND t.is_current_session = true
-          AND COALESCE(t.status, 'in-progress') = 'in-progress'
-        ORDER BY t.start_date DESC, t.created_at DESC
+        SELECT t.id, t.name, EXTRACT(YEAR FROM t.start_date)::int AS year, t.start_date, t.created_at
+        FROM academic_terms t
+        WHERE t.academic_group_id IN (
+          SELECT ta.academic_group_id
+          FROM teacher_assignments ta
+          WHERE ta.teacher_id = $1
+        )
+          AND COALESCE(t.status, 'in-progress') <> 'completed'
+        ORDER BY 
+          t.is_current_session DESC,
+          (CURRENT_DATE BETWEEN t.start_date AND t.end_date) DESC,
+          CASE COALESCE(t.status, 'in-progress')
+            WHEN 'in-progress' THEN 0
+            WHEN 'upcoming' THEN 1
+            ELSE 2
+          END ASC,
+          t.start_date DESC,
+          t.created_at DESC
       `;
       params = [req.user.id];
     } else if (req.user?.role === USER_ROLES.ADMIN) {
       termSql = `
-        SELECT DISTINCT id, name, EXTRACT(YEAR FROM start_date)::int AS year, start_date, created_at
+        SELECT id, name, EXTRACT(YEAR FROM start_date)::int AS year, start_date, created_at
         FROM academic_terms
-        WHERE is_current_session = true
-          AND COALESCE(status, 'in-progress') = 'in-progress'
-        ORDER BY start_date DESC, created_at DESC
+        WHERE COALESCE(status, 'in-progress') <> 'completed'
+        ORDER BY 
+          is_current_session DESC,
+          (CURRENT_DATE BETWEEN start_date AND end_date) DESC,
+          CASE COALESCE(status, 'in-progress')
+            WHEN 'in-progress' THEN 0
+            WHEN 'upcoming' THEN 1
+            ELSE 2
+          END ASC,
+          start_date DESC,
+          created_at DESC
       `;
     } else {
       res.status(403).json({
