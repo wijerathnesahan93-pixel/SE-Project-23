@@ -131,64 +131,50 @@ export default function StudentSubjectsIndexPage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredSubjects.map((subj) => (
-              <div
-                key={subj.id}
-                className="bg-white border border-[#EAE7F0] hover:border-[#DDD6FE] rounded-2xl p-5 sm:p-6 transition-all shadow-2xs hover:shadow-xs flex flex-col justify-between group"
-              >
-                <div>
-                  {/* Subject Cover Image - Clean Square, No Purple Side Bar */}
-                  <div className="w-full aspect-square rounded-2xl overflow-hidden bg-[#F4F0FF] mb-4 relative border border-[#EAE7F0] shadow-2xs group-hover:scale-[1.01] transition-transform">
-                    {getSubjectCover(subj) ? (
-                      <img
-                        src={getSubjectCover(subj)!}
-                        alt={subj.name}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#7655C9] to-[#5A3DA0] text-white p-6">
-                        <BookOpen size={48} className="opacity-90 mb-3" />
-                        <span className="text-base font-bold text-center drop-shadow-sm px-2">
-                          {subj.name.replace('Cambridge IGCSE ', '')}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredSubjects.map((subj) => {
+                const coverUrl = getSubjectCover(subj);
 
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold text-[#7655C9] bg-[#F4F0FF] px-2.5 py-0.5 rounded-md">
-                      Code: {subj.code}
-                    </span>
-                    <span className="text-xs text-gray-400 font-medium">{subj.topicsCount} Topics</span>
-                  </div>
-
-                  <h3 className="text-base font-bold text-[#1F2937] group-hover:text-[#7655C9] transition-colors line-clamp-1">
-                    {subj.name}
-                  </h3>
-                  <p className="text-xs text-gray-500 mt-1 line-clamp-2">
-                    {subj.description}
-                  </p>
-                </div>
-
-                <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between">
-                  <div className="min-w-0">
-                    <p className="text-[10px] text-gray-400 font-semibold uppercase">Assigned Teacher</p>
-                    <p className="text-xs font-bold text-[#1F2937] truncate">{subj.teacherName}</p>
-                  </div>
-
+                return (
                   <Link
+                    key={subj.id}
                     href={`/student/subjects/${subj.id}`}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6442B5] transition-all shadow-xs"
+                    className="group flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden border border-[#EAE7F0] hover:border-[#DDD6FE] transition-all hover:shadow-md bg-white"
                   >
-                    <span>View Topics</span>
-                    <ChevronRight size={14} />
+                    {/* Top: Teacher-Uploaded Cover Image / Subject Illustration - Exactly matches Home box size */}
+                    <div className="relative h-40 sm:h-48 bg-[#F4F0FF] overflow-hidden flex items-center justify-center">
+                      {coverUrl ? (
+                        <img
+                          src={coverUrl}
+                          alt={subj.name}
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#7655C9] to-[#5A3DA0] text-white p-4">
+                          <BookOpen size={36} className="opacity-90 mb-1" />
+                          <span className="text-sm font-bold text-center">
+                            {subj.name.replace('Cambridge IGCSE ', '')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bottom: Clean White Pill / Card Label */}
+                    <div className="bg-white py-3.5 sm:py-4 px-4 text-center">
+                      <h3 className="text-base sm:text-lg font-bold text-[#1F2937] group-hover:text-[#7655C9] transition-colors">
+                        {subj.name.replace('Cambridge IGCSE ', '')}
+                      </h3>
+                      {subj.teacherName && (
+                        <p className="text-[11px] text-gray-400 font-medium truncate mt-0.5">
+                          Teacher: {subj.teacherName}
+                        </p>
+                      )}
+                    </div>
                   </Link>
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
         )}
       </main>
     </>
