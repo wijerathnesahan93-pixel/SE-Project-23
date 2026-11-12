@@ -1,4 +1,4 @@
-﻿import { KpiStat, AttendanceGroupRow, NavMenuItem, AdminUserProfile } from './types';
+import { KpiStat, AttendanceGroupRow, NavMenuItem, AdminUserProfile } from './types';
 
 export const INITIAL_KPI_STATS: KpiStat[] = [
   {
@@ -59,12 +59,6 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
     label: 'Classes, Terms and Enrolments',
     href: '/admin/classes',
     iconName: 'GraduationCap',
-  },
-  {
-    id: 'subject-management',
-    label: 'Subjects & Curriculum',
-    href: '/admin/subjects',
-    iconName: 'BookOpen',
   },
   {
     id: 'parent-student-linking',
