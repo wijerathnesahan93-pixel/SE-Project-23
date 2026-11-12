@@ -16,6 +16,9 @@ import {
   Trash2,
   X,
   CheckCircle2,
+  Image as ImageIcon,
+  Camera,
+  Upload,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile, TopicItem, LearningMaterial, Subtopic } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -35,7 +38,7 @@ function TeacherSubjectsContent() {
     roleTitle: 'Teacher Account',
   });
 
-  const [subjects, setSubjects] = useState<{ id: string; name: string; code: string }[]>([]);
+  const [subjects, setSubjects] = useState<{ id: string; name: string; code: string; coverImageUrl?: string | null }[]>([]);
   const [academicGroups, setAcademicGroups] = useState<{ id: string; name: string }[]>([]);
   const [selectedSubjectCode, setSelectedSubjectCode] = useState(initialSubjectCode);
   const [selectedGroup, setSelectedGroup] = useState('');
@@ -47,6 +50,22 @@ function TeacherSubjectsContent() {
   // Notifications
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Subject Cover Image Upload Modal state
+  const [coverModal, setCoverModal] = useState<{
+    isOpen: boolean;
+    subjectId: string;
+    subjectName: string;
+    currentCoverUrl?: string | null;
+  }>({
+    isOpen: false,
+    subjectId: '',
+    subjectName: '',
+    currentCoverUrl: null,
+  });
+  const [selectedCoverFile, setSelectedCoverFile] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
 
   // Modals state
   const [deleteModal, setDeleteModal] = useState<{
@@ -117,7 +136,10 @@ function TeacherSubjectsContent() {
         : '/teacher/subjects';
       const res = await fetchAPI<any>(url);
       if (res.success && res.data) {
-        const fetchedSubjects = res.data.subjects || [];
+        const fetchedSubjects = (res.data.subjects || []).map((s: any) => ({
+          ...s,
+          coverImageUrl: s.coverImageUrl || s.cover_image_url || null,
+        }));
         const fetchedGroups = res.data.academicGroups || [];
         setSubjects(fetchedSubjects);
         setAcademicGroups(fetchedGroups);
@@ -186,6 +208,66 @@ function TeacherSubjectsContent() {
 
   const activeSubjectObj =
     subjects.find((s) => s.code === selectedSubjectCode || s.id === selectedSubjectCode) || subjects[0];
+
+  // ==========================================
+  // SUBJECT COVER IMAGE ACTIONS
+  // ==========================================
+  const handleOpenCoverModal = (subj: { id: string; name: string; coverImageUrl?: string | null }) => {
+    setCoverModal({
+      isOpen: true,
+      subjectId: subj.id,
+      subjectName: subj.name,
+      currentCoverUrl: subj.coverImageUrl || null,
+    });
+    setSelectedCoverFile(null);
+    setCoverPreview(null);
+  };
+
+  const handleCoverFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showError('Please select a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+    setSelectedCoverFile(file);
+    const reader = new FileReader();
+    reader.onload = (loadEvent) => {
+      setCoverPreview(loadEvent.target?.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveCoverImage = async () => {
+    if (!coverModal.subjectId || !coverPreview) return;
+    setUploadingCover(true);
+    try {
+      const res = await fetchAPI<any>(`/teacher/subjects/${coverModal.subjectId}/cover`, {
+        method: 'POST',
+        body: JSON.stringify({
+          imageBase64: coverPreview,
+          fileName: selectedCoverFile?.name || 'cover.png',
+        }),
+      });
+
+      if (res.success && res.data?.coverImageUrl) {
+        const newCoverUrl = res.data.coverImageUrl;
+        setSubjects((prev) =>
+          prev.map((s) => (s.id === coverModal.subjectId ? { ...s, coverImageUrl: newCoverUrl } : s))
+        );
+        showToast('Subject cover image updated successfully!');
+        setCoverModal({ isOpen: false, subjectId: '', subjectName: '', currentCoverUrl: null });
+        setSelectedCoverFile(null);
+        setCoverPreview(null);
+      } else {
+        showError(res.error?.message || 'Failed to update cover image.');
+      }
+    } catch (err: any) {
+      showError(err.message || 'Error updating cover image.');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
 
   // ==========================================
   // TOPIC ACTIONS
@@ -341,13 +423,25 @@ function TeacherSubjectsContent() {
           </div>
 
           {subjects.length > 0 && (
-            <Link
-              href={`/teacher/materials/upload?subjectId=${activeSubjectObj?.id || ''}`}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[#6342B5] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all hover:shadow-md shrink-0 active:scale-[0.98]"
-            >
-              <Plus size={16} className="stroke-[2.5]" />
-              <span>Upload Material</span>
-            </Link>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {activeSubjectObj && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenCoverModal(activeSubjectObj)}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#DDD6FE] bg-[#F4F0FF] hover:bg-[#EDE8FB] text-[#7655C9] text-xs sm:text-sm font-semibold shadow-2xs transition-all shrink-0 active:scale-[0.98] cursor-pointer"
+                >
+                  <Camera size={16} />
+                  <span>{activeSubjectObj.coverImageUrl ? 'Change Subject Cover' : 'Upload Subject Cover'}</span>
+                </button>
+              )}
+              <Link
+                href={`/teacher/materials/upload?subjectId=${activeSubjectObj?.id || ''}`}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[#6342B5] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all hover:shadow-md shrink-0 active:scale-[0.98]"
+              >
+                <Plus size={16} className="stroke-[2.5]" />
+                <span>Upload Material</span>
+              </Link>
+            </div>
           )}
         </div>
 
@@ -374,6 +468,67 @@ function TeacherSubjectsContent() {
             >
               Open Admin Classes &amp; Allocate Subject
             </Link>
+          </div>
+        )}
+
+        {/* Active Subject Banner with Square Cover Preview */}
+        {activeSubjectObj && subjects.length > 0 && (
+          <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              {/* Square Subject Cover Preview */}
+              <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-[#F4F0FF] border border-[#EAE7F0] shrink-0 group shadow-2xs">
+                {activeSubjectObj.coverImageUrl ? (
+                  <img
+                    src={activeSubjectObj.coverImageUrl}
+                    alt={activeSubjectObj.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#7655C9] to-[#5A3DA0] text-white">
+                    <BookOpen size={24} />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleOpenCoverModal(activeSubjectObj)}
+                  className="absolute inset-0 bg-black/60 text-white flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity text-[10px] font-bold cursor-pointer"
+                  title="Upload / Change Cover Image"
+                >
+                  <Camera size={16} className="mb-0.5" />
+                  <span>Change</span>
+                </button>
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap mb-1">
+                  <span className="text-[11px] font-bold text-[#7655C9] bg-[#F4F0FF] px-2.5 py-0.5 rounded-md">
+                    Code: {activeSubjectObj.code}
+                  </span>
+                  {selectedGroup && (
+                    <span className="text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md">
+                      Class: {selectedGroup}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-base sm:text-lg font-bold text-[#24212D] truncate">
+                  {activeSubjectObj.name}
+                </h2>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {activeSubjectObj.coverImageUrl
+                    ? 'Cover image active for student and teacher portals'
+                    : 'Click "Upload Subject Cover" to add a custom cover image'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleOpenCoverModal(activeSubjectObj)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#DDD6FE] bg-[#F4F0FF] hover:bg-[#EDE8FB] text-[#7655C9] text-xs font-bold transition-all shadow-2xs shrink-0 self-end sm:self-center cursor-pointer"
+            >
+              <Camera size={14} />
+              <span>{activeSubjectObj.coverImageUrl ? 'Change Cover' : 'Upload Cover'}</span>
+            </button>
           </div>
         )}
 
@@ -998,6 +1153,105 @@ function TeacherSubjectsContent() {
                 </button>
               </div>
             </form>
+          </div>
+        )}
+        {/* Subject Cover Image Upload Modal */}
+        {coverModal.isOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-5 animate-in zoom-in-95 duration-150">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-[#1F2937]">Upload Subject Cover Image</h3>
+                  <p className="text-xs text-gray-500 mt-0.5 truncate max-w-xs">{coverModal.subjectName}</p>
+                </div>
+                <button
+                  onClick={() => {
+                    setCoverModal({ isOpen: false, subjectId: '', subjectName: '', currentCoverUrl: null });
+                    setSelectedCoverFile(null);
+                    setCoverPreview(null);
+                  }}
+                  className="w-8 h-8 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Preview Area */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-700 block">Cover Preview (Square 1:1)</label>
+                  <span className="text-[10px] text-gray-400">Visible to all enrolled students</span>
+                </div>
+                <div className="w-full aspect-square max-w-[220px] mx-auto rounded-2xl overflow-hidden bg-gray-50 border-2 border-dashed border-[#DDD6FE] flex items-center justify-center relative shadow-inner">
+                  {coverPreview ? (
+                    <img src={coverPreview} alt="Preview" className="w-full h-full object-cover" />
+                  ) : coverModal.currentCoverUrl ? (
+                    <img src={coverModal.currentCoverUrl} alt="Current Cover" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="text-center p-4">
+                      <div className="w-12 h-12 rounded-xl bg-[#F4F0FF] text-[#7655C9] flex items-center justify-center mx-auto mb-2">
+                        <ImageIcon size={24} />
+                      </div>
+                      <p className="text-xs font-semibold text-gray-600">No image selected</p>
+                      <p className="text-[10px] text-gray-400 mt-0.5">PNG, JPG, or WebP</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* File input button */}
+                <div className="text-center pt-1">
+                  <input
+                    id="subject-cover-file-input"
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                    className="hidden"
+                    onChange={handleCoverFileChange}
+                  />
+                  <label
+                    htmlFor="subject-cover-file-input"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F4F0FF] text-[#7655C9] hover:bg-[#EDE8FB] text-xs font-bold cursor-pointer transition-all border border-[#DDD6FE]"
+                  >
+                    <Upload size={14} />
+                    <span>{coverPreview ? 'Choose Another Image' : 'Select Image File'}</span>
+                  </label>
+                  {selectedCoverFile && (
+                    <p className="text-[11px] text-gray-500 mt-1.5 truncate max-w-xs mx-auto">
+                      {selectedCoverFile.name} ({(selectedCoverFile.size / 1024).toFixed(0)} KB)
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  disabled={uploadingCover}
+                  onClick={() => {
+                    setCoverModal({ isOpen: false, subjectId: '', subjectName: '', currentCoverUrl: null });
+                    setSelectedCoverFile(null);
+                    setCoverPreview(null);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!coverPreview || uploadingCover}
+                  onClick={handleSaveCoverImage}
+                  className="px-5 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6442B5] text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
+                >
+                  {uploadingCover ? (
+                    <span>Uploading...</span>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={14} />
+                      <span>Save Cover Image</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </main>

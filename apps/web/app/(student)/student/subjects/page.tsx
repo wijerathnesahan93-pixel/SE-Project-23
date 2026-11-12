@@ -67,8 +67,13 @@ export default function StudentSubjectsIndexPage() {
     async function loadSubjects() {
       try {
         const res = await fetchAPI<any>('/student/subjects');
-        if (isMounted && res.success && Array.isArray(res.data?.subjects)) {
-          setSubjects(res.data.subjects);
+        if (isMounted && res.success) {
+          const list = Array.isArray(res.data?.subjects)
+            ? res.data.subjects
+            : Array.isArray(res.data)
+            ? res.data
+            : [];
+          setSubjects(list);
         }
       } catch (err) {
         console.error('Failed to load subjects:', err);
@@ -133,21 +138,23 @@ export default function StudentSubjectsIndexPage() {
                 className="bg-white border border-[#EAE7F0] hover:border-[#DDD6FE] rounded-2xl p-5 sm:p-6 transition-all shadow-2xs hover:shadow-xs flex flex-col justify-between group"
               >
                 <div>
-                  <div className="h-28 bg-[#7655C9] rounded-xl flex items-center justify-center text-white mb-4 shadow-xs relative overflow-hidden group-hover:scale-[1.02] transition-transform">
+                  {/* Subject Cover Image - Clean Square, No Purple Side Bar */}
+                  <div className="w-full aspect-square rounded-2xl overflow-hidden bg-[#F4F0FF] mb-4 relative border border-[#EAE7F0] shadow-2xs group-hover:scale-[1.01] transition-transform">
                     {getSubjectCover(subj) ? (
-                      <>
-                        <img
-                          src={getSubjectCover(subj)!}
-                          alt={subj.name}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-[#7655C9]/25 to-transparent pointer-events-none" />
-                      </>
-                    ) : null}
-                    <span className="relative z-10 text-xl font-black tracking-wide text-white drop-shadow-sm">
-                      {subj.name.replace('Cambridge IGCSE ', '')}
-                    </span>
+                      <img
+                        src={getSubjectCover(subj)!}
+                        alt={subj.name}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#7655C9] to-[#5A3DA0] text-white p-6">
+                        <BookOpen size={48} className="opacity-90 mb-3" />
+                        <span className="text-base font-bold text-center drop-shadow-sm px-2">
+                          {subj.name.replace('Cambridge IGCSE ', '')}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between mb-2">

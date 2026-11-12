@@ -22,6 +22,21 @@ function getUploadsDir(): string {
   return fallback;
 }
 
+function getSubjectsUploadDir(): string {
+  const candidates = [
+    path.resolve(process.cwd(), 'apps/web/public/uploads/subjects'),
+    path.resolve(process.cwd(), '../web/public/uploads/subjects'),
+    path.resolve(__dirname, '../../../../apps/web/public/uploads/subjects'),
+    path.resolve(__dirname, '../../../web/public/uploads/subjects'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  const fallback = candidates[0];
+  fs.mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
+
 // Strictly require TEACHER or ADMIN role across all teacher endpoints
 teacherRouter.use(requireAuth, requireRole([USER_ROLES.TEACHER, USER_ROLES.ADMIN]));
 
@@ -70,6 +85,7 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
         s.code as subject_code,
         s.description as subject_description,
         s.pathway as subject_pathway,
+        s.cover_image_url as subject_cover_image_url,
         g.id as group_id,
         g.custom_name as group_name
       FROM teacher_assignments ta
@@ -103,6 +119,7 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
           code: row.subject_code,
           description: row.subject_description || 'Cambridge curriculum syllabus.',
           pathway: row.subject_pathway || 'Cambridge Secondary',
+          coverImageUrl: row.subject_cover_image_url || null,
           assignedGroups: [],
           totalStudents: 0,
         };
@@ -217,7 +234,14 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       ORDER BY g.custom_name ASC
     `, [teacherId]);
 
-    const subjectsList = subjectsRes.rows;
+    const subjectsList = subjectsRes.rows.map(s => ({
+      id: s.id,
+      name: s.name,
+      code: s.code,
+      description: s.description,
+      coverImageUrl: s.cover_image_url || null,
+      cover_image_url: s.cover_image_url || null,
+    }));
     const groupsList = groupsRes.rows;
 
     // If teacher has no assigned subjects, return empty response
@@ -370,30 +394,84 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
 });
 
 // ============================================================================
-// 2.1 PATCH /api/v1/teacher/subjects/:id/cover
-// Allows teacher to update or customize subject cover image
+// 2.1 POST & PATCH /api/v1/teacher/subjects/:id/cover
+// Allows teacher to upload or customize subject cover image
 // ============================================================================
-teacherRouter.patch('/subjects/:id/cover', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+const handleSubjectCoverUpload = async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
-    const subjectId = req.params.id;
-    const { coverImageUrl } = req.body;
-    if (!coverImageUrl || typeof coverImageUrl !== 'string') {
-      res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'coverImageUrl string is required' } });
+    const teacherId = await resolveTeacherId(req);
+    const subjectId = String(req.params.id);
+    const { imageBase64, coverImageUrl, fileName } = req.body;
+
+    // Check if teacher is assigned to this subject (or ADMIN)
+    if (req.user?.role !== USER_ROLES.ADMIN) {
+      const checkAssign = await query(
+        'SELECT 1 FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2',
+        [teacherId, subjectId]
+      );
+      if (checkAssign.rows.length === 0) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'You are not assigned to teach this subject.' }
+        });
+        return;
+      }
+    }
+
+    let resolvedCoverUrl = '';
+
+    // If base64 payload provided, save file to disk
+    if (imageBase64 && typeof imageBase64 === 'string') {
+      const uploadDir = getSubjectsUploadDir();
+      
+      // Determine file extension from data URI or provided filename
+      let ext = 'png';
+      if (imageBase64.includes('image/jpeg') || imageBase64.includes('image/jpg')) ext = 'jpg';
+      else if (imageBase64.includes('image/webp')) ext = 'webp';
+      else if (fileName && typeof fileName === 'string') {
+        const parts = fileName.split('.');
+        if (parts.length > 1) {
+          const rawExt = parts.pop()?.toLowerCase();
+          if (rawExt && ['png', 'jpg', 'jpeg', 'webp'].includes(rawExt)) ext = rawExt;
+        }
+      }
+
+      const cleanSubjectId = subjectId.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeFileName = `subject_${cleanSubjectId}_${Date.now()}.${ext}`;
+      const filePath = path.join(uploadDir, safeFileName);
+
+      const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+      fs.writeFileSync(filePath, Buffer.from(cleanBase64, 'base64'));
+
+      resolvedCoverUrl = `/uploads/subjects/${safeFileName}`;
+    } else if (coverImageUrl && typeof coverImageUrl === 'string' && coverImageUrl.trim()) {
+      resolvedCoverUrl = coverImageUrl.trim();
+    } else {
+      res.status(400).json({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: 'Either imageBase64 or coverImageUrl is required.' }
+      });
       return;
     }
-    await query('UPDATE subjects SET cover_image_url = $1 WHERE id = $2', [coverImageUrl.trim(), subjectId]);
+
+    // Update in local PostgreSQL database
+    await query('UPDATE subjects SET cover_image_url = $1 WHERE id = $2', [resolvedCoverUrl, subjectId]);
+
     res.json({
       success: true,
       data: {
         subjectId,
-        coverImageUrl: coverImageUrl.trim(),
+        coverImageUrl: resolvedCoverUrl,
         message: 'Subject cover image updated successfully',
       },
     });
   } catch (error) {
     next(error);
   }
-});
+};
+
+teacherRouter.post('/subjects/:id/cover', handleSubjectCoverUpload);
+teacherRouter.patch('/subjects/:id/cover', handleSubjectCoverUpload);
 
 // ============================================================================
 // 3. GET /api/v1/teacher/materials/meta

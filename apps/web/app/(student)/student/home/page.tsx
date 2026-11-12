@@ -167,21 +167,19 @@ export default function StudentHomePage() {
                     href={`/student/subjects/${subj.id}`}
                     className="group flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden border border-[#EAE7F0] hover:border-[#DDD6FE] transition-all hover:shadow-md"
                   >
-                    {/* Top: Teacher-Uploaded Cover Image / Subject Illustration with subtle #7655C9 brand tint */}
-                    <div className="relative h-36 sm:h-44 bg-[#7655C9] overflow-hidden flex items-center justify-center">
+                    {/* Top: Teacher-Uploaded Cover Image / Subject Illustration */}
+                    <div className="relative h-40 sm:h-48 bg-[#F4F0FF] overflow-hidden flex items-center justify-center">
                       {coverUrl ? (
-                        <>
-                          <img
-                            src={coverUrl}
-                            alt={subj.name}
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                            loading="lazy"
-                          />
-                          {/* Soft Brand Overlay ensuring cohesive visual unity */}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-[#7655C9]/15 to-transparent pointer-events-none" />
-                        </>
+                        <img
+                          src={coverUrl}
+                          alt={subj.name}
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          loading="lazy"
+                        />
                       ) : (
-                        <div className="w-full h-full bg-[#7655C9] transition-transform duration-300 group-hover:scale-[1.02]" />
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#7655C9] to-[#5A3DA0] text-white p-4">
+                          <BookOpen size={36} className="opacity-90 mb-1" />
+                        </div>
                       )}
                     </div>
 

@@ -48,7 +48,14 @@ export default function TeacherDashboardPage() {
       const res = await fetchAPI<any>('/teacher/dashboard');
       if (res.success && res.data) {
         if (res.data.kpis) setKpis(res.data.kpis);
-        if (res.data.subjects) setSubjects(res.data.subjects);
+        if (res.data.subjects) {
+          setSubjects(
+            res.data.subjects.map((s: any) => ({
+              ...s,
+              coverImageUrl: s.coverImageUrl || s.cover_image_url || null,
+            }))
+          );
+        }
         if (res.data.teacher) {
           setTeacher({
             id: res.data.teacher.id,
@@ -299,9 +306,13 @@ export default function TeacherDashboardPage() {
                     {/* Top Header: Icon + Code Badge + Pathway Badge */}
                     <div className="flex items-start justify-between gap-3 mb-4">
                       <div
-                        className={`w-12 h-12 rounded-xl flex items-center justify-center border ${colorClass} shrink-0 group-hover:scale-105 transition-transform`}
+                        className={`w-12 h-12 rounded-xl flex items-center justify-center border ${colorClass} shrink-0 group-hover:scale-105 transition-transform overflow-hidden`}
                       >
-                        <BookOpen size={22} className="stroke-[2]" />
+                        {subject.coverImageUrl ? (
+                          <img src={subject.coverImageUrl} alt={subject.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <BookOpen size={22} className="stroke-[2]" />
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap justify-end">

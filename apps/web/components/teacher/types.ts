@@ -20,6 +20,7 @@ export interface TeacherSubject {
   code: string;
   description: string;
   pathway: string;
+  coverImageUrl?: string | null;
   assignedGroups: TeacherAssignedGroup[];
   totalStudents: number;
 }
