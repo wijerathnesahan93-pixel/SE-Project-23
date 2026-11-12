@@ -6,6 +6,22 @@ dns.setDefaultResultOrder('ipv4first');
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import path from 'node:path';
+import fs from 'node:fs';
+
+function findRootEnv(): string {
+  let curr = __dirname;
+  while (curr && curr !== path.dirname(curr)) {
+    const candidate = path.join(curr, '.env');
+    if (fs.existsSync(candidate)) return candidate;
+    curr = path.dirname(curr);
+  }
+  return path.resolve('.env');
+}
+
+dotenv.config({ path: findRootEnv() });
+dotenv.config();
+
 import { healthRouter } from './routes/health.route';
 import { authRouter } from './routes/auth.route';
 import { adminRouter } from './routes/admin.route';
@@ -14,12 +30,6 @@ import { studentRouter } from './routes/student.route';
 import { errorHandler } from './middleware/error.middleware';
 import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
 import { warmUpDatabase } from './db';
-
-dotenv.config({ path: '../../.env' });
-dotenv.config();
-
-import path from 'node:path';
-import fs from 'node:fs';
 
 const app = express();
 app.set('trust proxy', 1);

@@ -8,8 +8,25 @@ try {
 import pkg from 'pg';
 import dotenv from 'dotenv';
 import path from 'path';
+import fs from 'fs';
 
-dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+function findRootEnv(): string {
+  let curr = __dirname;
+  while (curr && curr !== path.dirname(curr)) {
+    const candidate = path.join(curr, '.env');
+    if (fs.existsSync(candidate)) return candidate;
+    curr = path.dirname(curr);
+  }
+  let fromCwd = process.cwd();
+  while (fromCwd && fromCwd !== path.dirname(fromCwd)) {
+    const candidate = path.join(fromCwd, '.env');
+    if (fs.existsSync(candidate)) return candidate;
+    fromCwd = path.dirname(fromCwd);
+  }
+  return path.resolve('.env');
+}
+
+dotenv.config({ path: findRootEnv() });
 dotenv.config();
 
 const { Pool } = pkg;
@@ -19,8 +36,7 @@ const isCloudDb = !!(connectionString && !connectionString.includes('localhost')
 
 const sslConfig = isCloudDb
   ? {
-      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' || (process.env.NODE_ENV === 'production' && !connectionString?.includes('pooler.supabase.com')),
-      ca: process.env.DB_CA_CERT || undefined,
+      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' || false,
     }
   : false;
 
@@ -28,10 +44,8 @@ export const pool = connectionString
   ? new Pool({
       connectionString,
       ssl: sslConfig,
-      max: 6,
-      min: 1, // Keep 1 warm connection so queries don't suffer 3s TLS handshake
-      idleTimeoutMillis: 20000,
-      connectionTimeoutMillis: 10000,
+      max: 10,
+      idleTimeoutMillis: 30000,
     })
   : new Pool({
       host: process.env.DB_HOST || '127.0.0.1',
