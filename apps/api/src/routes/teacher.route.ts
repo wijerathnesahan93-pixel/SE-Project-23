@@ -1656,10 +1656,9 @@ teacherRouter.get('/assignments/:id/analytics', async (req: Request, res: Respon
   }
 });
 
-
 // ============================================================================
 // 10. GET /api/v1/teacher/performance
-// Powers Teacher Portal: Student Performance Diagnostics (Figma 1:1)
+// Powers Teacher Portal: Student Performance Diagnostics (Pure Live Data)
 // ============================================================================
 teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
@@ -1671,66 +1670,78 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
       search?: string;
     };
 
-    // 1. Fetch available subjects for dropdown
-    const subjectsRes = await query(`
+    // 1. Fetch real subjects assigned to this teacher (or all active subjects if none assigned)
+    const assignedSubjectsRes = await query(`
       SELECT DISTINCT s.id, s.name, s.code, s.pathway
       FROM subjects s
-      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id = $1
+      JOIN teacher_assignments ta ON ta.subject_id = s.id
+      WHERE ta.teacher_id = $1
       ORDER BY s.name ASC
-      LIMIT 15
     `, [teacherId]);
 
-    // 2. Fetch available academic groups for dropdown
-    const groupsRes = await query(`
+    let subjectList = assignedSubjectsRes.rows;
+    if (subjectList.length === 0) {
+      const allSubjectsRes = await query(`
+        SELECT id, name, code, pathway
+        FROM subjects
+        ORDER BY name ASC
+        LIMIT 30
+      `);
+      subjectList = allSubjectsRes.rows;
+    }
+
+    // 2. Fetch real academic groups assigned to this teacher (or all active groups if none assigned)
+    const assignedGroupsRes = await query(`
       SELECT DISTINCT g.id, g.custom_name as name
       FROM academic_groups g
+      JOIN teacher_assignments ta ON ta.academic_group_id = g.id
+      WHERE ta.teacher_id = $1
       ORDER BY g.custom_name ASC
-      LIMIT 10
-    `);
+    `, [teacherId]);
 
-    // Normalize dropdown options
-    const subjectList = subjectsRes.rows.length > 0 ? subjectsRes.rows : [
-      { id: 'sbj_math_0580', name: 'Mathematics', code: '0580' },
-      { id: 'sbj_caie_0620', name: 'Cambridge IGCSE Chemistry', code: '0620' },
-      { id: 'sbj_caie_0625', name: 'Cambridge IGCSE Physics', code: '0625' },
-    ];
-
-    const groupList = [
-      { id: 'grp_grade12', name: 'Grade 12' },
-      ...groupsRes.rows,
-      { id: 'grp_grade11', name: 'Grade 11' },
-    ].filter((v, i, a) => a.findIndex(t => t.name === v.name) === i);
+    let groupList = assignedGroupsRes.rows;
+    if (groupList.length === 0) {
+      const allGroupsRes = await query(`
+        SELECT id, custom_name as name
+        FROM academic_groups
+        ORDER BY custom_name ASC
+      `);
+      groupList = allGroupsRes.rows;
+    }
 
     // Selected group and subject
-    const selectedGroup = groupList.find(g => g.id === academicGroupId) || groupList[0];
-    const selectedSubject = subjectList.find(s => s.id === subjectId) || subjectList.find(s => s.name.toLowerCase().includes('math')) || subjectList[0];
+    const selectedGroup = groupList.find(g => g.id === academicGroupId) || groupList[0] || null;
+    const selectedSubject = subjectList.find(s => s.id === subjectId) || subjectList[0] || null;
 
-    // 3. Try to query real graded submissions if available
-    let realTopicsData: any[] = [];
-    if (subjectId && subjectId !== 'default' && subjectId !== 'sbj_math_0580') {
-      const realPerfRes = await query(`
+    // 3. Query real syllabus topics and graded submissions from database
+    let allTopics: any[] = [];
+
+    if (selectedSubject) {
+      const topicsRes = await query(`
         SELECT 
           t.id as topic_id,
           t.name as topic_name,
-          ROUND(AVG(sub.final_percentage), 1)::numeric as avg_mastery,
+          COALESCE(ROUND(AVG(sub.final_percentage), 1), 0)::numeric as avg_mastery,
           COUNT(DISTINCT sub.student_id)::int as total_students,
           COUNT(DISTINCT CASE WHEN sub.final_percentage < 50 THEN sub.student_id END)::int as weak_students_count,
-          COUNT(sub.id)::int as assessments_count
+          COUNT(DISTINCT a.id)::int as assessments_count,
+          COUNT(sub.id)::int as graded_submissions_count
         FROM topics t
-        JOIN assignments a ON a.topic_id = t.id
+        LEFT JOIN assignments a ON a.topic_id = t.id
         LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.status = 'GRADED'
         WHERE t.subject_id = $1
         GROUP BY t.id, t.name
-        ORDER BY avg_mastery ASC
-      `, [subjectId]);
+        ORDER BY avg_mastery ASC, t.name ASC
+      `, [selectedSubject.id]);
 
-      if (realPerfRes.rows.length > 0 && realPerfRes.rows.some(r => Number(r.total_students) > 0)) {
-        realTopicsData = await Promise.all(realPerfRes.rows.map(async (row) => {
-          const mastery = Number(row.avg_mastery) || 0;
-          let tier = 'Good (50% – 74%)';
-          let tierColor: 'red' | 'amber' | 'green' = 'amber';
-          let supportNote = 'Borderline pass';
+      allTopics = await Promise.all(topicsRes.rows.map(async (row) => {
+        const hasSubmissions = Number(row.graded_submissions_count) > 0;
+        const mastery = hasSubmissions ? Number(row.avg_mastery) : 0;
+        let tier = 'Pending Submissions';
+        let tierColor: 'red' | 'amber' | 'green' = 'amber';
+        let supportNote = 'No graded submissions yet';
 
+        if (hasSubmissions) {
           if (mastery < 50) {
             tier = 'Weak (< 50%)';
             tierColor = 'red';
@@ -1739,11 +1750,16 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
             tier = 'Very Good (≥ 75%)';
             tierColor = 'green';
             supportNote = 'Mastery demonstrated';
-          } else if (mastery >= 65) {
-            supportNote = 'Stable level';
+          } else {
+            tier = 'Good (50% – 74%)';
+            tierColor = 'amber';
+            supportNote = mastery >= 65 ? 'Stable level' : 'Borderline pass';
           }
+        }
 
-          // Fetch individual students who scored < 50%
+        // Fetch real struggling students who scored < 50% in this topic
+        let strugglingStudents: any[] = [];
+        if (hasSubmissions && Number(row.weak_students_count) > 0) {
           const strugglingRes = await query(`
             SELECT 
               u.id,
@@ -1761,129 +1777,33 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
             LIMIT 20
           `, [row.topic_id]);
 
-          return {
-            id: row.topic_id,
-            name: row.topic_name,
-            masteryPercentage: mastery,
-            diagnosticTier: tier,
-            tierColor,
-            studentsBelow50Count: Number(row.weak_students_count) || strugglingRes.rows.length,
-            supportNote,
-            totalStudentsAssessed: Number(row.total_students) || 28,
-            assessmentsCount: Number(row.assessments_count) || 1,
-            strugglingStudents: strugglingRes.rows.map((s, idx) => ({
-              id: s.id,
-              name: s.name,
-              studentId: `LPF-ST-${String(idx + 1).padStart(3, '0')}`,
-              email: s.email,
-              score: Number(s.score) || 40,
-              status: 'Weak (< 50%)',
-              lastAssessment: s.last_assessment || `${row.topic_name} Assessment`,
-              completedTasks: Number(s.completed_tasks) || 1,
-            })),
-          };
-        }));
-      }
+          strugglingStudents = strugglingRes.rows.map((s, idx) => ({
+            id: s.id,
+            name: s.name,
+            studentId: `LPF-ST-${String(idx + 1).padStart(3, '0')}`,
+            email: s.email,
+            score: Number(s.score) || 0,
+            status: 'Weak (< 50%)',
+            lastAssessment: s.last_assessment || `${row.topic_name} Assessment`,
+            completedTasks: Number(s.completed_tasks) || 1,
+          }));
+        }
+
+        return {
+          id: row.topic_id,
+          name: row.topic_name,
+          masteryPercentage: mastery,
+          diagnosticTier: tier,
+          tierColor,
+          studentsBelow50Count: Number(row.weak_students_count) || 0,
+          supportNote,
+          totalStudentsAssessed: Number(row.total_students) || 0,
+          assessmentsCount: Number(row.assessments_count) || 0,
+          hasSubmissions,
+          strugglingStudents,
+        };
+      }));
     }
-
-    // 4. Benchmark Dataset matching Figma mockup 1:1
-    const benchmarkTopics = [
-      {
-        id: 'top_algebra',
-        name: 'Algebra',
-        masteryPercentage: 42.0,
-        diagnosticTier: 'Weak (< 50%)',
-        tierColor: 'red',
-        studentsBelow50Count: 18,
-        supportNote: 'Needs revision',
-        totalStudentsAssessed: 28,
-        assessmentsCount: 4,
-        strugglingStudents: [
-          { id: 'std_01', name: 'Vishwa Tharaka', studentId: 'LPF-ST-T_04', email: 'vishwa.t@student.lpf.lk', score: 38.5, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 4 },
-          { id: 'std_02', name: 'Kavindu Perera', studentId: 'LPF-ST-T_05', email: 'kavindu.p@student.lpf.lk', score: 34.0, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 3 },
-          { id: 'std_03', name: 'Amaya Silva', studentId: 'LPF-ST-T_06', email: 'amaya.s@student.lpf.lk', score: 41.5, status: 'Weak (< 50%)', lastAssessment: 'Polynomials & Factoring Essay', completedTasks: 4 },
-          { id: 'std_04', name: 'Dulantha Fernando', studentId: 'LPF-ST-T_07', email: 'dulantha.f@student.lpf.lk', score: 44.0, status: 'Weak (< 50%)', lastAssessment: 'Linear Systems Formulation', completedTasks: 3 },
-          { id: 'std_05', name: 'Nimasha Bandara', studentId: 'LPF-ST-T_08', email: 'nimasha.b@student.lpf.lk', score: 29.5, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 2 },
-          { id: 'std_06', name: 'Ravindu Gunasekara', studentId: 'LPF-ST-T_09', email: 'ravindu.g@student.lpf.lk', score: 46.0, status: 'Weak (< 50%)', lastAssessment: 'Inequalities & Geometry', completedTasks: 4 },
-          { id: 'std_07', name: 'Sanuli Jayasuriya', studentId: 'LPF-ST-T_10', email: 'sanuli.j@student.lpf.lk', score: 48.0, status: 'Weak (< 50%)', lastAssessment: 'Polynomials & Factoring Essay', completedTasks: 4 },
-          { id: 'std_08', name: 'Heshan Wickramasinghe', studentId: 'LPF-ST-T_11', email: 'heshan.w@student.lpf.lk', score: 36.5, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 3 },
-          { id: 'std_09', name: 'Senuri Ranatunga', studentId: 'LPF-ST-T_12', email: 'senuri.r@student.lpf.lk', score: 39.0, status: 'Weak (< 50%)', lastAssessment: 'Linear Systems Formulation', completedTasks: 3 },
-          { id: 'std_10', name: 'Tharindu Wijesinghe', studentId: 'LPF-ST-T_13', email: 'tharindu.w@student.lpf.lk', score: 42.5, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 4 },
-          { id: 'std_11', name: 'Praveen Karunaratne', studentId: 'LPF-ST-T_14', email: 'praveen.k@student.lpf.lk', score: 31.0, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 2 },
-          { id: 'std_12', name: 'Rashmi Senanayake', studentId: 'LPF-ST-T_15', email: 'rashmi.s@student.lpf.lk', score: 45.5, status: 'Weak (< 50%)', lastAssessment: 'Polynomials & Factoring Essay', completedTasks: 3 },
-          { id: 'std_13', name: 'Dinuk Alwis', studentId: 'LPF-ST-T_16', email: 'dinuk.a@student.lpf.lk', score: 37.0, status: 'Weak (< 50%)', lastAssessment: 'Linear Systems Formulation', completedTasks: 4 },
-          { id: 'std_14', name: 'Hiruni Mendis', studentId: 'LPF-ST-T_17', email: 'hiruni.m@student.lpf.lk', score: 43.5, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 3 },
-          { id: 'std_15', name: 'Gayan Rathnayake', studentId: 'LPF-ST-T_18', email: 'gayan.r@student.lpf.lk', score: 47.0, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 4 },
-          { id: 'std_16', name: 'Dilani Samarajeewa', studentId: 'LPF-ST-T_19', email: 'dilani.s@student.lpf.lk', score: 33.0, status: 'Weak (< 50%)', lastAssessment: 'Polynomials & Factoring Essay', completedTasks: 3 },
-          { id: 'std_17', name: 'Anjana Jayawardena', studentId: 'LPF-ST-T_20', email: 'anjana.j@student.lpf.lk', score: 40.0, status: 'Weak (< 50%)', lastAssessment: 'Linear Systems Formulation', completedTasks: 4 },
-          { id: 'std_18', name: 'Kushan Ekanayake', studentId: 'LPF-ST-T_21', email: 'kushan.e@student.lpf.lk', score: 35.5, status: 'Weak (< 50%)', lastAssessment: 'Algebra Quadratic Equations MCQ', completedTasks: 3 },
-        ],
-      },
-      {
-        id: 'top_calculus',
-        name: 'Calculus and Analysis',
-        masteryPercentage: 52.5,
-        diagnosticTier: 'Good (50% – 74%)',
-        tierColor: 'amber',
-        studentsBelow50Count: 12,
-        supportNote: 'Borderline pass',
-        totalStudentsAssessed: 28,
-        assessmentsCount: 3,
-        strugglingStudents: [
-          { id: 'std_01', name: 'Vishwa Tharaka', studentId: 'LPF-ST-T_04', email: 'vishwa.t@student.lpf.lk', score: 46.0, status: 'Borderline (< 50%)', lastAssessment: 'Limits & Derivatives Problem Set', completedTasks: 3 },
-          { id: 'std_02', name: 'Kavindu Perera', studentId: 'LPF-ST-T_05', email: 'kavindu.p@student.lpf.lk', score: 44.5, status: 'Borderline (< 50%)', lastAssessment: 'Differential Calculus Applications', completedTasks: 3 },
-          { id: 'std_05', name: 'Nimasha Bandara', studentId: 'LPF-ST-T_08', email: 'nimasha.b@student.lpf.lk', score: 41.0, status: 'Borderline (< 50%)', lastAssessment: 'Limits & Derivatives Problem Set', completedTasks: 2 },
-          { id: 'std_08', name: 'Heshan Wickramasinghe', studentId: 'LPF-ST-T_11', email: 'heshan.w@student.lpf.lk', score: 47.5, status: 'Borderline (< 50%)', lastAssessment: 'Integration Fundamentals', completedTasks: 3 },
-          { id: 'std_11', name: 'Praveen Karunaratne', studentId: 'LPF-ST-T_14', email: 'praveen.k@student.lpf.lk', score: 43.0, status: 'Borderline (< 50%)', lastAssessment: 'Differential Calculus Applications', completedTasks: 2 },
-        ],
-      },
-      {
-        id: 'top_arithmetic',
-        name: 'Arithmetic',
-        masteryPercentage: 68.0,
-        diagnosticTier: 'Good (50% – 74%)',
-        tierColor: 'amber',
-        studentsBelow50Count: 5,
-        supportNote: 'Stable level',
-        totalStudentsAssessed: 28,
-        assessmentsCount: 3,
-        strugglingStudents: [
-          { id: 'std_05', name: 'Nimasha Bandara', studentId: 'LPF-ST-T_08', email: 'nimasha.b@student.lpf.lk', score: 45.0, status: 'Borderline (< 50%)', lastAssessment: 'Percentages & Ratios Test', completedTasks: 3 },
-          { id: 'std_11', name: 'Praveen Karunaratne', studentId: 'LPF-ST-T_14', email: 'praveen.k@student.lpf.lk', score: 48.0, status: 'Borderline (< 50%)', lastAssessment: 'Standard Form Calculations', completedTasks: 3 },
-        ],
-      },
-      {
-        id: 'top_statistics',
-        name: 'Statistics & Probability',
-        masteryPercentage: 71.2,
-        diagnosticTier: 'Good (50% – 74%)',
-        tierColor: 'amber',
-        studentsBelow50Count: 4,
-        supportNote: 'Stable level',
-        totalStudentsAssessed: 28,
-        assessmentsCount: 3,
-        strugglingStudents: [
-          { id: 'std_02', name: 'Kavindu Perera', studentId: 'LPF-ST-T_05', email: 'kavindu.p@student.lpf.lk', score: 47.0, status: 'Borderline (< 50%)', lastAssessment: 'Standard Deviation & Variance', completedTasks: 3 },
-          { id: 'std_16', name: 'Dilani Samarajeewa', studentId: 'LPF-ST-T_19', email: 'dilani.s@student.lpf.lk', score: 49.0, status: 'Borderline (< 50%)', lastAssessment: 'Conditional Probability Trees', completedTasks: 3 },
-        ],
-      },
-      {
-        id: 'top_graph_theory',
-        name: 'Graph Theory & Numerical Analysis',
-        masteryPercentage: 76.5,
-        diagnosticTier: 'Very Good (≥ 75%)',
-        tierColor: 'green',
-        studentsBelow50Count: 2,
-        supportNote: 'Mastery demonstrated',
-        totalStudentsAssessed: 28,
-        assessmentsCount: 2,
-        strugglingStudents: [
-          { id: 'std_05', name: 'Nimasha Bandara', studentId: 'LPF-ST-T_08', email: 'nimasha.b@student.lpf.lk', score: 48.5, status: 'Borderline (< 50%)', lastAssessment: 'Eulerian Graphs & Matrix Representation', completedTasks: 2 },
-        ],
-      },
-    ];
-
-    let allTopics = realTopicsData.length > 0 ? realTopicsData : benchmarkTopics;
 
     // Filter by search query if present
     if (search && search.trim()) {
@@ -1894,27 +1814,28 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
     // Filter by diagnosticStatus
     if (diagnosticStatus && diagnosticStatus !== 'ALL') {
       if (diagnosticStatus === 'WEAK') {
-        allTopics = allTopics.filter(t => t.masteryPercentage < 50);
+        allTopics = allTopics.filter(t => t.hasSubmissions && t.masteryPercentage < 50);
       } else if (diagnosticStatus === 'GOOD') {
-        allTopics = allTopics.filter(t => t.masteryPercentage >= 50 && t.masteryPercentage < 75);
+        allTopics = allTopics.filter(t => t.hasSubmissions && t.masteryPercentage >= 50 && t.masteryPercentage < 75);
       } else if (diagnosticStatus === 'VERY_GOOD') {
-        allTopics = allTopics.filter(t => t.masteryPercentage >= 75);
+        allTopics = allTopics.filter(t => t.hasSubmissions && t.masteryPercentage >= 75);
       }
     }
 
     // Compute Executive KPIs
     const topicsAnalysed = allTopics.length;
-    const avgMastery = topicsAnalysed > 0
-      ? parseFloat((allTopics.reduce((acc, t) => acc + t.masteryPercentage, 0) / topicsAnalysed).toFixed(1))
+    const evaluatedTopics = allTopics.filter(t => t.hasSubmissions);
+    const avgMastery = evaluatedTopics.length > 0
+      ? parseFloat((evaluatedTopics.reduce((acc, t) => acc + t.masteryPercentage, 0) / evaluatedTopics.length).toFixed(1))
       : 0;
-    const weakTopicsCount = allTopics.filter(t => t.masteryPercentage < 50).length;
-    const weakTopic = allTopics.find(t => t.masteryPercentage < 50);
+    const weakTopicsCount = allTopics.filter(t => t.hasSubmissions && t.masteryPercentage < 50).length;
+    const weakTopic = allTopics.find(t => t.hasSubmissions && t.masteryPercentage < 50);
     const studentsNeedingSupportCount = weakTopic ? weakTopic.studentsBelow50Count : 0;
 
     // Find strongest topic
-    const sortedByMastery = [...allTopics].sort((a, b) => b.masteryPercentage - a.masteryPercentage);
-    const strongestTopic = sortedByMastery[0];
-    const focusAreaTopic = weakTopic || sortedByMastery[sortedByMastery.length - 1];
+    const sortedByMastery = [...evaluatedTopics].sort((a, b) => b.masteryPercentage - a.masteryPercentage);
+    const strongestTopic = sortedByMastery[0] || null;
+    const focusAreaTopic = weakTopic || (evaluatedTopics.length > 0 ? sortedByMastery[sortedByMastery.length - 1] : null);
 
     res.json({
       success: true,
@@ -1936,37 +1857,50 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
           ],
         },
         selectedFilters: {
-          academicGroupId: selectedGroup?.id || 'grp_grade12',
-          academicGroupName: selectedGroup?.name || 'Grade 12',
-          subjectId: selectedSubject?.id || 'sbj_math_0580',
-          subjectName: selectedSubject?.name || 'Mathematics',
+          academicGroupId: selectedGroup?.id || '',
+          academicGroupName: selectedGroup?.name || 'All Groups',
+          subjectId: selectedSubject?.id || '',
+          subjectName: selectedSubject?.name || 'All Subjects',
           diagnosticStatus: diagnosticStatus || 'ALL',
         },
         topics: allTopics,
         keyInsights: {
           focusArea: {
             title: 'Focus Area',
-            description: focusAreaTopic ? `${focusAreaTopic.name} has the lowest mastery (${focusAreaTopic.masteryPercentage}%).` : 'No weak topics identified.',
+            description: focusAreaTopic
+              ? `${focusAreaTopic.name} has the lowest mastery (${focusAreaTopic.masteryPercentage}%).`
+              : (topicsAnalysed > 0 ? 'No weak topics identified across evaluated syllabus units.' : 'No syllabus topics recorded for this subject.'),
             topicId: focusAreaTopic?.id || null,
           },
           strongestTopic: {
             title: 'Strongest Topic',
-            description: strongestTopic ? `${strongestTopic.name} (${strongestTopic.masteryPercentage}%).` : 'No strong topic recorded.',
+            description: strongestTopic
+              ? `${strongestTopic.name} (${strongestTopic.masteryPercentage}%).`
+              : (topicsAnalysed > 0 ? 'Pending graded assessments to determine cohort strengths.' : 'No topic performance evidence yet.'),
             topicId: strongestTopic?.id || null,
           },
           studentsNeedingSupport: {
             title: 'Students Needing Support',
-            description: focusAreaTopic ? `${focusAreaTopic.studentsBelow50Count} students are below 50% in ${focusAreaTopic.name}.` : 'All students are meeting target performance.',
-            count: focusAreaTopic ? focusAreaTopic.studentsBelow50Count : 0,
-            topicId: focusAreaTopic?.id || null,
+            description: weakTopic
+              ? `${weakTopic.studentsBelow50Count} students are below 50% in ${weakTopic.name}.`
+              : (topicsAnalysed > 0 ? 'All assessed students are currently performing at or above target threshold.' : 'No students flagged for remedial intervention.'),
+            count: weakTopic ? weakTopic.studentsBelow50Count : 0,
+            topicId: weakTopic?.id || null,
           },
         },
-        recommendedActions: [
-          focusAreaTopic ? `Review and reinforce ${focusAreaTopic.name} topics.` : 'Review upcoming syllabus units.',
-          'Provide additional practice (MCQ and essay).',
-          'Schedule a revision session for affected students.',
-          'Monitor progress after the intervention.',
-        ],
+        recommendedActions: weakTopic
+          ? [
+              `Review and reinforce ${weakTopic.name} topics.`,
+              'Provide additional practice (MCQ and essay).',
+              'Schedule a revision session for affected students.',
+              'Monitor progress after the intervention.',
+            ]
+          : [
+              'Create syllabus topics and learning materials for this subject.',
+              'Publish MCQ or Essay coursework to collect diagnostic mastery evidence.',
+              'Grade incoming student submissions to populate diagnostic tiers.',
+              'Review cohort diagnostics regularly to identify learning gaps.',
+            ],
       },
     });
   } catch (error) {

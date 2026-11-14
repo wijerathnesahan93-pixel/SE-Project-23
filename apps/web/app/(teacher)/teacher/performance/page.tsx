@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   BarChart3,
@@ -21,7 +21,7 @@ import {
   Mail,
   FileSpreadsheet,
   CheckCircle2,
-  ExternalLink,
+  Clock,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -48,6 +48,7 @@ interface TopicPerformance {
   supportNote: string;
   totalStudentsAssessed: number;
   assessmentsCount: number;
+  hasSubmissions?: boolean;
   strugglingStudents?: StrugglingStudent[];
 }
 
@@ -87,30 +88,21 @@ export default function TeacherPerformancePage() {
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Dropdown options from backend
-  const [academicGroups, setAcademicGroups] = useState<FilterOption[]>([
-    { id: 'grp_grade12', name: 'Grade 12' },
-    { id: 'grp_igcse_10a', name: 'Year 10-A (Cambridge IGCSE)' },
-    { id: 'grp_grade11', name: 'Grade 11' },
-  ]);
-
-  const [subjects, setSubjects] = useState<FilterOption[]>([
-    { id: 'sbj_math_0580', name: 'Mathematics', code: '0580' },
-    { id: 'sbj_caie_0620', name: 'Cambridge IGCSE Chemistry', code: '0620' },
-    { id: 'sbj_caie_0625', name: 'Cambridge IGCSE Physics', code: '0625' },
-  ]);
+  // Dropdown options purely loaded from backend database
+  const [academicGroups, setAcademicGroups] = useState<FilterOption[]>([]);
+  const [subjects, setSubjects] = useState<FilterOption[]>([]);
 
   // Selected filters
-  const [selectedGroup, setSelectedGroup] = useState('grp_grade12');
-  const [selectedSubject, setSelectedSubject] = useState('sbj_math_0580');
+  const [selectedGroup, setSelectedGroup] = useState('');
+  const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedDiagnosticStatus, setSelectedDiagnosticStatus] = useState('ALL');
 
-  // Diagnostic Data
+  // Real Diagnostic Data from PostgreSQL
   const [kpis, setKpis] = useState<PerformanceKPIs>({
-    topicsAnalysed: 5,
-    averageMastery: 62.7,
-    weakTopicsCount: 1,
-    studentsNeedingSupportCount: 18,
+    topicsAnalysed: 0,
+    averageMastery: 0,
+    weakTopicsCount: 0,
+    studentsNeedingSupportCount: 0,
   });
 
   const [topics, setTopics] = useState<TopicPerformance[]>([]);
@@ -121,28 +113,20 @@ export default function TeacherPerformancePage() {
   }>({
     focusArea: {
       title: 'Focus Area',
-      description: 'Algebra has the lowest mastery (42.0%).',
-      topicId: 'top_algebra',
+      description: 'Loading diagnostic insights...',
     },
     strongestTopic: {
       title: 'Strongest Topic',
-      description: 'Graph Theory & Numerical Analysis (76.5%).',
-      topicId: 'top_graph_theory',
+      description: 'Loading diagnostic insights...',
     },
     studentsNeedingSupport: {
       title: 'Students Needing Support',
-      description: '18 students are below 50% in Algebra.',
-      count: 18,
-      topicId: 'top_algebra',
+      description: 'Loading diagnostic insights...',
+      count: 0,
     },
   });
 
-  const [recommendedActions, setRecommendedActions] = useState<string[]>([
-    'Review and reinforce Algebra topics.',
-    'Provide additional practice (MCQ and essay).',
-    'Schedule a revision session for affected students.',
-    'Monitor progress after the intervention.',
-  ]);
+  const [recommendedActions, setRecommendedActions] = useState<string[]>([]);
 
   // Interactive Student Drill-down Drawer
   const [selectedTopicForDrilldown, setSelectedTopicForDrilldown] = useState<TopicPerformance | null>(null);
@@ -154,16 +138,25 @@ export default function TeacherPerformancePage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Fetch performance diagnostic data
-  const loadPerformanceData = async (isManualRefresh = false) => {
+  // Fetch real performance diagnostic data
+  const loadPerformanceData = async (
+    isManualRefresh = false,
+    subjectOverride?: string,
+    groupOverride?: string,
+    statusOverride?: string
+  ) => {
     if (isManualRefresh) setRefreshing(true);
     else setLoading(true);
 
     try {
       const params = new URLSearchParams();
-      if (selectedGroup) params.append('academicGroupId', selectedGroup);
-      if (selectedSubject) params.append('subjectId', selectedSubject);
-      if (selectedDiagnosticStatus) params.append('diagnosticStatus', selectedDiagnosticStatus);
+      const s = subjectOverride !== undefined ? subjectOverride : selectedSubject;
+      const g = groupOverride !== undefined ? groupOverride : selectedGroup;
+      const st = statusOverride !== undefined ? statusOverride : selectedDiagnosticStatus;
+
+      if (g) params.append('academicGroupId', g);
+      if (s) params.append('subjectId', s);
+      if (st) params.append('diagnosticStatus', st);
       if (searchQuery.trim()) params.append('search', searchQuery.trim());
 
       const res = await fetchAPI<any>(`/teacher/performance?${params.toString()}`);
@@ -173,11 +166,19 @@ export default function TeacherPerformancePage() {
         if (res.data.keyInsights) setInsights(res.data.keyInsights);
         if (res.data.recommendedActions) setRecommendedActions(res.data.recommendedActions);
 
-        if (res.data.filterOptions?.academicGroups?.length > 0) {
+        if (res.data.filterOptions?.academicGroups) {
           setAcademicGroups(res.data.filterOptions.academicGroups);
         }
-        if (res.data.filterOptions?.subjects?.length > 0) {
+        if (res.data.filterOptions?.subjects) {
           setSubjects(res.data.filterOptions.subjects);
+        }
+
+        // Initialize selected filters if not set yet
+        if (!selectedSubject && res.data.selectedFilters?.subjectId) {
+          setSelectedSubject(res.data.selectedFilters.subjectId);
+        }
+        if (!selectedGroup && res.data.selectedFilters?.academicGroupId) {
+          setSelectedGroup(res.data.selectedFilters.academicGroupId);
         }
       }
     } catch (err) {
@@ -188,20 +189,20 @@ export default function TeacherPerformancePage() {
     }
   };
 
-  // Initial user resolution
+  // Initial load
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const u = getStoredUser();
       if (u) {
-        const firstName = u.firstName || 'Nuwan';
-        const lastName = u.lastName || 'Pradeep';
+        const firstName = u.firstName || 'Teacher';
+        const lastName = u.lastName || 'User';
         setTeacher({
           id: u.id || 'usr_teacher',
           firstName,
           lastName,
           fullName: `${firstName} ${lastName}`.trim(),
           email: u.email || 'teacher@lpf.lk',
-          initials: `${firstName[0] || 'T'}${lastName[0] || 'P'}`.toUpperCase(),
+          initials: `${firstName[0] || 'T'}${lastName[0] || 'U'}`.toUpperCase(),
           roleTitle: u.role === 'ADMIN' ? 'Administrator (Preview)' : 'Teacher Account',
         });
       }
@@ -217,13 +218,9 @@ export default function TeacherPerformancePage() {
 
   // Reset filters
   const handleResetFilters = () => {
-    setSelectedGroup('grp_grade12');
-    setSelectedSubject('sbj_math_0580');
     setSelectedDiagnosticStatus('ALL');
     setSearchQuery('');
-    setTimeout(() => {
-      loadPerformanceData(true);
-    }, 50);
+    loadPerformanceData(true, selectedSubject, selectedGroup, 'ALL');
   };
 
   // Export to CSV
@@ -249,8 +246,8 @@ export default function TeacherPerformancePage() {
       `"${t.diagnosticTier}"`,
       t.studentsBelow50Count,
       `"${t.supportNote}"`,
-      t.totalStudentsAssessed || 28,
-      t.assessmentsCount || 1,
+      t.totalStudentsAssessed || 0,
+      t.assessmentsCount || 0,
     ]);
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
@@ -270,7 +267,7 @@ export default function TeacherPerformancePage() {
   // Open drawer from insight
   const handleOpenInsightTopic = (topicId?: string | null) => {
     if (!topicId) return;
-    const target = topics.find((t) => t.id === topicId || t.name.toLowerCase().includes('algebra'));
+    const target = topics.find((t) => t.id === topicId);
     if (target) {
       setSelectedTopicForDrilldown(target);
     }
@@ -322,7 +319,8 @@ export default function TeacherPerformancePage() {
           <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
             <button
               onClick={handleExportCSV}
-              className="px-3.5 py-2 rounded-xl border border-[#EAE7F0] bg-white hover:bg-[#F8F9FC] text-[#334155] font-bold text-xs flex items-center gap-2 shadow-sm transition-all"
+              disabled={topics.length === 0}
+              className="px-3.5 py-2 rounded-xl border border-[#EAE7F0] bg-white hover:bg-[#F8F9FC] text-[#334155] font-bold text-xs flex items-center gap-2 shadow-sm transition-all disabled:opacity-50"
               title="Export diagnostic report as CSV"
             >
               <Download size={14} className="text-[#64748B]" />
@@ -353,7 +351,7 @@ export default function TeacherPerformancePage() {
                 {kpis.topicsAnalysed}
               </div>
               <span className="text-[11px] text-[#94A3B8] font-medium block mt-0.5">
-                Available topics
+                {kpis.topicsAnalysed === 1 ? '1 active topic' : `${kpis.topicsAnalysed} active topics`}
               </span>
             </div>
           </div>
@@ -369,19 +367,19 @@ export default function TeacherPerformancePage() {
                 {typeof kpis.averageMastery === 'number' ? kpis.averageMastery.toFixed(1) : kpis.averageMastery}%
               </div>
               <span className="text-[11px] text-[#94A3B8] font-medium block mt-0.5">
-                Across selected topics
+                Across evaluated topics
               </span>
             </div>
           </div>
 
           {/* Card 3: Weak Topics */}
           <div className="bg-white rounded-2xl p-5 border border-[#EAE7F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] flex items-start gap-4 transition-all hover:border-[#FEE2E2]">
-            <div className="w-12 h-12 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
+            <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${kpis.weakTopicsCount > 0 ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#F1F3F9] text-[#64748B]'}`}>
               <AlertTriangle size={22} />
             </div>
             <div className="min-w-0">
               <span className="text-xs font-semibold text-[#64748B]">Weak Topics</span>
-              <div className="text-3xl font-extrabold text-[#DC2626] tracking-tight mt-0.5">
+              <div className={`text-3xl font-extrabold tracking-tight mt-0.5 ${kpis.weakTopicsCount > 0 ? 'text-[#DC2626]' : 'text-[#1E1B4B]'}`}>
                 {kpis.weakTopicsCount}
               </div>
               <span className="text-[11px] text-[#94A3B8] font-medium block mt-0.5">
@@ -392,7 +390,7 @@ export default function TeacherPerformancePage() {
 
           {/* Card 4: Students Needing Support */}
           <div className="bg-white rounded-2xl p-5 border border-[#EAE7F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] flex items-start gap-4 transition-all hover:border-[#DCFCE7]">
-            <div className="w-12 h-12 rounded-xl bg-[#DCFCE7] text-[#16A34A] flex items-center justify-center shrink-0">
+            <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${kpis.studentsNeedingSupportCount > 0 ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#DCFCE7] text-[#16A34A]'}`}>
               <Users size={22} />
             </div>
             <div className="min-w-0">
@@ -418,14 +416,21 @@ export default function TeacherPerformancePage() {
               <div className="relative">
                 <select
                   value={selectedGroup}
-                  onChange={(e) => setSelectedGroup(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedGroup(e.target.value);
+                    loadPerformanceData(false, selectedSubject, e.target.value);
+                  }}
                   className="w-full h-10 px-3.5 pr-8 rounded-xl bg-[#F8F9FC] border border-[#EAE7F0] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#7655C9] focus:bg-white appearance-none transition-colors cursor-pointer"
                 >
-                  {academicGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
+                  {academicGroups.length === 0 ? (
+                    <option value="">No academic groups registered</option>
+                  ) : (
+                    academicGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-[#64748B]">
                   <ChevronRight size={14} className="rotate-90" />
@@ -441,14 +446,21 @@ export default function TeacherPerformancePage() {
               <div className="relative">
                 <select
                   value={selectedSubject}
-                  onChange={(e) => setSelectedSubject(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedSubject(e.target.value);
+                    loadPerformanceData(false, e.target.value, selectedGroup);
+                  }}
                   className="w-full h-10 px-3.5 pr-8 rounded-xl bg-[#F8F9FC] border border-[#EAE7F0] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#7655C9] focus:bg-white appearance-none transition-colors cursor-pointer"
                 >
-                  {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} {s.code ? `(${s.code})` : ''}
-                    </option>
-                  ))}
+                  {subjects.length === 0 ? (
+                    <option value="">No subjects assigned</option>
+                  ) : (
+                    subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} {s.code ? `(${s.code})` : ''}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-[#64748B]">
                   <ChevronRight size={14} className="rotate-90" />
@@ -519,46 +531,68 @@ export default function TeacherPerformancePage() {
             </div>
 
             {/* Table Header Row */}
-            <div className="hidden sm:grid grid-cols-12 gap-3 px-5 py-2.5 bg-[#FAF9FD] rounded-xl text-[11px] font-bold tracking-wider text-[#7655C9] uppercase">
-              <div className="col-span-4">SYLLABUS TOPIC</div>
-              <div className="col-span-2 text-left">TOPIC MASTERY</div>
-              <div className="col-span-3 text-center">DIAGNOSTIC STATUS</div>
-              <div className="col-span-2 text-left">STUDENTS BELOW 50%</div>
-              <div className="col-span-1 text-right">ACTION</div>
-            </div>
+            {topics.length > 0 && (
+              <div className="hidden sm:grid grid-cols-12 gap-3 px-5 py-2.5 bg-[#FAF9FD] rounded-xl text-[11px] font-bold tracking-wider text-[#7655C9] uppercase">
+                <div className="col-span-4">SYLLABUS TOPIC</div>
+                <div className="col-span-2 text-left">TOPIC MASTERY</div>
+                <div className="col-span-3 text-center">DIAGNOSTIC STATUS</div>
+                <div className="col-span-2 text-left">STUDENTS BELOW 50%</div>
+                <div className="col-span-1 text-right">ACTION</div>
+              </div>
+            )}
 
-            {/* Topic Rows */}
+            {/* Topic Rows or Empty State */}
             {loading ? (
-              <div className="py-12 flex flex-col items-center justify-center gap-3">
+              <div className="py-14 flex flex-col items-center justify-center gap-3">
                 <RefreshCw size={24} className="text-[#7655C9] animate-spin" />
                 <span className="text-xs font-semibold text-[#64748B]">
                   Analyzing student performance records...
                 </span>
               </div>
             ) : topics.length === 0 ? (
-              <div className="py-12 text-center rounded-xl border border-dashed border-[#EAE7F0] p-8">
-                <AlertCircle size={28} className="mx-auto text-[#94A3B8] mb-2" />
-                <p className="text-sm font-bold text-[#1E1B4B]">No topics match the selected filters</p>
-                <p className="text-xs text-[#64748B] mt-1">Try resetting the diagnostic tier filter to view all syllabus topics.</p>
-                <button
-                  onClick={handleResetFilters}
-                  className="mt-3.5 px-4 py-2 bg-[#F0EBFA] text-[#7655C9] text-xs font-bold rounded-xl hover:bg-[#E2D6F6] transition-colors"
-                >
-                  Reset All Filters
-                </button>
+              <div className="py-14 text-center rounded-2xl border border-dashed border-[#DDD4F4] bg-[#FAF9FD]/60 p-8 space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center mx-auto shadow-sm">
+                  <BookOpen size={28} />
+                </div>
+                <div className="max-w-md mx-auto">
+                  <p className="text-base font-bold text-[#1E1B4B]">No Syllabus Topics Recorded Yet</p>
+                  <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
+                    Create topics and publish coursework for this subject in the Teacher Portal to start monitoring cohort mastery and diagnostics.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-3 pt-2">
+                  <Link
+                    href="/teacher/subjects"
+                    className="px-4 py-2 bg-[#7655C9] text-white text-xs font-bold rounded-xl hover:bg-[#6544B5] transition-colors shadow-sm"
+                  >
+                    Manage Subject Topics
+                  </Link>
+                  <Link
+                    href="/teacher/assignments/create"
+                    className="px-4 py-2 bg-white border border-[#EAE7F0] text-[#1E1B4B] text-xs font-bold rounded-xl hover:bg-[#F8F9FC] transition-colors"
+                  >
+                    Create Assignment
+                  </Link>
+                </div>
               </div>
             ) : (
               <div className="space-y-3">
                 {topics.map((t) => {
-                  const isWeak = t.masteryPercentage < 50;
-                  const isVeryGood = t.masteryPercentage >= 75;
-                  const borderAccentClass = isWeak
+                  const hasData = t.hasSubmissions !== false && t.totalStudentsAssessed > 0;
+                  const isWeak = hasData && t.masteryPercentage < 50;
+                  const isVeryGood = hasData && t.masteryPercentage >= 75;
+
+                  const borderAccentClass = !hasData
+                    ? 'border-l-[#CBD5E1]'
+                    : isWeak
                     ? 'border-l-[#EF4444]'
                     : isVeryGood
                     ? 'border-l-[#10B981]'
                     : 'border-l-[#F59E0B]';
 
-                  const progressColorClass = isWeak
+                  const progressColorClass = !hasData
+                    ? 'bg-[#CBD5E1]'
+                    : isWeak
                     ? 'bg-[#EF4444]'
                     : isVeryGood
                     ? 'bg-[#10B981]'
@@ -574,24 +608,34 @@ export default function TeacherPerformancePage() {
                         <span className="font-bold text-[#1E1B4B] text-sm leading-tight block truncate">
                           {t.name}
                         </span>
+                        {t.assessmentsCount > 0 && (
+                          <span className="text-[10px] text-[#94A3B8] font-medium block mt-0.5">
+                            {t.assessmentsCount} {t.assessmentsCount === 1 ? 'assignment' : 'assignments'} active
+                          </span>
+                        )}
                       </div>
 
                       {/* Topic Mastery Progress Bar */}
                       <div className="sm:col-span-2 flex flex-col justify-center">
                         <span className="font-bold text-sm text-[#1E1B4B] tabular-nums">
-                          {t.masteryPercentage.toFixed(1)}%
+                          {hasData ? `${t.masteryPercentage.toFixed(1)}%` : '0.0%'}
                         </span>
                         <div className="w-full h-1.5 bg-[#F1F3F9] rounded-full overflow-hidden mt-1.5">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${progressColorClass}`}
-                            style={{ width: `${Math.min(100, Math.max(0, t.masteryPercentage))}%` }}
+                            style={{ width: `${hasData ? Math.min(100, Math.max(0, t.masteryPercentage)) : 0}%` }}
                           />
                         </div>
                       </div>
 
                       {/* Diagnostic Status Pill */}
                       <div className="sm:col-span-3 flex sm:justify-center">
-                        {isWeak ? (
+                        {!hasData ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#F1F3F9] text-[#64748B]">
+                            <Clock size={13} className="shrink-0" />
+                            <span>Pending Submissions</span>
+                          </span>
+                        ) : isWeak ? (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#FEE2E2] text-[#DC2626]">
                             <AlertCircle size={13} className="shrink-0" />
                             <span>Weak (&lt; 50%)</span>
@@ -656,15 +700,20 @@ export default function TeacherPerformancePage() {
               {/* Insight 1: Focus Area */}
               <div
                 onClick={() => handleOpenInsightTopic(insights.focusArea?.topicId)}
-                className="p-3.5 rounded-xl border border-[#FEE2E2] bg-[#FEF2F2]/40 hover:bg-[#FEF2F2] transition-colors flex items-center justify-between cursor-pointer group"
-                title="Click to view struggling students in Algebra"
+                className={`p-3.5 rounded-xl border transition-colors flex items-center justify-between group ${
+                  insights.focusArea?.topicId
+                    ? 'border-[#FEE2E2] bg-[#FEF2F2]/40 hover:bg-[#FEF2F2] cursor-pointer'
+                    : 'border-[#EAE7F0] bg-[#FAF9FD]'
+                }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0 mt-0.5">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                    insights.focusArea?.topicId ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#F1F3F9] text-[#64748B]'
+                  }`}>
                     <AlertCircle size={16} />
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-[#DC2626]">
+                    <h4 className={`text-xs font-bold ${insights.focusArea?.topicId ? 'text-[#DC2626]' : 'text-[#64748B]'}`}>
                       {insights.focusArea.title}
                     </h4>
                     <p className="text-xs text-[#475569] font-medium leading-relaxed mt-0.5">
@@ -672,24 +721,31 @@ export default function TeacherPerformancePage() {
                     </p>
                   </div>
                 </div>
-                <ChevronRight
-                  size={16}
-                  className="text-[#94A3B8] group-hover:text-[#DC2626] group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
-                />
+                {insights.focusArea?.topicId && (
+                  <ChevronRight
+                    size={16}
+                    className="text-[#94A3B8] group-hover:text-[#DC2626] group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
+                  />
+                )}
               </div>
 
               {/* Insight 2: Strongest Topic */}
               <div
                 onClick={() => handleOpenInsightTopic(insights.strongestTopic?.topicId)}
-                className="p-3.5 rounded-xl border border-[#DCFCE7] bg-[#F0FDF4]/40 hover:bg-[#F0FDF4] transition-colors flex items-center justify-between cursor-pointer group"
-                title="Click to view topic analytics"
+                className={`p-3.5 rounded-xl border transition-colors flex items-center justify-between group ${
+                  insights.strongestTopic?.topicId
+                    ? 'border-[#DCFCE7] bg-[#F0FDF4]/40 hover:bg-[#F0FDF4] cursor-pointer'
+                    : 'border-[#EAE7F0] bg-[#FAF9FD]'
+                }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-[#DCFCE7] text-[#16A34A] flex items-center justify-center shrink-0 mt-0.5">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                    insights.strongestTopic?.topicId ? 'bg-[#DCFCE7] text-[#16A34A]' : 'bg-[#F1F3F9] text-[#64748B]'
+                  }`}>
                     <TrendingUp size={16} />
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-[#16A34A]">
+                    <h4 className={`text-xs font-bold ${insights.strongestTopic?.topicId ? 'text-[#16A34A]' : 'text-[#64748B]'}`}>
                       {insights.strongestTopic.title}
                     </h4>
                     <p className="text-xs text-[#475569] font-medium leading-relaxed mt-0.5">
@@ -697,17 +753,22 @@ export default function TeacherPerformancePage() {
                     </p>
                   </div>
                 </div>
-                <ChevronRight
-                  size={16}
-                  className="text-[#94A3B8] group-hover:text-[#16A34A] group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
-                />
+                {insights.strongestTopic?.topicId && (
+                  <ChevronRight
+                    size={16}
+                    className="text-[#94A3B8] group-hover:text-[#16A34A] group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
+                  />
+                )}
               </div>
 
               {/* Insight 3: Students Needing Support */}
               <div
                 onClick={() => handleOpenInsightTopic(insights.studentsNeedingSupport?.topicId)}
-                className="p-3.5 rounded-xl border border-[#EAE7F0] bg-[#FAF9FD] hover:bg-[#F0EBFA]/60 transition-colors flex items-center justify-between cursor-pointer group"
-                title="Click to view students needing support"
+                className={`p-3.5 rounded-xl border transition-colors flex items-center justify-between group ${
+                  insights.studentsNeedingSupport?.topicId
+                    ? 'border-[#EAE7F0] bg-[#FAF9FD] hover:bg-[#F0EBFA]/60 cursor-pointer'
+                    : 'border-[#EAE7F0] bg-[#FAF9FD]'
+                }`}
               >
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center shrink-0 mt-0.5">
@@ -722,10 +783,12 @@ export default function TeacherPerformancePage() {
                     </p>
                   </div>
                 </div>
-                <ChevronRight
-                  size={16}
-                  className="text-[#94A3B8] group-hover:text-[#7655C9] group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
-                />
+                {insights.studentsNeedingSupport?.topicId && (
+                  <ChevronRight
+                    size={16}
+                    className="text-[#94A3B8] group-hover:text-[#7655C9] group-hover:translate-x-0.5 transition-all shrink-0 ml-2"
+                  />
+                )}
               </div>
             </div>
 
@@ -741,19 +804,25 @@ export default function TeacherPerformancePage() {
               </div>
 
               <div className="space-y-2.5">
-                {recommendedActions.map((actionText, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-white/60 transition-colors"
-                  >
-                    <div className="w-5 h-5 rounded-full bg-[#7655C9]/15 text-[#7655C9] flex items-center justify-center shrink-0 mt-0.5">
-                      <Check size={12} className="stroke-[3]" />
+                {recommendedActions.length === 0 ? (
+                  <p className="text-xs text-[#64748B] italic">
+                    Diagnostic actions will generate once assignments and student submissions are graded.
+                  </p>
+                ) : (
+                  recommendedActions.map((actionText, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-start gap-2.5 p-2 rounded-xl hover:bg-white/60 transition-colors"
+                    >
+                      <div className="w-5 h-5 rounded-full bg-[#7655C9]/15 text-[#7655C9] flex items-center justify-center shrink-0 mt-0.5">
+                        <Check size={12} className="stroke-[3]" />
+                      </div>
+                      <span className="text-xs font-semibold text-[#3B286D] leading-snug">
+                        {actionText}
+                      </span>
                     </div>
-                    <span className="text-xs font-semibold text-[#3B286D] leading-snug">
-                      {actionText}
-                    </span>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -801,7 +870,9 @@ export default function TeacherPerformancePage() {
                 <div className="p-3 bg-[#F8F9FC] rounded-xl border border-[#EAE7F0]">
                   <span className="text-[11px] font-semibold text-[#64748B]">Topic Mastery</span>
                   <div className="text-lg font-extrabold text-[#1E1B4B] mt-0.5">
-                    {selectedTopicForDrilldown.masteryPercentage.toFixed(1)}%
+                    {selectedTopicForDrilldown.hasSubmissions !== false
+                      ? `${selectedTopicForDrilldown.masteryPercentage.toFixed(1)}%`
+                      : '0.0%'}
                   </div>
                 </div>
                 <div className="p-3 bg-[#FEE2E2]/30 rounded-xl border border-[#FEE2E2]">
@@ -813,7 +884,7 @@ export default function TeacherPerformancePage() {
                 <div className="p-3 bg-[#F8F9FC] rounded-xl border border-[#EAE7F0]">
                   <span className="text-[11px] font-semibold text-[#64748B]">Assessed Total</span>
                   <div className="text-lg font-extrabold text-[#1E1B4B] mt-0.5">
-                    {selectedTopicForDrilldown.totalStudentsAssessed || 28} Students
+                    {selectedTopicForDrilldown.totalStudentsAssessed} Students
                   </div>
                 </div>
               </div>
@@ -832,8 +903,12 @@ export default function TeacherPerformancePage() {
                 {!selectedTopicForDrilldown.strugglingStudents || selectedTopicForDrilldown.strugglingStudents.length === 0 ? (
                   <div className="py-12 text-center border border-dashed border-[#EAE7F0] rounded-xl p-6">
                     <CheckCircle2 size={32} className="mx-auto text-[#10B981] mb-2" />
-                    <p className="text-sm font-bold text-[#1E1B4B]">High Cohort Mastery!</p>
-                    <p className="text-xs text-[#64748B] mt-0.5">No students are currently scoring below 50% in this topic.</p>
+                    <p className="text-sm font-bold text-[#1E1B4B]">No Struggling Students Detected</p>
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      {selectedTopicForDrilldown.hasSubmissions === false
+                        ? 'No submissions have been graded for this topic yet.'
+                        : 'All assessed students in this cohort are performing at or above target mastery.'}
+                    </p>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
@@ -879,7 +954,7 @@ export default function TeacherPerformancePage() {
                           <button
                             onClick={() =>
                               showToast(
-                                `Remedial practice pack assigned to ${std.name} for ${selectedTopicForDrilldown.name}.`
+                                `Remedial practice notification assigned to ${std.name} for ${selectedTopicForDrilldown.name}.`
                               )
                             }
                             className="px-2.5 py-1.5 rounded-lg border border-[#EAE7F0] hover:bg-[#F0EBFA] hover:text-[#7655C9] text-[#64748B] font-semibold text-xs transition-colors flex items-center gap-1"
