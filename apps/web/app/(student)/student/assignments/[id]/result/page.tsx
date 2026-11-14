@@ -13,6 +13,7 @@ import {
   HelpCircle,
   Clock,
   Download,
+  Pencil,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
@@ -350,9 +351,29 @@ function StudentAssessmentResultContent() {
                   </div>
                 </div>
 
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 shrink-0">
-                  Receipt Verified ✓
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={`/api/v1/student/assignments/${assignmentId}/download`}
+                    download={submission.submittedFileName || 'Coursework.pdf'}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-[#F4F0FF] hover:text-[#7655C9] hover:border-[#7655C9] transition-all cursor-pointer"
+                  >
+                    <Download size={13} />
+                    <span>Download</span>
+                  </a>
+                  {!isGraded && (
+                    <Link
+                      href="/student/assignments"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F4F0FF] hover:bg-[#E5DCF8] text-[#7655C9] text-xs font-bold transition-all"
+                      title="Return to assignments to upload a replacement file"
+                    >
+                      <Pencil size={12} />
+                      <span>Edit / Replace</span>
+                    </Link>
+                  )}
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                    Receipt Verified ✓
+                  </span>
+                </div>
               </div>
 
               {submission.submissionNote && (

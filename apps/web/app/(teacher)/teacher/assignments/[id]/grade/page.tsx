@@ -398,12 +398,12 @@ function TeacherEssayMarkingContent() {
             <div className="flex flex-col lg:flex-row gap-6 items-start">
               {/* Left Pane: Submissions Table List */}
               <div className="flex-1 w-full space-y-3">
-                <div className="bg-[#F8F9FA] rounded-xl px-6 py-3 text-[11px] font-bold text-[#6B7280] uppercase tracking-wider hidden md:grid grid-cols-12 gap-3">
+                <div className="bg-[#F8F9FA] rounded-xl px-4 py-3 text-[11px] font-bold text-[#6B7280] uppercase tracking-wider hidden md:grid grid-cols-12 gap-3 items-center">
                   <div className="col-span-3">STUDENT</div>
                   <div className="col-span-3">SUBMITTED FILE</div>
-                  <div className="col-span-3">SUBMITTED AT</div>
-                  <div className="col-span-2">STATUS / MARK</div>
-                  <div className="col-span-1 text-right">ACTION</div>
+                  <div className="col-span-2">SUBMITTED AT</div>
+                  <div className="col-span-2 text-center">STATUS / MARK</div>
+                  <div className="col-span-2 text-right pr-2">ACTION</div>
                 </div>
 
                 {/* Submissions Cards */}
@@ -416,7 +416,7 @@ function TeacherEssayMarkingContent() {
                     <div
                       key={sub.id}
                       onClick={() => setSelectedSubId(sub.id)}
-                      className={`rounded-xl p-4 transition-all grid grid-cols-1 md:grid-cols-12 gap-3 items-center cursor-pointer ${
+                      className={`rounded-xl px-4 py-3.5 transition-all grid grid-cols-1 md:grid-cols-12 gap-3 items-center cursor-pointer ${
                         isActive
                           ? 'border-2 border-[#6C5CE7] bg-[#FAF9FD] shadow-xs'
                           : isRedBorder
@@ -456,13 +456,11 @@ function TeacherEssayMarkingContent() {
                             </span>
                             <div className="min-w-0">
                               <a
-                                href={sub.submittedFile.fileUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                                href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${sub.id}/download`}
                                 download={sub.submittedFile.fileName}
                                 onClick={(e) => e.stopPropagation()}
                                 className="text-xs font-bold text-[#1F2937] hover:text-[#6C5CE7] hover:underline truncate block"
-                                title="Click to view/download file"
+                                title="Click to download file"
                               >
                                 {sub.submittedFile.fileName}
                               </a>
@@ -477,13 +475,13 @@ function TeacherEssayMarkingContent() {
                       </div>
 
                       {/* Submitted At */}
-                      <div className="md:col-span-3">
+                      <div className="md:col-span-2">
                         <p className="text-xs font-bold text-[#1F2937]">{sub.submittedAt}</p>
                         <p className="text-[11px] text-emerald-600 font-semibold">On Time</p>
                       </div>
 
                       {/* Status / Mark */}
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-2 flex items-center justify-center text-center">
                         {isGraded ? (
                           <div>
                             <p
@@ -510,14 +508,14 @@ function TeacherEssayMarkingContent() {
                             </p>
                           </div>
                         ) : (
-                          <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-[#FEF3C7] text-[#D97706]">
+                          <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-[#FEF3C7] text-[#D97706] whitespace-nowrap">
                             Awaiting Mark
                           </span>
                         )}
                       </div>
 
                       {/* Action */}
-                      <div className="md:col-span-1 md:text-right">
+                      <div className="md:col-span-2 flex items-center justify-end pr-2">
                         {isActive ? (
                           <button
                             type="button"
@@ -586,9 +584,7 @@ function TeacherEssayMarkingContent() {
                           </div>
                         </div>
                         <a
-                          href={activeSubmission.submittedFile.fileUrl?.startsWith("http://") || activeSubmission.submittedFile.fileUrl?.startsWith("https://") || activeSubmission.submittedFile.fileUrl?.startsWith("/uploads/") ? activeSubmission.submittedFile.fileUrl : "#"}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${activeSubmission.id}/download`}
                           download={activeSubmission.submittedFile.fileName}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-[#F0EBFA] hover:text-[#6C5CE7] hover:border-[#6C5CE7] transition-all shrink-0 cursor-pointer"
                         >

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Search,
+  Pencil,
   UploadCloud,
   FileText,
   CheckCircle2,
@@ -204,7 +205,7 @@ function StudentAssignmentsContent() {
         setUploadModalAsg(null);
         setSelectedFile(null);
         setSubmissionNote('');
-        setToastMessage('Coursework submitted successfully! Marked for teacher evaluation.');
+        setToastMessage(uploadModalAsg?.status === 'Submitted' || uploadModalAsg?.submission ? 'Coursework updated and replaced successfully!' : 'Coursework submitted successfully! Marked for teacher evaluation.');
         setTimeout(() => setToastMessage(null), 4000);
         await loadAssignments();
       }
@@ -510,12 +511,23 @@ function StudentAssignmentsContent() {
                         View Feedback
                       </Link>
                     ) : isSubmitted ? (
-                      <Link
-                        href={`/student/assignments/${asg.id}/result`}
-                        className="px-5 py-2.5 rounded-xl bg-[#F4F0FF] hover:bg-[#E5DCF8] text-xs font-bold text-[#7655C9] transition-colors"
-                      >
-                        View Submission
-                      </Link>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/student/assignments/${asg.id}/result`}
+                          className="px-4 py-2.5 rounded-xl bg-[#F4F0FF] hover:bg-[#E5DCF8] text-xs font-bold text-[#7655C9] transition-colors"
+                        >
+                          View Submission
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setUploadModalAsg(asg)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-purple-200 hover:border-[#7655C9] text-xs font-bold text-[#7655C9] hover:bg-[#FAF9FD] transition-colors"
+                          title="Replace or edit your uploaded coursework file"
+                        >
+                          <Pencil size={12} />
+                          <span>Edit / Replace File</span>
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -541,8 +553,13 @@ function StudentAssignmentsContent() {
             <div className="flex items-start justify-between border-b border-gray-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#1F2937]">
-                  Upload Coursework Submission
+                  {uploadModalAsg.status === 'Submitted' || uploadModalAsg.submission ? 'Edit / Replace Coursework Submission' : 'Upload Coursework Submission'}
                 </h3>
+                {(uploadModalAsg.status === 'Submitted' || uploadModalAsg.submission) && (
+                  <p className="text-[11px] text-amber-700 font-medium mt-1">
+                    Notice: Replacing coursework will overwrite your previous file submission before teacher marking.
+                  </p>
+                )}
                 <p className="text-xs text-[#6B7280]">
                   {uploadModalAsg.title} | Topic: {uploadModalAsg.topic?.name} (Max: {uploadModalAsg.maxMark} Marks)
                 </p>
@@ -664,7 +681,7 @@ function StudentAssignmentsContent() {
                 onClick={handleUploadSubmit}
                 className="px-6 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6442B5] disabled:opacity-50 text-white text-xs font-bold shadow-xs transition-colors"
               >
-                {uploading ? 'Submitting...' : 'Submit Coursework'}
+                {uploading ? 'Saving...' : (uploadModalAsg.status === 'Submitted' || uploadModalAsg.submission ? 'Replace & Submit Coursework' : 'Submit Coursework')}
               </button>
             </div>
           </div>

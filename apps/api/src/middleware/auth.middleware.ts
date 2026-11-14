@@ -44,8 +44,22 @@ export async function requireAuth(
   res: Response<APIResponse>,
   next: NextFunction
 ): Promise<void> {
+  let token = '';
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.split(' ')[1];
+  } else if (req.query?.token && typeof req.query.token === 'string') {
+    token = req.query.token;
+  } else if ((req as any).cookies?.lpf_auth_token) {
+    token = (req as any).cookies.lpf_auth_token;
+  } else if (req.headers.cookie) {
+    const match = req.headers.cookie.match(/lpf_auth_token=([^;]+)/);
+    if (match) {
+      token = decodeURIComponent(match[1]);
+    }
+  }
+
+  if (!token) {
     res.status(401).json({
       success: false,
       error: {
@@ -55,8 +69,6 @@ export async function requireAuth(
     });
     return;
   }
-
-  const token = authHeader.split(' ')[1];
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) {
     console.error('[SECURITY ALERT]: JWT_SECRET environment variable is not defined!');
