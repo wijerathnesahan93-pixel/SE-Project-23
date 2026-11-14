@@ -1,7 +1,24 @@
+import fs from 'fs';
+import path from 'path';
 import { Router, Request, Response, NextFunction } from 'express';
 import { USER_ROLES, APIResponse } from '@lpf/shared';
 import { query } from '../db';
 import { requireAuth, requireRole } from '../middleware/auth.middleware';
+
+function getCourseworkUploadDir(): string {
+  const candidates = [
+    path.resolve(process.cwd(), 'apps/web/public/uploads/coursework'),
+    path.resolve(process.cwd(), '../web/public/uploads/coursework'),
+    path.resolve(__dirname, '../../../../apps/web/public/uploads/coursework'),
+    path.resolve(__dirname, '../../../web/public/uploads/coursework'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  const fallback = candidates[0];
+  fs.mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
 
 export const studentRouter = Router();
 
@@ -459,7 +476,7 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
 studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const { studentId, fileName, fileUrl, fileSize, noteText } = req.body;
+    const { studentId, fileName, fileUrl, fileSize, noteText, base64Data } = req.body;
     const targetStudentId = resolveTargetStudentId(req, studentId);
 
     if (!targetStudentId || !fileName) {
@@ -505,10 +522,21 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       return;
     }
 
-    // Sanitize file name
+    // Sanitize file name and save uploaded file to disk
     const cleanFileName = String(fileName).replace(/[^a-zA-Z0-9._\-]/g, '_');
-    const safeUrl = (isSafeUrl && rawUrl) ? rawUrl : `/uploads/coursework/${encodeURIComponent(cleanFileName)}`;
+    const safeUrl = (isSafeUrl && rawUrl) ? rawUrl : `/uploads/coursework/${cleanFileName}`;
     const safeSize = Number(fileSize) || 1048576; // Default ~1MB
+
+    const rawBase64 = String(base64Data || '').trim();
+    if (rawBase64) {
+      try {
+        const uploadDir = getCourseworkUploadDir();
+        const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
+        fs.writeFileSync(path.join(uploadDir, cleanFileName), Buffer.from(cleanBase64, 'base64'));
+      } catch (writeErr) {
+        console.error('Failed to write submitted essay file to disk:', writeErr);
+      }
+    }
 
     // Check if submission already exists, otherwise create
     let subId = '';

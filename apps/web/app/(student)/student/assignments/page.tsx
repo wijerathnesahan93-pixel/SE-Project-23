@@ -178,6 +178,17 @@ function StudentAssignmentsContent() {
     try {
       setUploading(true);
       const user = getStoredUser();
+
+      let base64Data = '';
+      if (selectedFile) {
+        base64Data = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(selectedFile);
+        });
+      }
+
       const res = await fetchAPI<any>(`/student/assignments/${uploadModalAsg.id}/essay-submit`, {
         method: 'POST',
         body: JSON.stringify({
@@ -185,6 +196,7 @@ function StudentAssignmentsContent() {
           fileName: selectedFile.name,
           fileSize: selectedFile.size,
           noteText: submissionNote,
+          base64Data,
         }),
       });
 

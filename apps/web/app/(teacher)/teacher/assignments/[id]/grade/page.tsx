@@ -455,9 +455,17 @@ function TeacherEssayMarkingContent() {
                               {sub.submittedFile.fileType}
                             </span>
                             <div className="min-w-0">
-                              <p className="text-xs font-bold text-[#1F2937] truncate">
+                              <a
+                                href={sub.submittedFile.fileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                download={sub.submittedFile.fileName}
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-xs font-bold text-[#1F2937] hover:text-[#6C5CE7] hover:underline truncate block"
+                                title="Click to view/download file"
+                              >
                                 {sub.submittedFile.fileName}
-                              </p>
+                              </a>
                               <p className="text-[11px] text-[#6B7280]">
                                 {sub.submittedFile.fileSizeFormatted}
                               </p>
@@ -578,11 +586,14 @@ function TeacherEssayMarkingContent() {
                           </div>
                         </div>
                         <a
-                          href={activeSubmission.submittedFile.fileUrl?.startsWith("http://") || activeSubmission.submittedFile.fileUrl?.startsWith("https://") || activeSubmission.submittedFile.fileUrl?.startsWith("/uploads/") ? activeSubmission.submittedFile.fileUrl : "#"} target="_blank" rel="noopener noreferrer"
-                          download
-                          className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-white transition-colors shrink-0"
+                          href={activeSubmission.submittedFile.fileUrl?.startsWith("http://") || activeSubmission.submittedFile.fileUrl?.startsWith("https://") || activeSubmission.submittedFile.fileUrl?.startsWith("/uploads/") ? activeSubmission.submittedFile.fileUrl : "#"}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          download={activeSubmission.submittedFile.fileName}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-[#F0EBFA] hover:text-[#6C5CE7] hover:border-[#6C5CE7] transition-all shrink-0 cursor-pointer"
                         >
-                          Download
+                          <Download size={13} />
+                          <span>Download</span>
                         </a>
                       </div>
                     ) : (
