@@ -266,6 +266,16 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       if (found) activeSubject = found;
     }
 
+    // Target academic group to isolate materials by class
+    let activeGroupId: string | null = null;
+    if (classGroup) {
+      const match = groupsList.find(g => g.id === classGroup || g.name === classGroup);
+      if (match) activeGroupId = match.id;
+    }
+    if (!activeGroupId && groupsList.length > 0) {
+      activeGroupId = groupsList[0].id;
+    }
+
     // Fetch real topics for active subject from PostgreSQL topics table
     const topicsRes = await query(`
       SELECT id, name, created_at
@@ -292,14 +302,22 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       const subtopics = subtopicsRes.rows;
       const subtopicIds = subtopics.map((s) => s.id);
 
-      // 2. Batch fetch materials for all subtopics
-      const materialsRes = subtopicIds.length > 0 ? await query(
-        `SELECT m.id, m.subtopic_id, m.title, m.description, m.created_at
+      // 2. Batch fetch materials for all subtopics, isolated by academic class group
+      let materialsQuery = `
+        SELECT m.id, m.subtopic_id, m.title, m.description, m.created_at, m.academic_group_id
         FROM learning_materials m
         WHERE m.subtopic_id = ANY($1)
-        ORDER BY m.created_at DESC`,
-        [subtopicIds]
-      ) : { rows: [] };
+      `;
+      const materialsParams: any[] = [subtopicIds];
+
+      if (activeGroupId) {
+        materialsQuery += ` AND (m.academic_group_id = $2 OR m.academic_group_id IS NULL)`;
+        materialsParams.push(activeGroupId);
+      }
+
+      materialsQuery += ` ORDER BY m.created_at DESC`;
+
+      const materialsRes = subtopicIds.length > 0 ? await query(materialsQuery, materialsParams) : { rows: [] };
       const materials = materialsRes.rows;
       const materialIds = materials.map((m) => m.id);
 
@@ -587,12 +605,12 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
       );
     }
 
-    // 3. Create Learning Material
+    // 3. Create Learning Material with class group isolation
     const materialId = `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     await query(
-      `INSERT INTO learning_materials (id, subtopic_id, title, description, created_by)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [materialId, subtopicId, cleanTitle, cleanDesc, teacherId]
+      `INSERT INTO learning_materials (id, subtopic_id, title, description, created_by, academic_group_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [materialId, subtopicId, cleanTitle, cleanDesc, teacherId, academicGroupId || null]
     );
 
     // 4. Create Material Files if provided

@@ -1259,6 +1259,18 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
       ORDER BY a.deadline ASC
     `, [subjectId]);
 
+    // Resolve student's enrolled academic group for class material isolation
+    let studentGroupId: string | null = null;
+    if (req.user?.id) {
+      const sgaRes = await query(
+        'SELECT academic_group_id FROM student_group_assignments WHERE student_id = $1 AND is_active = true LIMIT 1',
+        [req.user.id]
+      );
+      if (sgaRes.rows.length > 0) {
+        studentGroupId = sgaRes.rows[0].academic_group_id;
+      }
+    }
+
     const formattedTopics = [];
     for (let idx = 0; idx < topicsRes.rows.length; idx++) {
       const t = topicsRes.rows[idx];
@@ -1275,15 +1287,24 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
       let totalFiles = 0;
 
       for (const st of subtopicsRes.rows) {
-        const filesRes = await query(`
+        let filesSql = `
           SELECT lmf.id, lmf.file_name as title, lmf.file_url, lmf.mime_type, lmf.file_size_bytes, lmf.created_at,
                  CONCAT(u.first_name, ' ', u.last_name) as uploader_name
           FROM learning_materials lm
           JOIN learning_material_files lmf ON lmf.material_id = lm.id
           LEFT JOIN users u ON u.id = lm.created_by
           WHERE lm.subtopic_id = $1
-          ORDER BY lmf.created_at DESC
-        `, [st.id]);
+        `;
+        const filesParams: any[] = [st.id];
+
+        if (studentGroupId) {
+          filesSql += ` AND (lm.academic_group_id = $2 OR lm.academic_group_id IS NULL)`;
+          filesParams.push(studentGroupId);
+        }
+
+        filesSql += ` ORDER BY lmf.created_at DESC`;
+
+        const filesRes = await query(filesSql, filesParams);
 
         totalFiles += filesRes.rows.length;
 
