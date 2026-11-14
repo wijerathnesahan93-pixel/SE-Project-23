@@ -9,6 +9,7 @@ import {
   FolderUp,
   ClipboardList,
   BarChart3,
+  CheckSquare,
   GraduationCap,
   LogOut,
   X,
@@ -51,9 +52,9 @@ const TEACHER_NAV_ITEMS = [
     icon: BarChart3,
   },
   {
-    label: 'Examination Marks',
+    label: 'Physical Exam Marks',
     href: '/teacher/marks',
-    icon: GraduationCap,
+    icon: CheckSquare,
   },
 ];
 

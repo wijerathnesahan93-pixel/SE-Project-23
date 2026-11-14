@@ -1907,3 +1907,309 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
     next(error);
   }
 });
+
+
+// ============================================================================
+// 11. GET /api/v1/teacher/marks/meta
+// Provides metadata (years, terms, groups, subjects) for physical exam marks
+// ============================================================================
+teacherRouter.get('/marks/meta', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const teacherId = await resolveTeacherId(req);
+
+    // 1. Academic Years
+    const yearsRes = await query(`
+      SELECT id, year_name as name, is_active
+      FROM academic_years
+      ORDER BY year_name DESC
+    `);
+
+    // 2. Academic Terms
+    const termsRes = await query(`
+      SELECT id, academic_year_id, name
+      FROM academic_terms
+      ORDER BY start_date ASC
+    `);
+
+    // 3. Academic Groups (teacher assigned or all)
+    const groupsRes = await query(`
+      SELECT DISTINCT g.id, g.custom_name as name
+      FROM academic_groups g
+      LEFT JOIN teacher_assignments ta ON ta.academic_group_id = g.id AND ta.teacher_id = $1
+      ORDER BY g.custom_name ASC
+    `, [teacherId]);
+
+    // 4. Subjects (teacher assigned or all)
+    const subjectsRes = await query(`
+      SELECT DISTINCT s.id, s.name, s.code
+      FROM subjects s
+      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id = $1
+      ORDER BY s.name ASC
+    `, [teacherId]);
+
+    res.json({
+      success: true,
+      data: {
+        years: yearsRes.rows,
+        terms: termsRes.rows,
+        groups: groupsRes.rows,
+        subjects: subjectsRes.rows,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ============================================================================
+// 12. GET /api/v1/teacher/marks/physical
+// Retrieves real enrolled students and their physical exam marks + MCQ/Essay/Attendance
+// ============================================================================
+teacherRouter.get('/marks/physical', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const teacherId = await resolveTeacherId(req);
+    const { yearId, termId, groupId, subjectId, status, search } = req.query as {
+      yearId?: string;
+      termId?: string;
+      groupId?: string;
+      subjectId?: string;
+      status?: string;
+      search?: string;
+    };
+
+    // Resolve default Year, Term, Group, Subject if not provided
+    let targetYearId = yearId;
+    if (!targetYearId) {
+      const yRes = await query("SELECT id FROM academic_years ORDER BY is_active DESC, year_name DESC LIMIT 1");
+      targetYearId = yRes.rows[0]?.id;
+    }
+
+    let targetTermId = termId;
+    if (!targetTermId && targetYearId) {
+      const tRes = await query("SELECT id FROM academic_terms WHERE academic_year_id = $1 ORDER BY start_date ASC LIMIT 1", [targetYearId]);
+      targetTermId = tRes.rows[0]?.id;
+    }
+
+    let targetGroupId = groupId;
+    if (!targetGroupId) {
+      const gRes = await query(`
+        SELECT g.id FROM academic_groups g
+        LEFT JOIN teacher_assignments ta ON ta.academic_group_id = g.id AND ta.teacher_id = $1
+        ORDER BY (ta.id IS NOT NULL) DESC, g.custom_name ASC LIMIT 1
+      `, [teacherId]);
+      targetGroupId = gRes.rows[0]?.id;
+    }
+
+    let targetSubjectId = subjectId;
+    if (!targetSubjectId) {
+      const sRes = await query(`
+        SELECT s.id FROM subjects s
+        LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id = $1
+        ORDER BY (ta.id IS NOT NULL) DESC, s.name ASC LIMIT 1
+      `, [teacherId]);
+      targetSubjectId = sRes.rows[0]?.id;
+    }
+
+    if (!targetGroupId) {
+      return res.json({
+        success: true,
+        data: {
+          students: [],
+          stats: { total: 0, marked: 0, pending: 0 },
+          filters: { yearId: targetYearId, termId: targetTermId, groupId: targetGroupId, subjectId: targetSubjectId, status: status || 'ALL' }
+        }
+      });
+    }
+
+    // Query real students assigned to targetGroupId
+    const studentsQuery = `
+      SELECT 
+        u.id as student_id,
+        u.first_name,
+        u.last_name,
+        u.email,
+        pem.awarded_mark,
+        pem.updated_at as mark_updated_at
+      FROM users u
+      JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+      LEFT JOIN physical_exam_marks pem ON pem.student_id = u.id 
+        AND pem.academic_group_id = $1 
+        AND ($2::text IS NULL OR pem.academic_term_id = $2)
+        AND ($3::text IS NULL OR pem.subject_id = $3)
+      WHERE sga.academic_group_id = $1 AND u.role = 'STUDENT'
+      ORDER BY u.first_name ASC, u.last_name ASC
+    `;
+    const studentsRes = await query(studentsQuery, [targetGroupId, targetTermId || null, targetSubjectId || null]);
+
+    // For each student, query real MCQ assignment avg, Essay assignment avg, and Attendance %
+    const studentRows = await Promise.all(studentsRes.rows.map(async (st, idx) => {
+      const studentFullName = `${st.first_name || ''} ${st.last_name || ''}`.trim() || 'Student';
+      const studentDisplayId = `LPF-ST-${String(idx + 1).padStart(4, '0')}`;
+
+      // Real MCQ assignment score average
+      const mcqRes = await query(`
+        SELECT ROUND(AVG(sub.final_percentage))::int as avg_mcq
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'MCQ'
+        ${targetSubjectId ? 'AND a.subject_id = $2' : ''}
+      `, targetSubjectId ? [st.student_id, targetSubjectId] : [st.student_id]);
+      const mcqScore = mcqRes.rows[0]?.avg_mcq !== null && mcqRes.rows[0]?.avg_mcq !== undefined ? Number(mcqRes.rows[0]?.avg_mcq) : null;
+
+      // Real Essay assignment score average
+      const essayRes = await query(`
+        SELECT ROUND(AVG(sub.final_percentage))::int as avg_essay
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'ESSAY'
+        ${targetSubjectId ? 'AND a.subject_id = $2' : ''}
+      `, targetSubjectId ? [st.student_id, targetSubjectId] : [st.student_id]);
+      const essayScore = essayRes.rows[0]?.avg_essay !== null && essayRes.rows[0]?.avg_essay !== undefined ? Number(essayRes.rows[0]?.avg_essay) : null;
+
+      // Real Attendance percentage
+      const attRes = await query(`
+        SELECT 
+          COUNT(id)::int as total_records,
+          COUNT(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_records
+        FROM attendance_records
+        WHERE student_id = $1
+      `, [st.student_id]);
+      const totalAtt = attRes.rows[0]?.total_records || 0;
+      const presentAtt = attRes.rows[0]?.present_records || 0;
+      const attendancePercentage = totalAtt > 0 ? Math.round((presentAtt / totalAtt) * 100) : null;
+
+      // Physical mark and Grade
+      const mark = st.awarded_mark !== null && st.awarded_mark !== undefined ? Number(st.awarded_mark) : null;
+      let grade: string | null = null;
+      if (mark !== null) {
+        if (mark >= 75) grade = 'A';
+        else if (mark >= 65) grade = 'B';
+        else if (mark >= 55) grade = 'C';
+        else if (mark >= 40) grade = 'S';
+        else grade = 'F';
+      }
+
+      return {
+        studentId: st.student_id,
+        studentDisplayId,
+        studentName: studentFullName,
+        email: st.email,
+        physicalExamMark: mark,
+        mcqAssignmentScore: mcqScore,
+        essayAssignmentScore: essayScore,
+        attendancePercentage,
+        grade,
+        isMarked: mark !== null,
+      };
+    }));
+
+    let filteredStudents = studentRows;
+
+    // Filter by status: ALL, MARKED, PENDING
+    if (status === 'MARKED') {
+      filteredStudents = filteredStudents.filter(s => s.isMarked);
+    } else if (status === 'PENDING') {
+      filteredStudents = filteredStudents.filter(s => !s.isMarked);
+    }
+
+    // Filter by search
+    if (search && search.trim()) {
+      const q = search.toLowerCase().trim();
+      filteredStudents = filteredStudents.filter(s => 
+        s.studentName.toLowerCase().includes(q) ||
+        s.studentDisplayId.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q)
+      );
+    }
+
+    const totalCount = studentRows.length;
+    const markedCount = studentRows.filter(s => s.isMarked).length;
+    const pendingCount = totalCount - markedCount;
+
+    res.json({
+      success: true,
+      data: {
+        students: filteredStudents,
+        stats: {
+          total: totalCount,
+          marked: markedCount,
+          pending: pendingCount,
+        },
+        filters: {
+          yearId: targetYearId,
+          termId: targetTermId,
+          groupId: targetGroupId,
+          subjectId: targetSubjectId,
+          status: status || 'ALL',
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ============================================================================
+// 13. POST /api/v1/teacher/marks/physical
+// Submits/Upserts batch physical exam marks into PostgreSQL physical_exam_marks
+// ============================================================================
+teacherRouter.post('/marks/physical', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const teacherId = await resolveTeacherId(req);
+    const { academicYearId, academicTermId, academicGroupId, subjectId, marks } = req.body;
+
+    if (!academicYearId || !academicTermId || !academicGroupId || !subjectId) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'MISSING_FIELDS',
+          message: 'academicYearId, academicTermId, academicGroupId, and subjectId are required.',
+        },
+      });
+    }
+
+    if (!Array.isArray(marks) || marks.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'NO_MARKS',
+          message: 'No mark entries provided to save.',
+        },
+      });
+    }
+
+    let updatedCount = 0;
+    for (const m of marks) {
+      if (!m.studentId) continue;
+      const rawMark = Number(m.mark);
+      if (isNaN(rawMark) || rawMark < 0 || rawMark > 100) continue;
+
+      const markId = `pem_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      await query(`
+        INSERT INTO physical_exam_marks (
+          id, academic_year_id, academic_term_id, academic_group_id, subject_id,
+          student_id, awarded_mark, max_mark, recorded_by, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 100.00, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON CONFLICT (academic_term_id, subject_id, student_id)
+        DO UPDATE SET 
+          awarded_mark = EXCLUDED.awarded_mark,
+          academic_group_id = EXCLUDED.academic_group_id,
+          academic_year_id = EXCLUDED.academic_year_id,
+          recorded_by = EXCLUDED.recorded_by,
+          updated_at = CURRENT_TIMESTAMP
+      `, [markId, academicYearId, academicTermId, academicGroupId, subjectId, m.studentId, rawMark, teacherId]);
+
+      updatedCount++;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        savedCount: updatedCount,
+        message: `Successfully saved examination marks for ${updatedCount} students.`,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
