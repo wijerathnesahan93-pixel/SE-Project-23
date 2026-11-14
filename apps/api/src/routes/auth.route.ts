@@ -267,11 +267,10 @@ authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<
 
     const termRes = await query(termSql, params);
     const term = termRes.rows[0];
-    const labels = [...new Set(termRes.rows.map((row) => `${row.name} - ${row.year}`))];
     res.json({
       success: true,
       data: term
-        ? { id: term.id, name: term.name, year: term.year, label: labels.join(' · ') }
+        ? { id: term.id, name: term.name, year: term.year, label: `${term.name} - ${term.year}` }
         : { id: null, name: null, year: null, label: null },
     });
   } catch (error) {
