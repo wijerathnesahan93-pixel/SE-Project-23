@@ -1727,7 +1727,7 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
           COUNT(DISTINCT a.id)::int as assessments_count,
           COUNT(sub.id)::int as graded_submissions_count
         FROM topics t
-        LEFT JOIN assignments a ON a.topic_id = t.id
+        JOIN assignments a ON a.topic_id = t.id
         LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.status = 'GRADED'
         WHERE t.subject_id = $1
         GROUP BY t.id, t.name

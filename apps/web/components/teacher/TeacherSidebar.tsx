@@ -23,7 +23,15 @@ interface TeacherSidebarProps {
   onLogout?: () => void;
 }
 
-const TEACHER_NAV_ITEMS = [
+interface TeacherNavItem {
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  exact?: boolean;
+  badge?: string;
+}
+
+const TEACHER_NAV_ITEMS: TeacherNavItem[] = [
   {
     label: 'Dashboard',
     href: '/teacher',
@@ -44,7 +52,6 @@ const TEACHER_NAV_ITEMS = [
     label: 'Assignments',
     href: '/teacher/assignments',
     icon: ClipboardList,
-    badge: '12',
   },
   {
     label: 'Student Performance',
