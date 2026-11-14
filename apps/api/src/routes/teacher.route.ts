@@ -534,20 +534,23 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
     const teacherId = await resolveTeacherId(req);
     const { subjectId, academicGroupId, topicName, subtopicName, title, description, files } = req.body;
 
-    if (!subjectId || !topicName || !title) {
+    if (!subjectId) {
       res.status(400).json({
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Subject, topic name, and material title are required.',
+          message: 'Subject is required.',
         },
       });
       return;
     }
 
-    const cleanTopicName = String(topicName).trim();
-    const cleanSubtopicName = subtopicName ? String(subtopicName).trim() : 'General Notes & Study Guides';
-    const cleanTitle = String(title).trim();
+    const cleanTopicName = topicName && String(topicName).trim() ? String(topicName).trim() : 'General';
+    const cleanSubtopicName = subtopicName && String(subtopicName).trim() ? String(subtopicName).trim() : 'General Notes & Study Guides';
+    const fallbackTitle = Array.isArray(files) && files.length > 0 && files[0].fileName 
+      ? String(files[0].fileName).replace(/\.[^/.]+$/, '') 
+      : cleanTopicName;
+    const cleanTitle = title && String(title).trim() ? String(title).trim() : fallbackTitle;
     const cleanDesc = description ? String(description).trim() : '';
 
     // 1. Find or create Topic

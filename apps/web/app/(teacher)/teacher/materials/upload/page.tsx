@@ -153,6 +153,10 @@ function UploadMaterialsContent() {
     if (addedItems.length > 0) {
       setFiles((prev) => [...prev, ...addedItems]);
       setErrorMessage('');
+      if (!materialTitle.trim()) {
+        const cleanName = addedItems[0].name.replace(/\.[^/.]+$/, '');
+        setMaterialTitle(cleanName);
+      }
     }
   };
 
@@ -172,18 +176,11 @@ function UploadMaterialsContent() {
     setErrorMessage('');
     setSuccessMessage('');
 
+    const resolvedTopicName = topicName.trim() || 'General';
+    const resolvedTitle = materialTitle.trim() || (files.length > 0 ? files[0].name.replace(/\.[^/.]+$/, '') : resolvedTopicName);
+
     if (!selectedSubjectId) {
       setErrorMessage('Please select an assigned subject.');
-      return;
-    }
-
-    if (!topicName.trim()) {
-      setErrorMessage('Please enter or select a topic name.');
-      return;
-    }
-
-    if (!materialTitle.trim()) {
-      setErrorMessage('Please provide a title for this learning material.');
       return;
     }
 
@@ -219,9 +216,9 @@ function UploadMaterialsContent() {
       const payload = {
         subjectId: selectedSubjectId,
         academicGroupId: selectedGroupId || null,
-        topicName: topicName.trim(),
+        topicName: resolvedTopicName,
         subtopicName: subtopicName.trim() || 'General Learning Materials',
-        title: materialTitle.trim(),
+        title: resolvedTitle,
         description: description.trim(),
         files: filesWithData,
       };
@@ -391,7 +388,7 @@ function UploadMaterialsContent() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-[#24212D]">
-                  Topic Name <span className="text-red-500">*</span>
+                  Topic Name <span className="text-[11px] font-normal text-[#777386]">(Optional - defaults to General)</span>
                 </label>
                 {existingTopics.length > 0 && (
                   <button
@@ -409,9 +406,8 @@ function UploadMaterialsContent() {
                   type="text"
                   value={topicName}
                   onChange={(e) => setTopicName(e.target.value)}
-                  placeholder="Enter syllabus topic name (e.g. Vectors & Matrices)"
+                  placeholder="e.g. Vectors & Matrices (Optional - defaults to General)"
                   className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
-                  required
                 />
               ) : (
                 <select
@@ -446,15 +442,14 @@ function UploadMaterialsContent() {
             {/* Field: Material / Document Title */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-[#24212D]">
-                Material / Document Title <span className="text-red-500">*</span>
+                Material / Document Title <span className="text-[11px] font-normal text-[#777386]">(Optional - defaults to file name)</span>
               </label>
               <input
                 type="text"
                 value={materialTitle}
                 onChange={(e) => setMaterialTitle(e.target.value)}
-                placeholder="e.g. Theory Notes & Worked Examples"
+                placeholder="e.g. Theory Notes (Optional - defaults to file name)"
                 className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
-                required
               />
             </div>
 
