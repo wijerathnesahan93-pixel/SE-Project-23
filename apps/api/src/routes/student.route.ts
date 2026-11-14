@@ -948,7 +948,7 @@ studentRouter.get('/attendance', async (req: Request, res: Response<APIResponse>
       SELECT 
         date, 
         status, 
-        notes,
+        COALESCE(remarks, '') as notes,
         EXTRACT(DAY FROM date)::int as day_number
       FROM attendance_records
       WHERE student_id = $1 
