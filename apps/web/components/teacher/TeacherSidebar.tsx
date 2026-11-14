@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { TeacherProfile } from './types';
+import { useInstitute } from '@/context/InstituteContext';
 
 interface TeacherSidebarProps {
   teacher?: TeacherProfile;
@@ -80,6 +81,7 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
   onLogout,
 }) => {
   const pathname = usePathname();
+  const { institute } = useInstitute();
 
   const isItemActive = (itemHref: string, exact?: boolean) => {
     if (exact) {
@@ -94,13 +96,26 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
       <div className="flex flex-col">
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
-          <Link href="/teacher" className="flex items-center gap-3 group min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[var(--brand-primary,#7655C9)] flex items-center justify-center text-white shadow-sm shrink-0 group-hover:scale-105 transition-transform">
-              <GraduationCap size={22} className="stroke-[2.2]" />
-            </div>
+          <Link href="/teacher" className="flex items-center gap-3 group min-w-0" suppressHydrationWarning>
+            {institute.logoUrl ? (
+              <div className="h-10 w-10 max-h-[40px] max-w-[40px] flex items-center justify-center shrink-0">
+                <img
+                  src={institute.logoUrl}
+                  alt={institute.name || 'Institute Logo'}
+                  className="w-full h-full object-contain"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-[var(--brand-primary,#7655C9)] flex items-center justify-center text-white shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+                <GraduationCap size={22} className="stroke-[2.2]" />
+              </div>
+            )}
             <div className="flex flex-col min-w-0">
               <span className="text-sm font-bold tracking-tight text-[#24212D] truncate">
-                LPF IntelliLearn
+                {institute.name || 'LPF IntelliLearn'}
               </span>
               <span className="text-[11px] font-semibold text-[var(--brand-primary,#7655C9)] truncate">
                 Teacher Portal
