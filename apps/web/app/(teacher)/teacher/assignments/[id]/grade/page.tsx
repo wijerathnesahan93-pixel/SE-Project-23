@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { getStoredUser, getStoredToken } from '@/lib/auth';
 
 interface SubmissionItem {
   id: string;
@@ -456,7 +456,7 @@ function TeacherEssayMarkingContent() {
                             </span>
                             <div className="min-w-0">
                               <a
-                                href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${sub.id}/download`}
+                                href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${sub.id}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
                                 download={sub.submittedFile.fileName}
                                 onClick={(e) => e.stopPropagation()}
                                 className="text-xs font-bold text-[#1F2937] hover:text-[#6C5CE7] hover:underline truncate block"
@@ -584,7 +584,7 @@ function TeacherEssayMarkingContent() {
                           </div>
                         </div>
                         <a
-                          href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${activeSubmission.id}/download`}
+                          href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${activeSubmission.id}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
                           download={activeSubmission.submittedFile.fileName}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-[#F0EBFA] hover:text-[#6C5CE7] hover:border-[#6C5CE7] transition-all shrink-0 cursor-pointer"
                         >

@@ -517,7 +517,8 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
 // ----------------------------------------------------------------------------
 studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    const rawId = req.params.id;
+    const normalizedId = String(rawId || '').replace(/^asq_/, 'asg_');
     const { studentId, fileName, fileUrl, fileSize, noteText, base64Data } = req.body;
     const targetStudentId = resolveTargetStudentId(req, studentId);
 
@@ -529,10 +530,12 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       return;
     }
 
-    // Verify assignment exists and is published
+    // Verify assignment exists and is published (allow both asg_ and asq_ prefixes)
     const asgRes = await query(`
-      SELECT id, title, assignment_type, deadline FROM assignments WHERE id = $1 AND is_published = true
-    `, [id]);
+      SELECT id, title, assignment_type, deadline 
+      FROM assignments 
+      WHERE (id = $1 OR id = $2) AND is_published = true
+    `, [normalizedId, rawId]);
 
     if (asgRes.rows.length === 0) {
       res.status(404).json({
@@ -543,6 +546,7 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
     }
 
     const assignment = asgRes.rows[0];
+    const realAsgId = assignment.id;
 
     // Enforce server-side deadline verification (SEC-15)
     if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
@@ -580,37 +584,55 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       }
     }
 
-    // Check if submission already exists, otherwise create
+    // Check if submission already exists for this assignment and student
+    const checkSub = await query(`
+      SELECT id, status, current_attempt_number 
+      FROM submissions 
+      WHERE (assignment_id = $1 OR assignment_id = $2) AND student_id = $3
+    `, [realAsgId, rawId, targetStudentId]);
+
     let subId = '';
-    const checkSub = await query(`SELECT id FROM submissions WHERE assignment_id = $1 AND student_id = $2`, [id, targetStudentId]);
+    let attemptNum = 1;
 
     if (checkSub.rows.length > 0) {
       subId = checkSub.rows[0].id;
+
+      // Calculate next attempt number dynamically from submission_versions
+      const maxAttRes = await query(`
+        SELECT COALESCE(MAX(attempt_number), 0) + 1 AS next_attempt 
+        FROM submission_versions 
+        WHERE submission_id = $1
+      `, [subId]);
+
+      attemptNum = parseInt(maxAttRes.rows[0]?.next_attempt, 10) || 2;
+
+      // If resubmitting, update status back to SUBMITTED so teacher can evaluate the new revision
       await query(`
         UPDATE submissions 
-        SET status = 'SUBMITTED', updated_at = NOW() 
+        SET status = 'SUBMITTED', current_attempt_number = $2, final_score = NULL, final_percentage = NULL, updated_at = NOW() 
         WHERE id = $1
-      `, [subId]);
+      `, [subId, attemptNum]);
     } else {
       subId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      attemptNum = 1;
       await query(`
         INSERT INTO submissions (id, assignment_id, student_id, status, current_attempt_number, created_at, updated_at)
         VALUES ($1, $2, $3, 'SUBMITTED', 1, NOW(), NOW())
-      `, [subId, id, targetStudentId]);
+      `, [subId, realAsgId, targetStudentId]);
     }
 
-    // Create submission version
+    // Create submission version with dynamically calculated attemptNum (prevents uq_submission_attempt violation)
     const verId = `ver_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     await query(`
       INSERT INTO submission_versions (id, submission_id, attempt_number, submitted_at, note_text)
-      VALUES ($1, $2, 1, NOW(), $3)
-    `, [verId, subId, String(noteText || '').slice(0, 1000)]);
+      VALUES ($1, $2, $3, NOW(), $4)
+    `, [verId, subId, attemptNum, String(noteText || '').slice(0, 1000)]);
 
     // Create submission file record
     const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     await query(`
-      INSERT INTO submission_files (id, submission_version_id, file_name, file_url, file_size_bytes, mime_type)
-      VALUES ($1, $2, $3, $4, $5, 'application/pdf')
+      INSERT INTO submission_files (id, submission_version_id, file_name, file_url, file_size_bytes, mime_type, uploaded_at)
+      VALUES ($1, $2, $3, $4, $5, 'application/pdf', NOW())
     `, [fileId, verId, cleanFileName, safeUrl, safeSize]);
 
     res.json({
@@ -618,9 +640,75 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       data: {
         submissionId: subId,
         fileName: cleanFileName,
+        attemptNumber: attemptNum,
         submittedAt: new Date().toISOString(),
       },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ----------------------------------------------------------------------------
+// 4.1 Download Student Coursework Submission File
+// ----------------------------------------------------------------------------
+studentRouter.get('/assignments/:id/download', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rawId = req.params.id;
+    const normalizedId = String(rawId || '').replace(/^asq_/, 'asg_');
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+
+    const subRes = await query(`
+      SELECT s.id, s.assignment_id, a.title as asg_title, u.first_name, u.last_name
+      FROM submissions s
+      JOIN assignments a ON s.assignment_id = a.id
+      JOIN users u ON s.student_id = u.id
+      WHERE (s.assignment_id = $1 OR s.assignment_id = $2) AND s.student_id = $3
+    `, [rawId, normalizedId, studentId]);
+
+    if (subRes.rows.length === 0) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Submission not found' } });
+      return;
+    }
+
+    const subId = subRes.rows[0].id;
+    const fileRes = await query(`
+      SELECT sf.file_name, sf.file_url, sf.mime_type
+      FROM submission_versions sv
+      JOIN submission_files sf ON sf.submission_version_id = sv.id
+      WHERE sv.submission_id = $1
+      ORDER BY sv.attempt_number DESC
+      LIMIT 1
+    `, [subId]);
+
+    const studentInfo = subRes.rows[0];
+    const fileName = fileRes.rows[0]?.file_name || `${studentInfo.first_name}_${studentInfo.last_name}_Coursework.pdf`;
+    const cleanFileName = String(fileName).replace(/[^a-zA-Z0-9._\-]/g, '_');
+    const uploadDir = getCourseworkUploadDir();
+
+    const candidates = [
+      path.join(uploadDir, cleanFileName),
+      path.join(uploadDir, fileName),
+      path.resolve(process.cwd(), 'apps/web/public', (fileRes.rows[0]?.file_url || '').replace(/^\//, '')),
+      path.resolve(process.cwd(), '../web/public', (fileRes.rows[0]?.file_url || '').replace(/^\//, '')),
+    ];
+
+    for (const c of candidates) {
+      if (fs.existsSync(c)) {
+        res.download(c, cleanFileName);
+        return;
+      }
+    }
+
+    // Fallback PDF if physical file not on disk
+    const fallbackPdf = generateCourseworkFallbackPdf({
+      studentName: `${studentInfo.first_name} ${studentInfo.last_name}`.trim(),
+      assignmentTitle: studentInfo.asg_title,
+      fileName: cleanFileName,
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${cleanFileName.endsWith('.pdf') ? cleanFileName : cleanFileName + '.pdf'}"`);
+    res.send(fallbackPdf);
   } catch (error) {
     next(error);
   }

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { getStoredUser, getStoredToken } from '@/lib/auth';
 
 interface ResultData {
   assignment: {
@@ -353,7 +353,7 @@ function StudentAssessmentResultContent() {
 
                 <div className="flex items-center gap-2 shrink-0">
                   <a
-                    href={`/api/v1/student/assignments/${assignmentId}/download`}
+                    href={`/api/v1/student/assignments/${assignmentId}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
                     download={submission.submittedFileName || 'Coursework.pdf'}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-[#F4F0FF] hover:text-[#7655C9] hover:border-[#7655C9] transition-all cursor-pointer"
                   >

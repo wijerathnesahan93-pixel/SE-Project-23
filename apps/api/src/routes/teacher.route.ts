@@ -1583,18 +1583,18 @@ teacherRouter.get('/assignments/:id/submissions/:subId/download', async (req: Re
     const cleanFileName = String(fileName).replace(/[^a-zA-Z0-9._\-]/g, '_');
 
     const uploadDir = getCourseworkUploadDir();
-    const filePath = path.join(uploadDir, cleanFileName);
+    const candidates = [
+      path.join(uploadDir, cleanFileName),
+      path.join(uploadDir, fileName),
+      path.resolve(process.cwd(), 'apps/web/public', (fileRes.rows[0]?.file_url || '').replace(/^\//, '')),
+      path.resolve(process.cwd(), '../web/public', (fileRes.rows[0]?.file_url || '').replace(/^\//, '')),
+    ];
 
-    if (fs.existsSync(filePath)) {
-      res.download(filePath, cleanFileName);
-      return;
-    }
-
-    // Also check raw filename if different
-    const rawFilePath = path.join(uploadDir, fileName);
-    if (fs.existsSync(rawFilePath)) {
-      res.download(rawFilePath, cleanFileName);
-      return;
+    for (const c of candidates) {
+      if (fs.existsSync(c)) {
+        res.download(c, cleanFileName);
+        return;
+      }
     }
 
     // Fallback: If physical file missing on disk, generate a valid PDF stream
