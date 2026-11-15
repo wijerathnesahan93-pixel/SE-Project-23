@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   BookOpen,
@@ -82,6 +82,19 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
 }) => {
   const pathname = usePathname();
   const { institute } = useInstitute();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const timer = setTimeout(() => {
+      TEACHER_NAV_ITEMS.forEach((item) => {
+        try {
+          router.prefetch(item.href);
+        } catch {}
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [router]);
 
   const isItemActive = (itemHref: string, exact?: boolean) => {
     if (exact) {
@@ -151,6 +164,11 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
                   key={item.href}
                   href={item.href}
                   prefetch={true}
+                  onMouseEnter={() => {
+                    try {
+                      router.prefetch(item.href);
+                    } catch {}
+                  }}
                   onClick={onCloseMobile}
                   className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                     active

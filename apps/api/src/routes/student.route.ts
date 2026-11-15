@@ -1133,6 +1133,25 @@ studentRouter.get('/attendance', async (req: Request, res: Response<APIResponse>
     const totalDays = summary.total_records || 1;
     const rate = Math.round(((summary.present_count + summary.excused_count) / totalDays) * 100);
 
+    // Fetch Student Digital QR Badge metadata
+    const studentBadgeRes = await query(`
+      SELECT 
+        u.id, 
+        u.first_name, 
+        u.last_name, 
+        u.email,
+        COALESCE(m.rfid_card_uid, 'QR-2026-ST-' || UPPER(SUBSTRING(u.id, 5, 8))) as rfid_card_uid,
+        COALESCE(ag.custom_name, 'Cambridge Secondary') as class_name,
+        COALESCE(al.custom_name, 'Cambridge International') as level_name
+      FROM users u
+      LEFT JOIN attendance_student_mappings m ON m.student_id = u.id AND m.is_active = true
+      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+      LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+      WHERE u.id = $1
+      LIMIT 1
+    `, [studentId]);
+
     res.json({
       success: true,
       data: {
@@ -1146,6 +1165,7 @@ studentRouter.get('/attendance', async (req: Request, res: Response<APIResponse>
           attendanceRate: rate,
           statusLabel: rate >= 80 ? 'CAIE Qualified (>=80%)' : 'Attendance Advisory Required',
         },
+        studentBadge: studentBadgeRes.rows[0] || null,
       },
     });
   } catch (error) {

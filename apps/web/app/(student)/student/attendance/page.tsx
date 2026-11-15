@@ -4,8 +4,9 @@ import React, { useState, useEffect } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  QrCode,
 } from 'lucide-react';
-import { StudentHeader, StudentProfile } from '@/components/student';
+import { StudentHeader, StudentProfile, StudentDigitalIdModal } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
 
@@ -30,6 +31,8 @@ export default function StudentAttendancePage() {
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth()); // 0-indexed
   const [searchQuery, setSearchQuery] = useState('');
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [studentBadge, setStudentBadge] = useState<any>(null);
 
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
@@ -76,6 +79,17 @@ export default function StudentAttendancePage() {
             if (r.day_number) map[r.day_number] = r.status;
           });
           setAttendanceRecords(map);
+          if (res.data.studentBadge) {
+            setStudentBadge({
+              id: res.data.studentBadge.id,
+              fullName: `${res.data.studentBadge.first_name || ''} ${res.data.studentBadge.last_name || ''}`.trim(),
+              studentCode: `LPF-ST-${res.data.studentBadge.id.substring(Math.max(0, res.data.studentBadge.id.length - 4)).toUpperCase()}`,
+              email: res.data.studentBadge.email,
+              className: res.data.studentBadge.class_name,
+              levelName: res.data.studentBadge.level_name,
+              rfidCardUid: res.data.studentBadge.rfid_card_uid,
+            });
+          }
           if (res.data.summary) {
             setSummaryStats({
               present: res.data.summary.presentCount || 0,
@@ -175,14 +189,24 @@ export default function StudentAttendancePage() {
       />
 
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-        {/* Page Title - Clean & Minimalist (Figma 1:1) */}
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2937] tracking-tight">
-            My Attendance
-          </h1>
-          <p className="text-xs sm:text-sm text-[#6B7280] mt-1">
-            View your monthly attendance calendar and simple day-by-day status.
-          </p>
+        {/* Page Title & View Digital ID Action */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2937] tracking-tight">
+              My Attendance
+            </h1>
+            <p className="text-xs sm:text-sm text-[#6B7280] mt-1">
+              View your monthly attendance calendar and simple day-by-day status.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsQrModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:bg-[#6344B5] transition-all shadow-xs cursor-pointer self-start sm:self-auto shrink-0"
+          >
+            <QrCode size={16} />
+            <span>View My Digital ID / Attendance QR</span>
+          </button>
         </div>
 
         {/* Main Attendance Calendar Card (Hero) */}
@@ -330,6 +354,20 @@ export default function StudentAttendancePage() {
             Certified attendance totals will appear on your official printed Term Academic Report.
           </p>
         </div>
+
+        {/* Digital ID Pass / Attendance QR Modal */}
+        <StudentDigitalIdModal
+          isOpen={isQrModalOpen}
+          onClose={() => setIsQrModalOpen(false)}
+          student={studentBadge || {
+            id: student.id,
+            fullName: student.fullName,
+            studentCode: student.studentCode,
+            email: student.email,
+            className: student.academicGroup || 'Year 12-A (AL)',
+            rfidCardUid: 'QR-2026-ST-5577-0QA',
+          }}
+        />
       </main>
     </>
   );

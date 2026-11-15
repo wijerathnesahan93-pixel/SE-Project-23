@@ -1,7 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { getCachedApiResponse, setCachedApiResponse, fetchAPI } from '@/lib/api';
 import {
   LayoutDashboard,
   Users,
@@ -38,6 +40,41 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   onLogout,
 }) => {
   const { institute } = useInstitute();
+  const router = useRouter();
+
+  // Background router pre-warming & idle API cache warmer:
+  // Pre-compiles Next.js routes and pre-fetches API data in the background so the first click is instant!
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const prefetchTimer = setTimeout(() => {
+      navItems.forEach((item) => {
+        try {
+          router.prefetch(item.href);
+        } catch {}
+      });
+    }, 400);
+
+    const idleApiTimer = setTimeout(() => {
+      const neededApis = ['/admin/users', '/admin/classes', '/admin/subjects'];
+      neededApis.forEach((endpoint) => {
+        if (!getCachedApiResponse(endpoint)) {
+          fetchAPI(endpoint)
+            .then((res) => {
+              if (res && res.success && res.data) {
+                setCachedApiResponse(endpoint, res);
+              }
+            })
+            .catch(() => {});
+        }
+      });
+    }, 1200);
+
+    return () => {
+      clearTimeout(prefetchTimer);
+      clearTimeout(idleApiTimer);
+    };
+  }, [navItems, router]);
   const getNavIcon = (iconName: string, isActive?: boolean) => {
     const iconProps = {
       size: 18,
@@ -140,6 +177,11 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 key={item.id}
                 href={item.href}
                 prefetch={true}
+                onMouseEnter={() => {
+                  try {
+                    router.prefetch(item.href);
+                  } catch {}
+                }}
                 onClick={onCloseMobile}
                 className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-[12.5px] font-medium leading-snug transition-colors ${
                   isActive
