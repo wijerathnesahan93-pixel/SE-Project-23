@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS institute_settings (
 CREATE TABLE IF NOT EXISTS academic_years (
     id VARCHAR(36) PRIMARY KEY,
     year_name VARCHAR(50) NOT NULL UNIQUE,
+    start_date DATE,
+    end_date DATE,
     is_active BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -116,18 +118,43 @@ CREATE TABLE IF NOT EXISTS academic_weeks (
     CONSTRAINT uq_term_week UNIQUE (academic_term_id, week_number)
 );
 
--- Academic Levels (US-014: Custom academy level names, e.g. "Grade 10", "A/L Section")
+-- Academic Categories (Official Cambridge Education Stages & Programmes)
+CREATE TABLE IF NOT EXISTS academic_categories (
+    id VARCHAR(36) PRIMARY KEY,
+    name VARCHAR(150) NOT NULL UNIQUE,
+    cambridge_stage VARCHAR(50) NOT NULL CHECK (cambridge_stage IN ('EARLY_YEARS', 'PRIMARY', 'LOWER_SECONDARY', 'UPPER_SECONDARY', 'ADVANCED')),
+    qualification VARCHAR(100) NOT NULL,
+    age_range VARCHAR(50),
+    description TEXT,
+    sort_order INT NOT NULL DEFAULT 1,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Academic Levels (Custom academy level names, e.g. "Grade 10", "A/L Section", linked to Cambridge Category)
 CREATE TABLE IF NOT EXISTS academic_levels (
     id VARCHAR(36) PRIMARY KEY,
+    category_id VARCHAR(36) REFERENCES academic_categories(id) ON DELETE SET NULL,
     custom_name VARCHAR(100) NOT NULL UNIQUE,
+    display_name VARCHAR(150),
+    description TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Academic Groups (US-014, US-015: Custom academy group names, e.g. "10-A", "Bio-1")
+-- Academic Groups (Custom academy group/cohort names, e.g. "Year 10-A", "Bio-1")
 CREATE TABLE IF NOT EXISTS academic_groups (
     id VARCHAR(36) PRIMARY KEY,
     academic_level_id VARCHAR(36) NOT NULL REFERENCES academic_levels(id) ON DELETE CASCADE,
     custom_name VARCHAR(100) NOT NULL,
+    class_code VARCHAR(50),
+    stream VARCHAR(100),
+    badge_color VARCHAR(30),
+    cambridge_stage VARCHAR(50),
+    year_group VARCHAR(100),
+    description TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_level_group UNIQUE (academic_level_id, custom_name)
 );
@@ -143,26 +170,32 @@ CREATE TABLE IF NOT EXISTS student_group_assignments (
     CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id)
 );
 
--- Subjects (US-016)
+-- Subjects (US-016: Reusable Cambridge Syllabus & Academy Subjects)
 CREATE TABLE IF NOT EXISTS subjects (
     id VARCHAR(36) PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
     code VARCHAR(50) NOT NULL UNIQUE,
     description TEXT,
+    exam_board VARCHAR(50) DEFAULT 'CAIE',
+    key_stage VARCHAR(50),
+    pathway VARCHAR(100),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Student Subject Enrollments (US-017, US-024, US-080)
+-- Student Subject Enrollments (US-017, US-024, US-080: Supports withdrawal with historical record preservation)
 CREATE TABLE IF NOT EXISTS subject_enrollments (
     id VARCHAR(36) PRIMARY KEY,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'WITHDRAWN')),
+    withdrawn_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_student_subject_year UNIQUE (student_id, subject_id, academic_year_id)
 );
 
--- Teacher Assignments (US-018, US-027)
+-- Teacher Assignments (US-018, US-027: Multi-teacher support per subject & group)
 CREATE TABLE IF NOT EXISTS teacher_assignments (
     id VARCHAR(36) PRIMARY KEY,
     teacher_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE,
@@ -170,7 +203,7 @@ CREATE TABLE IF NOT EXISTS teacher_assignments (
     academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_class_subject_year UNIQUE (academic_group_id, subject_id, academic_year_id)
+    CONSTRAINT uq_class_subject_teacher_year UNIQUE (academic_group_id, subject_id, academic_year_id, teacher_id)
 );
 
 -- ------------------------------------------------------------------------------

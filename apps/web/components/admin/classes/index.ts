@@ -16,3 +16,7 @@ export * from './DeleteClassModal';
 export * from './UnmapStudentModal';
 export * from './AddClassSubjectModal';
 export * from './AssignClassTeacherModal';
+export * from './CategoriesTab';
+export * from './SubjectsTab';
+export * from './EnrollmentsTab';
+export * from './CalendarTab';

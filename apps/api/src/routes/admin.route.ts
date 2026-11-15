@@ -783,6 +783,664 @@ adminRouter.delete('/users/:id', async (req: Request, res: Response, next: NextF
 });
 
 // ============================================================================
+// CAMBRIDGE ACADEMIC STRUCTURE ENDPOINTS (STRICTLY CONFIGURED FOR CAMBRIDGE PATHWAY)
+// 1. Academic Categories (Cambridge Stages & Programmes)
+// 2. Academic Levels (Custom Academy Levels associated to Categories)
+// 3. Subjects Catalog (CAIE Syllabus Codes & Active Status)
+// 4. Student Enrollments & Historical Withdrawal
+// 5. Academic Calendar (Years, Terms & Active Session Switches)
+// ============================================================================
+
+// 1a. GET /api/v1/admin/academic-categories
+adminRouter.get('/academic-categories', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await query(`
+      SELECT 
+        c.id,
+        c.name,
+        c.cambridge_stage,
+        c.qualification,
+        c.age_range,
+        c.description,
+        c.sort_order,
+        c.is_active,
+        c.created_at,
+        c.updated_at,
+        COUNT(DISTINCT l.id)::int as levels_count,
+        COUNT(DISTINCT g.id)::int as groups_count
+      FROM academic_categories c
+      LEFT JOIN academic_levels l ON l.category_id = c.id
+      LEFT JOIN academic_groups g ON g.academic_level_id = l.id
+      GROUP BY c.id
+      ORDER BY c.sort_order ASC, c.name ASC;
+    `);
+
+    res.json({
+      success: true,
+      data: { categories: result.rows },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 1b. POST /api/v1/admin/academic-categories
+adminRouter.post('/academic-categories', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { name, cambridgeStage, qualification, ageRange, description } = req.body;
+    if (!name || !name.trim() || !cambridgeStage || !qualification) {
+      res.status(400).json({
+        success: false,
+        error: { message: 'Category Name, Cambridge Stage, and Qualification are required.' },
+      });
+      return;
+    }
+
+    const validStages = ['EARLY_YEARS', 'PRIMARY', 'LOWER_SECONDARY', 'UPPER_SECONDARY', 'ADVANCED'];
+    if (!validStages.includes(cambridgeStage)) {
+      res.status(400).json({
+        success: false,
+        error: { message: `Invalid Cambridge Stage. Must be one of: ${validStages.join(', ')}` },
+      });
+      return;
+    }
+
+    const id = `cat_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const result = await query(`
+      INSERT INTO academic_categories (id, name, cambridge_stage, qualification, age_range, description, sort_order, is_active)
+      VALUES ($1, $2, $3, $4, $5, $6, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM academic_categories), true)
+      RETURNING *;
+    `, [id, name.trim(), cambridgeStage, qualification.trim(), ageRange?.trim() || null, description?.trim() || null]);
+
+    res.status(201).json({
+      success: true,
+      message: 'Academic category created successfully.',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 1c. PUT /api/v1/admin/academic-categories/:id
+adminRouter.put('/academic-categories/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { name, cambridgeStage, qualification, ageRange, description } = req.body;
+    if (!name || !name.trim()) {
+      res.status(400).json({ success: false, error: { message: 'Category Name is required.' } });
+      return;
+    }
+
+    const result = await query(`
+      UPDATE academic_categories
+      SET name = $1,
+          cambridge_stage = COALESCE($2, cambridge_stage),
+          qualification = COALESCE($3, qualification),
+          age_range = $4,
+          description = $5,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = $6
+      RETURNING *;
+    `, [name.trim(), cambridgeStage, qualification, ageRange?.trim() || null, description?.trim() || null, id]);
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Academic category not found.' } });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: 'Academic category updated successfully.',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 1d. PATCH /api/v1/admin/academic-categories/:id/status
+adminRouter.patch('/academic-categories/:id/status', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { isActive } = req.body;
+    if (typeof isActive !== 'boolean') {
+      res.status(400).json({ success: false, error: { message: 'isActive boolean is required.' } });
+      return;
+    }
+
+    const result = await query(`
+      UPDATE academic_categories
+      SET is_active = $1, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $2
+      RETURNING *;
+    `, [isActive, id]);
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Academic category not found.' } });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: `Category ${isActive ? 'activated' : 'deactivated'} successfully.`,
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2a. GET /api/v1/admin/academic-levels
+adminRouter.get('/academic-levels', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await query(`
+      SELECT 
+        l.id,
+        l.custom_name,
+        COALESCE(l.display_name, l.custom_name) as display_name,
+        l.description,
+        l.is_active,
+        l.category_id,
+        l.created_at,
+        c.name as category_name,
+        c.cambridge_stage,
+        c.qualification,
+        COUNT(DISTINCT g.id)::int as groups_count,
+        COUNT(DISTINCT sga.student_id)::int as enrolled_students_count
+      FROM academic_levels l
+      LEFT JOIN academic_categories c ON c.id = l.category_id
+      LEFT JOIN academic_groups g ON g.academic_level_id = l.id
+      LEFT JOIN student_group_assignments sga ON sga.academic_group_id = g.id AND sga.is_active = true
+      GROUP BY l.id, c.id
+      ORDER BY c.sort_order ASC NULLS LAST, l.custom_name ASC;
+    `);
+
+    res.json({
+      success: true,
+      data: { levels: result.rows },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2b. POST /api/v1/admin/academic-levels
+adminRouter.post('/academic-levels', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { customName, categoryId, displayName, description } = req.body;
+    if (!customName || !customName.trim()) {
+      res.status(400).json({ success: false, error: { message: 'Custom Level Name is required.' } });
+      return;
+    }
+
+    const check = await query(`SELECT id FROM academic_levels WHERE LOWER(custom_name) = LOWER($1)`, [customName.trim()]);
+    if (check.rows.length > 0) {
+      res.status(409).json({ success: false, error: { message: `Academic level '${customName}' already exists.` } });
+      return;
+    }
+
+    const id = `lvl_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const result = await query(`
+      INSERT INTO academic_levels (id, custom_name, category_id, display_name, description, is_active)
+      VALUES ($1, $2, $3, $4, $5, true)
+      RETURNING *;
+    `, [id, customName.trim(), categoryId || null, displayName?.trim() || customName.trim(), description?.trim() || null]);
+
+    res.status(201).json({
+      success: true,
+      message: 'Academic level created successfully.',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2c. PUT /api/v1/admin/academic-levels/:id
+adminRouter.put('/academic-levels/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { customName, categoryId, displayName, description } = req.body;
+    if (!customName || !customName.trim()) {
+      res.status(400).json({ success: false, error: { message: 'Custom Level Name is required.' } });
+      return;
+    }
+
+    const result = await query(`
+      UPDATE academic_levels
+      SET custom_name = $1,
+          category_id = $2,
+          display_name = $3,
+          description = $4
+      WHERE id = $5
+      RETURNING *;
+    `, [customName.trim(), categoryId || null, displayName?.trim() || customName.trim(), description?.trim() || null, id]);
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Academic level not found.' } });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: 'Academic level updated successfully.',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2d. PATCH /api/v1/admin/academic-levels/:id/status
+adminRouter.patch('/academic-levels/:id/status', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { isActive } = req.body;
+    if (typeof isActive !== 'boolean') {
+      res.status(400).json({ success: false, error: { message: 'isActive boolean is required.' } });
+      return;
+    }
+
+    const result = await query(`
+      UPDATE academic_levels
+      SET is_active = $1
+      WHERE id = $2
+      RETURNING *;
+    `, [isActive, id]);
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Academic level not found.' } });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: `Level ${isActive ? 'activated' : 'deactivated'} successfully.`,
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 3a. PATCH /api/v1/admin/subjects/:id/status
+adminRouter.patch('/subjects/:id/status', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { isActive } = req.body;
+    if (typeof isActive !== 'boolean') {
+      res.status(400).json({ success: false, error: { message: 'isActive boolean is required.' } });
+      return;
+    }
+
+    const result = await query(`
+      UPDATE subjects
+      SET is_active = $1
+      WHERE id = $2
+      RETURNING *;
+    `, [isActive, id]);
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Subject not found.' } });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: `Subject ${isActive ? 'activated' : 'deactivated'} successfully.`,
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 3b. GET /api/v1/admin/subjects/:id/enrollments
+adminRouter.get('/subjects/:id/enrollments', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id: subjectId } = req.params;
+
+    const [subjInfo, studentsRes, teachersRes] = await Promise.all([
+      query(`SELECT id, name, code, key_stage, exam_board, is_active FROM subjects WHERE id = $1`, [subjectId]),
+      query(`
+        SELECT 
+          u.id as student_id,
+          u.first_name,
+          u.last_name,
+          u.email,
+          se.status as enrollment_status,
+          se.created_at as enrolled_at,
+          se.withdrawn_at,
+          COALESCE(g.custom_name, 'Unassigned Cohort') as cohort_name,
+          COALESCE(l.custom_name, 'General Level') as level_name
+        FROM subject_enrollments se
+        JOIN users u ON u.id = se.student_id
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups g ON g.id = sga.academic_group_id
+        LEFT JOIN academic_levels l ON l.id = g.academic_level_id
+        WHERE se.subject_id = $1
+        ORDER BY se.status ASC, u.first_name ASC;
+      `, [subjectId]),
+      query(`
+        SELECT 
+          ta.id as assignment_id,
+          ta.academic_group_id,
+          u.id as teacher_id,
+          CONCAT(u.first_name, ' ', u.last_name) as teacher_name,
+          u.email as teacher_email,
+          g.custom_name as class_cohort_name
+        FROM teacher_assignments ta
+        LEFT JOIN users u ON u.id = ta.teacher_id
+        LEFT JOIN academic_groups g ON g.id = ta.academic_group_id
+        WHERE ta.subject_id = $1
+        ORDER BY g.custom_name ASC;
+      `, [subjectId]),
+    ]);
+
+    if (subjInfo.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Subject not found.' } });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        subject: subjInfo.rows[0],
+        students: studentsRes.rows,
+        teachers: teachersRes.rows,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 4a. GET /api/v1/admin/enrollments
+adminRouter.get('/enrollments', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { subjectId, classId, status, search } = req.query;
+    let sql = `
+      SELECT 
+        se.id,
+        se.student_id,
+        se.subject_id,
+        se.academic_year_id,
+        se.status,
+        se.withdrawn_at,
+        se.created_at,
+        u.first_name,
+        u.last_name,
+        u.email,
+        s.name as subject_name,
+        s.code as subject_code,
+        s.key_stage,
+        g.id as class_id,
+        g.custom_name as class_name,
+        ay.year_name
+      FROM subject_enrollments se
+      JOIN users u ON u.id = se.student_id
+      JOIN subjects s ON s.id = se.subject_id
+      LEFT JOIN academic_years ay ON ay.id = se.academic_year_id
+      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+      LEFT JOIN academic_groups g ON g.id = sga.academic_group_id
+      WHERE 1=1
+    `;
+    const params: any[] = [];
+    if (subjectId) {
+      params.push(subjectId);
+      sql += ` AND se.subject_id = $${params.length}`;
+    }
+    if (classId) {
+      params.push(classId);
+      sql += ` AND g.id = $${params.length}`;
+    }
+    if (status) {
+      params.push(status);
+      sql += ` AND se.status = $${params.length}`;
+    }
+    if (search) {
+      params.push(`%${search}%`);
+      sql += ` AND (u.first_name ILIKE $${params.length} OR u.last_name ILIKE $${params.length} OR u.email ILIKE $${params.length} OR s.name ILIKE $${params.length})`;
+    }
+    sql += ` ORDER BY se.created_at DESC;`;
+
+    const result = await query(sql, params);
+    res.json({
+      success: true,
+      data: { enrollments: result.rows },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 4b. POST /api/v1/admin/enrollments/enrol
+adminRouter.post('/enrollments/enrol', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { studentId, subjectId } = req.body;
+    if (!studentId || !subjectId) {
+      res.status(400).json({ success: false, error: { message: 'studentId and subjectId are required.' } });
+      return;
+    }
+
+    const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
+    const yearId = yrRes.rows[0]?.id || 'ay_2026';
+    const id = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    // Upsert or reactivate with status ACTIVE
+    await query(`
+      INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, status, withdrawn_at)
+      VALUES ($1, $2, $3, $4, 'ACTIVE', NULL)
+      ON CONFLICT (student_id, subject_id, academic_year_id)
+      DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL;
+    `, [id, studentId, subjectId, yearId]);
+
+    res.status(201).json({
+      success: true,
+      message: 'Student enrolled in subject successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 4c. POST /api/v1/admin/enrollments/withdraw
+adminRouter.post('/enrollments/withdraw', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { studentId, subjectId } = req.body;
+    if (!studentId || !subjectId) {
+      res.status(400).json({ success: false, error: { message: 'studentId and subjectId are required.' } });
+      return;
+    }
+
+    await query(`
+      UPDATE subject_enrollments
+      SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
+      WHERE student_id = $1 AND subject_id = $2;
+    `, [studentId, subjectId]);
+
+    res.json({
+      success: true,
+      message: 'Student withdrawn from subject. Historical academic records and past marks preserved.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5a. GET /api/v1/admin/academic-calendar
+adminRouter.get('/academic-calendar', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const yearsRes = await query(`
+      SELECT 
+        y.id,
+        y.year_name,
+        TO_CHAR(y.start_date, 'YYYY-MM-DD') as start_date,
+        TO_CHAR(y.end_date, 'YYYY-MM-DD') as end_date,
+        y.is_active,
+        y.created_at,
+        COUNT(t.id)::int as terms_count
+      FROM academic_years y
+      LEFT JOIN academic_terms t ON t.academic_year_id = y.id
+      GROUP BY y.id
+      ORDER BY y.created_at DESC;
+    `);
+
+    const termsRes = await query(`
+      SELECT 
+        t.id,
+        t.academic_year_id,
+        t.name,
+        TO_CHAR(t.start_date, 'YYYY-MM-DD') as start_date,
+        TO_CHAR(t.end_date, 'YYYY-MM-DD') as end_date,
+        t.status,
+        t.cycle_code,
+        t.date_note,
+        t.is_current_session,
+        y.year_name
+      FROM academic_terms t
+      JOIN academic_years y ON y.id = t.academic_year_id
+      ORDER BY t.start_date ASC;
+    `);
+
+    res.json({
+      success: true,
+      data: {
+        academicYears: yearsRes.rows,
+        terms: termsRes.rows,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5b. POST /api/v1/admin/academic-years
+adminRouter.post('/academic-years', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { yearName, startDate, endDate } = req.body;
+    if (!yearName || !startDate || !endDate) {
+      res.status(400).json({ success: false, error: { message: 'Year name, start date, and end date are required.' } });
+      return;
+    }
+
+    if (new Date(startDate) >= new Date(endDate)) {
+      res.status(400).json({ success: false, error: { message: 'Start date must be before end date.' } });
+      return;
+    }
+
+    const id = `ay_${Date.now().toString(36)}`;
+    const result = await query(`
+      INSERT INTO academic_years (id, year_name, start_date, end_date, is_active)
+      VALUES ($1, $2, $3, $4, false)
+      RETURNING *;
+    `, [id, yearName.trim(), startDate, endDate]);
+
+    res.status(201).json({
+      success: true,
+      message: 'Academic year created successfully.',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5c. PATCH /api/v1/admin/academic-years/:id/active
+adminRouter.patch('/academic-years/:id/active', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await query(`UPDATE academic_years SET is_active = (id = $1);`, [id]);
+    await query(`UPDATE institute_settings SET active_academic_year_id = $1;`, [id]);
+
+    res.json({
+      success: true,
+      message: 'Active academic year updated successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5d. POST /api/v1/admin/academic-years/:id/terms
+adminRouter.post('/academic-years/:id/terms', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id: academicYearId } = req.params;
+    const { name, startDate, endDate, cycleCode, dateNote } = req.body;
+
+    if (!name || !startDate || !endDate) {
+      res.status(400).json({ success: false, error: { message: 'Term name, start date, and end date are required.' } });
+      return;
+    }
+
+    if (new Date(startDate) >= new Date(endDate)) {
+      res.status(400).json({ success: false, error: { message: 'Start date must be before end date.' } });
+      return;
+    }
+
+    // Check year boundaries
+    const yrCheck = await query(`SELECT start_date, end_date FROM academic_years WHERE id = $1`, [academicYearId]);
+    if (yrCheck.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Academic year not found.' } });
+      return;
+    }
+
+    // Check for overlap within the same academic year
+    const overlapCheck = await query(`
+      SELECT name FROM academic_terms
+      WHERE academic_year_id = $1
+        AND (
+          (start_date <= $2 AND end_date >= $2)
+          OR (start_date <= $3 AND end_date >= $3)
+          OR (start_date >= $2 AND end_date <= $3)
+        )
+      LIMIT 1;
+    `, [academicYearId, startDate, endDate]);
+
+    if (overlapCheck.rows.length > 0) {
+      res.status(400).json({
+        success: false,
+        error: { message: `Term dates overlap with existing term: '${overlapCheck.rows[0].name}'.` },
+      });
+      return;
+    }
+
+    const termId = `term_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const result = await query(`
+      INSERT INTO academic_terms (id, academic_year_id, name, start_date, end_date, cycle_code, date_note, status, is_current_session)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, 'upcoming', false)
+      RETURNING *;
+    `, [termId, academicYearId, name.trim(), startDate, endDate, cycleCode || null, dateNote || null]);
+
+    res.status(201).json({
+      success: true,
+      message: 'Academic term created successfully.',
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5e. PATCH /api/v1/admin/academic-terms/:id/active
+adminRouter.patch('/academic-terms/:id/active', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await query(`UPDATE academic_terms SET is_current_session = (id = $1);`, [id]);
+    await query(`UPDATE academic_terms SET status = 'in-progress' WHERE id = $1;`, [id]);
+
+    res.json({
+      success: true,
+      message: 'Active academic term session updated successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+
+// ============================================================================
 // 7. GET /api/v1/admin/classes
 // Fetch all class cohorts with academic terms and enrolled student rosters
 // ============================================================================

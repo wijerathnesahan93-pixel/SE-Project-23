@@ -908,18 +908,20 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
         (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
       FROM subjects s
       INNER JOIN (
-        -- 1. Direct enrollments for this student
+        -- 1. Direct active enrollments for this student
         SELECT se.subject_id, NULL::varchar as group_id
         FROM subject_enrollments se
-        WHERE se.student_id = $1
+        WHERE se.student_id = $1 AND se.status = 'ACTIVE'
         
         UNION
         
-        -- 2. Subjects assigned to student's active class cohort / academic group
+        -- 2. Subjects assigned to student's active class cohort, provided not withdrawn
         SELECT ta.subject_id, sga.academic_group_id as group_id
         FROM student_group_assignments sga
         JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
         WHERE sga.student_id = $1 AND sga.is_active = true
+          AND (se.status IS NULL OR se.status = 'ACTIVE')
       ) enr ON enr.subject_id = s.id
       LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
       LEFT JOIN users u ON u.id = ta.teacher_id
@@ -1053,18 +1055,20 @@ studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
         (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
       FROM subjects s
       INNER JOIN (
-        -- 1. Direct enrollments for this student
+        -- 1. Direct active enrollments for this student
         SELECT se.subject_id, NULL::varchar as group_id
         FROM subject_enrollments se
-        WHERE se.student_id = $1
+        WHERE se.student_id = $1 AND se.status = 'ACTIVE'
         
         UNION
         
-        -- 2. Subjects assigned to student's active class cohort / academic group
+        -- 2. Subjects assigned to student's active class cohort, provided not withdrawn
         SELECT ta.subject_id, sga.academic_group_id as group_id
         FROM student_group_assignments sga
         JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
         WHERE sga.student_id = $1 AND sga.is_active = true
+          AND (se.status IS NULL OR se.status = 'ACTIVE')
       ) enr ON enr.subject_id = s.id
       LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
       LEFT JOIN users u ON u.id = ta.teacher_id
@@ -1381,11 +1385,13 @@ studentRouter.get('/subjects/:id/weeks', async (req: Request, res: Response<APIR
 
     // Verify enrollment
     const enrollmentCheck = await query(`
-      SELECT 1 FROM subject_enrollments WHERE student_id = $1 AND subject_id = $2
+      SELECT 1 FROM subject_enrollments WHERE student_id = $1 AND subject_id = $2 AND status = 'ACTIVE'
       UNION
       SELECT 1 FROM student_group_assignments sga
       JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+      LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = $2
       WHERE sga.student_id = $1 AND sga.is_active = true AND ta.subject_id = $2
+        AND (se.status IS NULL OR se.status = 'ACTIVE')
       LIMIT 1;
     `, [studentId, subjectId]);
 
@@ -1442,11 +1448,13 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
 
     // Verify enrollment strictly (TC-SSM-05)
     const enrollmentCheck = await query(`
-      SELECT 1 FROM subject_enrollments WHERE student_id = $1 AND subject_id = $2
+      SELECT 1 FROM subject_enrollments WHERE student_id = $1 AND subject_id = $2 AND status = 'ACTIVE'
       UNION
       SELECT 1 FROM student_group_assignments sga
       JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+      LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = $2
       WHERE sga.student_id = $1 AND sga.is_active = true AND ta.subject_id = $2
+        AND (se.status IS NULL OR se.status = 'ACTIVE')
       LIMIT 1;
     `, [studentId, subjectId]);
 

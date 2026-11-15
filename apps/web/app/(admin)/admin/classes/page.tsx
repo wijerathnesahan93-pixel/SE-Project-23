@@ -40,6 +40,7 @@ export default function AdminClassesPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cohorts, setCohorts] = useState<ClassCohort[]>([]);
   const [selectedCohortId, setSelectedCohortId] = useState<string>('');
+  const [academicTab, setAcademicTab] = useState<'cohorts' | 'categories' | 'subjects' | 'enrollments' | 'calendar'>('cohorts');
 
   const handleLogout = async () => {
     try {
