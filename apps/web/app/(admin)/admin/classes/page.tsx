@@ -31,6 +31,7 @@ import {
   AddClassSubjectModal,
   AssignClassTeacherModal,
 } from '@/components/admin/classes';
+import { TeacherOption } from '@/components/admin/classes/teacher-suitability';
 import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
 
 const LOCAL_STORAGE_KEY = 'lms_classes_cohorts_v1';
@@ -55,7 +56,7 @@ export default function AdminClassesPage() {
   // Auxiliary data
   const [systemStudents, setSystemStudents] = useState<EnrolledStudent[]>([]);
   const [allCambridgeSubjects, setAllCambridgeSubjects] = useState<any[]>([]);
-  const [allTeachers, setAllTeachers] = useState<{ id: string; name: string; email: string }[]>([]);
+  const [allTeachers, setAllTeachers] = useState<TeacherOption[]>([]);
 
   // Class modals state
   const [isCreateClassOpen, setIsCreateClassOpen] = useState(false);

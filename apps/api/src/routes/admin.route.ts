@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { USER_ROLES } from '@lpf/shared';
 import { pool, query } from '../db/index';
 import { requireAuth, requireRole } from '../middleware/auth.middleware';
+import { checkTeacherSuitability } from '../lib/teacher-suitability';
 
 export const adminRouter = Router();
 
@@ -163,6 +164,7 @@ adminRouter.get('/users-init-data', async (req: Request, res: Response, next: Ne
       query(`
         SELECT 
           u.id, u.email, u.first_name, u.last_name, u.role, u.is_active, u.created_at,
+          u.specialization_subject_id,
           rfid.rfid_card_uid, ag.custom_name as group_name, al.custom_name as level_name,
           s_spec.name as specialization_name, s_spec.code as specialization_code,
           (
@@ -262,6 +264,9 @@ adminRouter.get('/users-init-data', async (req: Request, res: Response, next: Ne
         allocationPrimary: allocPrimary,
         allocationSecondary: allocSecondary,
         createdAt: u.created_at,
+        specializationSubjectId: u.specialization_subject_id || null,
+        specializationName: u.specialization_name || null,
+        specializationCode: u.specialization_code || null,
         avatarBg: u.role === 'STUDENT' ? 'purple' : u.role === 'TEACHER' ? 'amber' : u.role === 'PARENT' ? 'emerald' : 'indigo',
         initials: `${u.first_name?.[0] || ''}${u.last_name?.[0] || ''}`.toUpperCase(),
       };
@@ -329,6 +334,7 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
           WHERE psl.parent_id = u.id
           LIMIT 1
         ) as linked_child_name,
+        u.specialization_subject_id,
         s_spec.name as specialization_name,
         s_spec.code as specialization_code
       FROM users u
@@ -438,6 +444,9 @@ adminRouter.get('/users', async (req: Request, res: Response, next: NextFunction
         allocationPrimary: allocPrimary,
         allocationSecondary: allocSecondary,
         status: u.is_active ? 'ACTIVE' : 'INACTIVE',
+        specializationSubjectId: u.specialization_subject_id || null,
+        specializationName: u.specialization_name || null,
+        specializationCode: u.specialization_code || null,
         rfidUid: u.rfid_card_uid,
         createdAt: u.created_at,
       };
@@ -2422,6 +2431,96 @@ adminRouter.post('/classes/:id/subjects', async (req: Request, res: Response, ne
       return;
     }
 
+    // 1. Fetch cohort details
+    const grpRes = await query(`
+      SELECT id, custom_name, cambridge_stage FROM academic_groups WHERE id = $1
+    `, [academic_group_id]);
+
+    if (grpRes.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Class cohort not found.' } });
+      return;
+    }
+    const cohort = grpRes.rows[0];
+
+    // 2. Fetch subject details
+    const sbjRes = await query(`
+      SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = $1
+    `, [subjectId]);
+
+    if (sbjRes.rows.length === 0) {
+      res.status(404).json({ success: false, error: { message: 'Subject not found.' } });
+      return;
+    }
+    const subject = sbjRes.rows[0];
+
+    // 3. Stage compatibility validation
+    const STAGE_KEY_MAP: Record<string, string> = {
+      PRIMARY: 'KS1_KS2',
+      LOWER_SECONDARY: 'KS3',
+      IGCSE: 'KS4',
+      ADVANCED: 'KS5',
+    };
+    if (cohort.cambridge_stage && subject.key_stage) {
+      const expectedKeyStage = STAGE_KEY_MAP[cohort.cambridge_stage];
+      if (expectedKeyStage && subject.key_stage !== expectedKeyStage) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'INCOMPATIBLE_STAGE',
+            message: `Subject "${subject.name}" (${subject.key_stage}) does not belong to Cambridge Stage "${cohort.cambridge_stage}" (expected ${expectedKeyStage}).`,
+          },
+        });
+        return;
+      }
+    }
+
+    // 4. Teacher suitability check
+    if (teacherId) {
+      const teachRes = await query(`
+        SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) as name, u.email,
+               u.specialization_subject_id, s.name as spec_name, s.code as spec_code, s.pathway as spec_pathway
+        FROM users u
+        LEFT JOIN subjects s ON s.id = u.specialization_subject_id
+        WHERE u.id = $1 AND u.role = 'TEACHER'
+      `, [teacherId]);
+
+      if (teachRes.rows.length === 0) {
+        res.status(404).json({ success: false, error: { message: 'Teacher not found or is not a registered teacher.' } });
+        return;
+      }
+
+      const teacher = teachRes.rows[0];
+      const suitability = checkTeacherSuitability(
+        {
+          id: teacher.id,
+          name: teacher.name,
+          email: teacher.email,
+          specialization_subject_id: teacher.specialization_subject_id,
+          spec_name: teacher.spec_name,
+          spec_code: teacher.spec_code,
+          spec_pathway: teacher.spec_pathway,
+        },
+        {
+          id: subject.id,
+          name: subject.name,
+          code: subject.code,
+          key_stage: subject.key_stage,
+          pathway: subject.pathway,
+        }
+      );
+
+      if (!suitability.isSuitable) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'UNSUITABLE_TEACHER',
+            message: suitability.reason || `Teacher ${teacher.name} is not qualified to teach ${subject.name}.`,
+          },
+        });
+        return;
+      }
+    }
+
     const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
     const yearId = yrRes.rows[0]?.id || 'ay_2026';
     const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
@@ -2479,6 +2578,63 @@ adminRouter.put('/classes/:id/subjects/:subjectId/teacher', async (req: Request,
   try {
     const { id: academic_group_id, subjectId } = req.params;
     const { teacherId } = req.body;
+
+    // Validate suitability if assigning a teacher
+    if (teacherId) {
+      const sbjRes = await query(`
+        SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = $1
+      `, [subjectId]);
+
+      if (sbjRes.rows.length === 0) {
+        res.status(404).json({ success: false, error: { message: 'Subject not found.' } });
+        return;
+      }
+      const subject = sbjRes.rows[0];
+
+      const teachRes = await query(`
+        SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) as name, u.email,
+               u.specialization_subject_id, s.name as spec_name, s.code as spec_code, s.pathway as spec_pathway
+        FROM users u
+        LEFT JOIN subjects s ON s.id = u.specialization_subject_id
+        WHERE u.id = $1 AND u.role = 'TEACHER'
+      `, [teacherId]);
+
+      if (teachRes.rows.length === 0) {
+        res.status(404).json({ success: false, error: { message: 'Teacher not found or is not a registered teacher.' } });
+        return;
+      }
+
+      const teacher = teachRes.rows[0];
+      const suitability = checkTeacherSuitability(
+        {
+          id: teacher.id,
+          name: teacher.name,
+          email: teacher.email,
+          specialization_subject_id: teacher.specialization_subject_id,
+          spec_name: teacher.spec_name,
+          spec_code: teacher.spec_code,
+          spec_pathway: teacher.spec_pathway,
+        },
+        {
+          id: subject.id,
+          name: subject.name,
+          code: subject.code,
+          key_stage: subject.key_stage,
+          pathway: subject.pathway,
+        }
+      );
+
+      if (!suitability.isSuitable) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'UNSUITABLE_TEACHER',
+            message: suitability.reason || `Teacher ${teacher.name} is not qualified to teach ${subject.name}.`,
+          },
+        });
+        return;
+      }
+    }
 
     // Check if record exists
     const check = await query(`
