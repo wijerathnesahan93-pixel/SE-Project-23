@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, UserCheck, Trash2 } from 'lucide-react';
+import { X, UserCheck, Trash2, BookOpen } from 'lucide-react';
 import { UserRoleType, UserAccount } from './types';
 
 interface EditUserModalProps {
   isOpen: boolean;
   user: UserAccount | null;
+  subjectsList?: any[];
   onClose: () => void;
   onSave: (updatedUser: UserAccount) => void;
   onDelete?: (userId: string) => void;
@@ -15,6 +16,7 @@ interface EditUserModalProps {
 export const EditUserModal: React.FC<EditUserModalProps> = ({
   isOpen,
   user,
+  subjectsList = [],
   onClose,
   onSave,
   onDelete,
@@ -24,6 +26,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRoleType>('STUDENT');
   const [allocation, setAllocation] = useState('');
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -33,6 +36,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       setEmail(user.email);
       setRole(user.role);
       setAllocation(user.allocationPrimary);
+      setSelectedSubjectId(user.specializationSubjectId || '');
       setError('');
     }
   }, [user]);
@@ -48,16 +52,31 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       return;
     }
 
+    let allocPrimary = allocation.trim() || user.allocationPrimary;
+    if (role === 'TEACHER' && selectedSubjectId) {
+      const foundSub = subjectsList.find((s) => s.id === selectedSubjectId);
+      if (foundSub) {
+        allocPrimary = `${foundSub.name} (${foundSub.code})`;
+      }
+    }
+
     onSave({
       ...user,
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim().toLowerCase(),
       role,
-      allocationPrimary: allocation.trim() || user.allocationPrimary,
+      specializationSubjectId: role === 'TEACHER' ? selectedSubjectId || null : null,
+      allocationPrimary: allocPrimary,
     });
     onClose();
   };
+
+  const pri = subjectsList.filter((s) => s.keyStage === 'KS1_KS2');
+  const ls = subjectsList.filter((s) => s.keyStage === 'KS3');
+  const igcse = subjectsList.filter((s) => s.keyStage === 'KS4');
+  const al = subjectsList.filter((s) => s.keyStage === 'KS5');
+  const oth = subjectsList.filter((s) => !['KS1_KS2', 'KS3', 'KS4', 'KS5'].includes(s.keyStage));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -72,7 +91,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-[#F0EDF5]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center font-bold">
               <UserCheck size={18} />
             </div>
             <div>
@@ -86,7 +105,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] transition-colors"
+            className="p-1.5 rounded-lg text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] transition-colors cursor-pointer"
           >
             <X size={18} />
           </button>
@@ -167,21 +186,77 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                   ? 'Linked Student Code'
                   : 'Role Scope'}
               </label>
-              <input
-                type="text"
-                value={allocation}
-                onChange={(e) => setAllocation(e.target.value)}
-                placeholder={
-                  role === 'STUDENT'
-                    ? 'e.g. Year 101-A (IGCSE)'
-                    : role === 'TEACHER'
-                    ? 'e.g. Cambridge Mathematics (0580)'
-                    : role === 'PARENT'
-                    ? 'e.g. LPF-ST-0284'
-                    : 'e.g. Full System Governance'
-                }
-                className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
-              />
+
+              {role === 'TEACHER' && subjectsList.length > 0 ? (
+                <select
+                  value={selectedSubjectId}
+                  onChange={(e) => setSelectedSubjectId(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
+                >
+                  <option value="">-- General Faculty (No Specialization) --</option>
+                  {pri.length > 0 && (
+                    <optgroup label="1. Cambridge Primary (Years 1–6 • KS1/KS2)">
+                      {pri.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {ls.length > 0 && (
+                    <optgroup label="2. Cambridge Lower Secondary (Years 7–9 • KS3)">
+                      {ls.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {igcse.length > 0 && (
+                    <optgroup label="3. Cambridge Upper Secondary / IGCSE (Years 10–11 • KS4)">
+                      {igcse.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {al.length > 0 && (
+                    <optgroup label="4. Cambridge Advanced / AS & A Level (Years 12–13 • KS5)">
+                      {al.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {oth.length > 0 && (
+                    <optgroup label="Other Curriculum Subjects">
+                      {oth.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={allocation}
+                  onChange={(e) => setAllocation(e.target.value)}
+                  placeholder={
+                    role === 'STUDENT'
+                      ? 'e.g. Year 10-A (IGCSE)'
+                      : role === 'TEACHER'
+                      ? 'e.g. Cambridge Mathematics (0580)'
+                      : role === 'PARENT'
+                      ? 'e.g. LPF-ST-0284'
+                      : 'e.g. Full System Governance'
+                  }
+                  className="w-full px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
+                />
+              )}
             </div>
           </div>
 

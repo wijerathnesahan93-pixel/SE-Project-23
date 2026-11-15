@@ -618,7 +618,7 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
 adminRouter.put('/users/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const { firstName, lastName, email, role, allocationPrimary, allocationSecondary } = req.body;
+    const { firstName, lastName, email, role, allocationPrimary, allocationSecondary, specializationSubjectId } = req.body;
 
     const userCheck = await query(`SELECT id, email, role FROM users WHERE id = $1`, [id]);
     if (userCheck.rowCount === 0) {
@@ -649,9 +649,10 @@ adminRouter.put('/users/:id', async (req: Request, res: Response, next: NextFunc
            last_name = COALESCE($2, last_name),
            email = $3,
            role = COALESCE($4, role),
+           specialization_subject_id = COALESCE($5, specialization_subject_id),
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $5`,
-      [firstName, lastName, cleanEmail, role, id]
+       WHERE id = $6`,
+      [firstName, lastName, cleanEmail, role, specializationSubjectId || null, id]
     );
 
     // Update audit log
@@ -1726,15 +1727,17 @@ adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunct
 adminRouter.put('/classes/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const { name, classCode, stream } = req.body;
+    const { name, classCode, stream, cambridgeStage, yearGroup } = req.body;
 
     await query(`
       UPDATE academic_groups 
       SET custom_name = COALESCE($1, custom_name),
           class_code = COALESCE($2, class_code),
-          stream = COALESCE($3, stream)
-      WHERE id = $4
-    `, [name, classCode, stream, id]);
+          stream = COALESCE($3, stream),
+          cambridge_stage = COALESCE($4, cambridge_stage),
+          year_group = COALESCE($5, year_group)
+      WHERE id = $6
+    `, [name, classCode ? classCode.toUpperCase() : null, stream, cambridgeStage || null, yearGroup || null, id]);
 
     res.json({ success: true, message: 'Class cohort updated successfully.' });
   } catch (err) {
@@ -2219,6 +2222,8 @@ adminRouter.get('/subjects', async (req: Request, res: Response, next: NextFunct
         s.description,
         s.exam_board,
         s.key_stage,
+        s.key_stage as "keyStage",
+        s.exam_board as "examBoard",
         s.pathway,
         s.assessment_model,
         s.grading_scale,

@@ -47,6 +47,8 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
       classCode: classCode.trim().toUpperCase(),
       stream,
       levelName,
+      cambridgeStage: cohort.cambridgeStage,
+      yearGroup: cohort.yearGroup,
     });
     onClose();
   };

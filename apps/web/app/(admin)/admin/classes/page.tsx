@@ -31,7 +31,7 @@ import {
   AddClassSubjectModal,
   AssignClassTeacherModal,
 } from '@/components/admin/classes';
-import { TeacherOption } from '@/components/admin/classes/teacher-suitability';
+import { TeacherOption, resolveCambridgeStage } from '@/components/admin/classes/teacher-suitability';
 import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
 
 const LOCAL_STORAGE_KEY = 'lms_classes_cohorts_v1';
@@ -131,8 +131,12 @@ export default function AdminClassesPage() {
       try {
         const res = await fetchAPI<{ cohorts: ClassCohort[] }>('/admin/classes');
         if (res.success && Array.isArray(res.data?.cohorts)) {
-          if (res.data.cohorts.length > 0) {
-            updateCohortsState(res.data.cohorts);
+          const sanitized = res.data.cohorts.map((coh: any) => ({
+            ...coh,
+            cambridgeStage: resolveCambridgeStage(coh.cambridgeStage, coh.name, coh.classCode, coh.yearGroup),
+          }));
+          if (sanitized.length > 0) {
+            updateCohortsState(sanitized);
             setSelectedCohortId((prev) => {
               const exists = res.data?.cohorts.some((c) => c.id === prev);
               return exists ? prev : res.data?.cohorts[0]?.id || '';
@@ -247,7 +251,7 @@ export default function AdminClassesPage() {
       name: payload.name,
       stream: payload.stream,
       levelName: payload.levelName || 'Cambridge Upper Secondary / IGCSE (Years 10–11)',
-      cambridgeStage: payload.cambridgeStage || 'IGCSE',
+      cambridgeStage: payload.cambridgeStage || resolveCambridgeStage(null, payload.name, payload.classCode, payload.yearGroup),
       yearGroup: payload.yearGroup || 'Year 10',
       enrolledCount: 0,
       termsSummary: 'No Terms Yet',
@@ -270,7 +274,12 @@ export default function AdminClassesPage() {
       });
       if (res.success && res.data?.id) {
         const syncedList = nextList.map((c) =>
-          c.id === tempId ? { ...c, id: res.data.id, subjects: res.data.subjects || c.subjects } : c
+          c.id === tempId ? {
+            ...c,
+            id: res.data.id,
+            subjects: res.data.subjects || c.subjects,
+            cambridgeStage: res.data.cambridgeStage || c.cambridgeStage,
+          } : c
         );
         updateCohortsState(syncedList);
         setSelectedCohortId(res.data.id);
@@ -284,7 +293,15 @@ export default function AdminClassesPage() {
   const handleEditClass = async (id: string, payload: CreateClassPayload) => {
     const nextList = cohorts.map((c) =>
       c.id === id
-        ? { ...c, name: payload.name, classCode: payload.classCode, stream: payload.stream }
+        ? {
+            ...c,
+            name: payload.name,
+            classCode: payload.classCode,
+            stream: payload.stream,
+            cambridgeStage: payload.cambridgeStage || c.cambridgeStage,
+            yearGroup: payload.yearGroup || c.yearGroup,
+            levelName: payload.levelName || c.levelName,
+          }
         : c
     );
     updateCohortsState(nextList);
@@ -845,6 +862,9 @@ export default function AdminClassesPage() {
           <AddClassSubjectModal
             isOpen={isAddSubjectOpen}
             classCohortName={selectedCohort.name}
+            cohortStage={selectedCohort.cambridgeStage}
+            cohortClassCode={selectedCohort.classCode}
+            cohortYearGroup={selectedCohort.yearGroup}
             allSubjects={allCambridgeSubjects}
             alreadyAssignedIds={(selectedCohort.subjects || []).map((s) => s.id)}
             teachers={allTeachers}

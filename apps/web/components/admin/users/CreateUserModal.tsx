@@ -280,12 +280,52 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                       onChange={(e) => setSelectedSubjectId(e.target.value)}
                       className="w-full px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
                     >
-                      <option value="">Select Cambridge Subject...</option>
-                      {subjectsList.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.code} - {s.keyStage || 'CAIE'})
-                        </option>
-                      ))}
+                      <option value="">-- Select Faculty Teaching Subject --</option>
+                      {subjectsList.filter((s) => s.keyStage === 'KS1_KS2').length > 0 && (
+                        <optgroup label="1. Cambridge Primary (Years 1–6 • KS1/KS2)">
+                          {subjectsList.filter((s) => s.keyStage === 'KS1_KS2').map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.code})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {subjectsList.filter((s) => s.keyStage === 'KS3').length > 0 && (
+                        <optgroup label="2. Cambridge Lower Secondary (Years 7–9 • KS3)">
+                          {subjectsList.filter((s) => s.keyStage === 'KS3').map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.code})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {subjectsList.filter((s) => s.keyStage === 'KS4').length > 0 && (
+                        <optgroup label="3. Cambridge Upper Secondary / IGCSE (Years 10–11 • KS4)">
+                          {subjectsList.filter((s) => s.keyStage === 'KS4').map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.code})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {subjectsList.filter((s) => s.keyStage === 'KS5').length > 0 && (
+                        <optgroup label="4. Cambridge Advanced / AS & A Level (Years 12–13 • KS5)">
+                          {subjectsList.filter((s) => s.keyStage === 'KS5').map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.code})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {subjectsList.filter((s) => !['KS1_KS2', 'KS3', 'KS4', 'KS5'].includes(s.keyStage || '')).length > 0 && (
+                        <optgroup label="Other Curriculum Subjects">
+                          {subjectsList.filter((s) => !['KS1_KS2', 'KS3', 'KS4', 'KS5'].includes(s.keyStage || '')).map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.code})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   ) : (
                     <input

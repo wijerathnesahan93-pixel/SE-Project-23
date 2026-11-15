@@ -1,6 +1,8 @@
 /**
- * Teacher Suitability Evaluation for Frontend Admin Modals
+ * Cambridge Stage & Teacher Suitability Engine for Frontend Admin Modals
  */
+
+import { CambridgeStage } from './types';
 
 export interface TeacherOption {
   id: string;
@@ -9,6 +11,99 @@ export interface TeacherOption {
   specializationSubjectId?: string | null;
   specializationName?: string | null;
   specializationCode?: string | null;
+}
+
+export const STAGE_KEY_MAP: Record<CambridgeStage, string> = {
+  PRIMARY: 'KS1_KS2',
+  LOWER_SECONDARY: 'KS3',
+  IGCSE: 'KS4',
+  ADVANCED: 'KS5',
+};
+
+export const STAGE_LABELS: Record<CambridgeStage, { title: string; subtitle: string; keyStage: string }> = {
+  PRIMARY: {
+    title: 'Cambridge Primary',
+    subtitle: 'Years 1–6 (Ages 5–11)',
+    keyStage: 'KS1_KS2',
+  },
+  LOWER_SECONDARY: {
+    title: 'Cambridge Lower Secondary',
+    subtitle: 'Years 7–9 (Ages 11–14)',
+    keyStage: 'KS3',
+  },
+  IGCSE: {
+    title: 'Cambridge Upper Secondary / IGCSE',
+    subtitle: 'Years 10–11 (Ages 14–16)',
+    keyStage: 'KS4',
+  },
+  ADVANCED: {
+    title: 'Cambridge Advanced / Sixth Form',
+    subtitle: 'Years 12–13 (Ages 16–19)',
+    keyStage: 'KS5',
+  },
+};
+
+/**
+ * Determine the exact Cambridge Stage of a cohort from any available signal
+ */
+export function resolveCambridgeStage(
+  stage?: string | null,
+  cohortName?: string | null,
+  classCode?: string | null,
+  yearGroup?: string | null
+): CambridgeStage {
+  const norm = (stage || '').toUpperCase().trim();
+  if (norm === 'PRIMARY' || norm === 'KS1_KS2') return 'PRIMARY';
+  if (norm === 'LOWER_SECONDARY' || norm === 'KS3') return 'LOWER_SECONDARY';
+  if (norm === 'IGCSE' || norm === 'KS4' || norm === 'UPPER_SECONDARY') return 'IGCSE';
+  if (norm === 'ADVANCED' || norm === 'KS5' || norm === 'SIXTH_FORM') return 'ADVANCED';
+
+  const combined = `${cohortName || ''} ${classCode || ''} ${yearGroup || ''}`.toUpperCase();
+  if (
+    combined.includes('(PRI)') ||
+    combined.includes('-PRI-') ||
+    combined.includes('PRIMARY') ||
+    combined.includes('YEAR 1') ||
+    combined.includes('YEAR 2') ||
+    combined.includes('YEAR 3') ||
+    combined.includes('YEAR 4') ||
+    combined.includes('YEAR 5') ||
+    combined.includes('YEAR 6')
+  ) {
+    return 'PRIMARY';
+  }
+  if (
+    combined.includes('(LS)') ||
+    combined.includes('-LS-') ||
+    combined.includes('LOWER') ||
+    combined.includes('YEAR 7') ||
+    combined.includes('YEAR 8') ||
+    combined.includes('YEAR 9')
+  ) {
+    return 'LOWER_SECONDARY';
+  }
+  if (
+    combined.includes('(AL)') ||
+    combined.includes('-AL-') ||
+    combined.includes('ADVANCED') ||
+    combined.includes('SIXTH') ||
+    combined.includes('YEAR 12') ||
+    combined.includes('YEAR 13') ||
+    combined.includes('AS LEVEL') ||
+    combined.includes('A2 LEVEL')
+  ) {
+    return 'ADVANCED';
+  }
+  if (
+    combined.includes('IGCSE') ||
+    combined.includes('YEAR 10') ||
+    combined.includes('YEAR 11') ||
+    combined.includes('OL') ||
+    combined.includes('O LEVEL')
+  ) {
+    return 'IGCSE';
+  }
+  return 'IGCSE';
 }
 
 export function getDiscipline(name: string): string {
@@ -72,4 +167,34 @@ export function checkSuitability(
     badgeColor: 'bg-rose-50 text-rose-800 border-rose-200',
     reason: `Teacher ${teacher.name} specializes in "${teacher.specializationName}" and is not qualified to teach "${targetSubjectName}".`,
   };
+}
+
+export function getEligibleTeachers(
+  teachers: TeacherOption[],
+  targetSubjectName: string,
+  targetSubjectId?: string
+): {
+  eligible: (TeacherOption & { suitability: ReturnType<typeof checkSuitability> })[];
+  ineligible: (TeacherOption & { suitability: ReturnType<typeof checkSuitability> })[];
+} {
+  const eligible: (TeacherOption & { suitability: ReturnType<typeof checkSuitability> })[] = [];
+  const ineligible: (TeacherOption & { suitability: ReturnType<typeof checkSuitability> })[] = [];
+
+  for (const t of teachers) {
+    const suit = checkSuitability(t, targetSubjectName, targetSubjectId);
+    if (suit.isSuitable) {
+      eligible.push({ ...t, suitability: suit });
+    } else {
+      ineligible.push({ ...t, suitability: suit });
+    }
+  }
+
+  // Sort exact specialists first, then qualified, then general faculty
+  eligible.sort((a, b) => {
+    if (a.suitability.isExact && !b.suitability.isExact) return -1;
+    if (!a.suitability.isExact && b.suitability.isExact) return 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  return { eligible, ineligible };
 }

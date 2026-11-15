@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { X, UserCheck, Check, UserMinus, AlertTriangle, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { ClassSubjectItem } from './types';
-import { TeacherOption, checkSuitability } from './teacher-suitability';
+import { TeacherOption, getEligibleTeachers } from './teacher-suitability';
 
 interface AssignClassTeacherModalProps {
   isOpen: boolean;
@@ -23,42 +23,26 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
   onAssign,
 }) => {
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>(subject?.teacherId || '');
-  const [errorWarning, setErrorWarning] = useState<string>('');
 
   // Sync state when opened
   React.useEffect(() => {
     setSelectedTeacherId(subject?.teacherId || '');
-    setErrorWarning('');
   }, [subject]);
 
-  const teacherSuitabilityMap = useMemo(() => {
-    const map: Record<string, ReturnType<typeof checkSuitability>> = {};
-    if (!subject) return map;
-    for (const t of teachers) {
-      map[t.id] = checkSuitability(t, subject.name, subject.id);
-    }
-    return map;
+  // Segregate teachers into eligible (qualified) and ineligible (mismatch)
+  const { eligibleTeachers, ineligibleTeachers } = useMemo(() => {
+    if (!subject) return { eligibleTeachers: [], ineligibleTeachers: [] };
+    const { eligible, ineligible } = getEligibleTeachers(teachers, subject.name, subject.id);
+    return { eligibleTeachers: eligible, ineligibleTeachers: ineligible };
   }, [teachers, subject]);
 
   if (!isOpen || !subject) return null;
 
-  const selectedSuitability = selectedTeacherId ? teacherSuitabilityMap[selectedTeacherId] : null;
-
-  const handleSelectTeacher = (teacher: TeacherOption) => {
-    const suit = teacherSuitabilityMap[teacher.id];
-    if (suit && !suit.isSuitable) {
-      setErrorWarning(suit.reason || 'This teacher is not qualified to teach this subject.');
-    } else {
-      setErrorWarning('');
-    }
-    setSelectedTeacherId(teacher.id);
+  const handleSelectTeacher = (teacherId: string) => {
+    setSelectedTeacherId(teacherId);
   };
 
   const handleSave = () => {
-    if (selectedSuitability && !selectedSuitability.isSuitable) {
-      setErrorWarning(selectedSuitability.reason || 'Cannot assign unsuitable teacher.');
-      return;
-    }
     onAssign(subject.id, selectedTeacherId || null);
     onClose();
   };
@@ -69,8 +53,8 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-[#EAE7F0] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto">
+      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-[#EAE7F0] overflow-hidden my-6">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
@@ -96,87 +80,65 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
 
         {/* Content */}
         <div className="p-6 space-y-4">
-          {errorWarning && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 font-medium flex items-start gap-2.5">
-              <ShieldAlert size={16} className="text-rose-600 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">Unsuitable Teacher Allocation Blocked</p>
-                <p className="mt-0.5 text-rose-700 leading-relaxed">{errorWarning}</p>
-              </div>
-            </div>
-          )}
-
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-xs font-bold text-[#24212D] uppercase tracking-wider">
-                Select Qualified Faculty ({teachers.length} Active)
+                Qualified Faculty ({eligibleTeachers.length} Eligible)
               </label>
-              <span className="text-[10px] text-[#777386]">Specialization matching enforced</span>
+              <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold">
+                Specialization Protection Active
+              </span>
             </div>
 
-            <div className="max-h-64 overflow-y-auto border border-[#EAE7F0] rounded-xl divide-y divide-[#F0EDF5]">
-              {teachers.length === 0 ? (
-                <div className="p-4 text-center text-xs text-[#777386]">
-                  No active teachers found. Register teachers in User Management first.
+            {/* List of Eligible Teachers */}
+            <div className="max-h-60 overflow-y-auto border border-[#EAE7F0] rounded-xl divide-y divide-[#F0EDF5]">
+              {eligibleTeachers.length === 0 ? (
+                <div className="p-4 text-center text-xs text-[#777386] bg-[#FAF9FD]">
+                  <p className="font-semibold text-[#24212D]">No qualified teachers registered for this subject.</p>
+                  <p className="mt-1 text-[11px] text-[#777386]">
+                    To assign a teacher, register or edit a faculty member in User Management with specialization in{' '}
+                    <strong>{subject.name}</strong>.
+                  </p>
                 </div>
               ) : (
-                teachers.map((teacher) => {
-                  const isSelected = selectedTeacherId === teacher.id;
-                  const suitability = teacherSuitabilityMap[teacher.id];
-                  const initials = teacher.name
-                    ?.split(' ')
-                    .map((n) => n[0])
-                    .slice(0, 2)
-                    .join('')
-                    .toUpperCase() || 'TR';
+                eligibleTeachers.map((t) => {
+                  const isSelected = selectedTeacherId === t.id;
+                  const isCurrent = subject.teacherId === t.id;
 
                   return (
                     <div
-                      key={teacher.id}
-                      onClick={() => handleSelectTeacher(teacher)}
-                      className={`p-3.5 flex items-center justify-between cursor-pointer transition-colors ${
+                      key={t.id}
+                      onClick={() => handleSelectTeacher(t.id)}
+                      className={`flex items-center justify-between p-3.5 transition-all cursor-pointer ${
                         isSelected
-                          ? suitability?.isSuitable
-                            ? 'bg-[var(--brand-soft,#F0EBFA)]/60 border-l-4 border-l-[var(--brand-primary,#7655C9)]'
-                            : 'bg-rose-50/70 border-l-4 border-l-rose-500'
+                          ? 'bg-[var(--brand-soft,#F0EBFA)]/60 border-l-4 border-[var(--brand-primary,#7655C9)]'
                           : 'hover:bg-[#FAF9FD]'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`w-9 h-9 rounded-full font-bold text-xs flex items-center justify-center shrink-0 ${
-                            suitability?.isSuitable
-                              ? 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]'
-                              : 'bg-rose-100 text-rose-700'
+                          className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                            isSelected
+                              ? 'border-[var(--brand-primary,#7655C9)] bg-[var(--brand-primary,#7655C9)] text-white'
+                              : 'border-[#D1CADF] bg-white'
                           }`}
                         >
-                          {initials}
+                          {isSelected && <Check size={11} strokeWidth={3} />}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#24212D] truncate">{teacher.name}</p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[10px] text-[#777386] truncate">{teacher.email}</span>
-                            <span
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${
-                                suitability?.badgeColor || 'bg-gray-50 text-gray-700 border-gray-200'
-                              }`}
-                            >
-                              {suitability?.badgeText || 'General'}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold text-[#24212D]">{t.name}</span>
+                            {isCurrent && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-gray-100 text-gray-700 font-semibold">
+                                Current
+                              </span>
+                            )}
+                            <span className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border ${t.suitability.badgeColor}`}>
+                              {t.suitability.badgeText}
                             </span>
                           </div>
+                          <p className="text-[11px] text-[#777386] truncate mt-0.5">{t.email}</p>
                         </div>
-                      </div>
-
-                      <div
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                          isSelected
-                            ? suitability?.isSuitable
-                              ? 'border-[var(--brand-primary,#7655C9)] bg-[var(--brand-primary,#7655C9)] text-white'
-                              : 'border-rose-600 bg-rose-600 text-white'
-                            : 'border-[#D1CADF] bg-white'
-                        }`}
-                      >
-                        {isSelected && <Check size={12} strokeWidth={3} />}
                       </div>
                     </div>
                   );
@@ -184,6 +146,29 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
               )}
             </div>
           </div>
+
+          {/* Ineligible Teachers (Informational & Segregated) */}
+          {ineligibleTeachers.length > 0 && (
+            <div className="pt-2">
+              <div className="flex items-center gap-1.5 mb-1.5 text-xs font-bold text-[#777386] uppercase tracking-wider">
+                <ShieldAlert size={14} className="text-amber-500" />
+                <span>Ineligible Faculty ({ineligibleTeachers.length} Excluded by Discipline Rule)</span>
+              </div>
+              <div className="bg-[#FAF9FD] border border-[#EAE7F0] rounded-xl divide-y divide-[#EAE7F0] max-h-36 overflow-y-auto">
+                {ineligibleTeachers.map((t) => (
+                  <div key={t.id} className="p-2.5 flex items-center justify-between opacity-70">
+                    <div>
+                      <span className="text-xs font-semibold text-[#24212D]">{t.name}</span>
+                      <p className="text-[10px] text-rose-600 font-medium">{t.suitability.reason}</p>
+                    </div>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+                      Discipline Mismatch
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Action Footer */}
           <div className="flex items-center justify-between pt-3 border-t border-[#EAE7F0]">
@@ -194,7 +179,7 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
                 className="flex items-center gap-1.5 px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
                 <UserMinus size={14} />
-                <span>Unassign Teacher</span>
+                <span>Unassign Current Teacher</span>
               </button>
             ) : (
               <div />
@@ -211,7 +196,7 @@ export const AssignClassTeacherModal: React.FC<AssignClassTeacherModalProps> = (
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={Boolean(selectedSuitability && !selectedSuitability.isSuitable)}
+                disabled={!selectedTeacherId || (selectedTeacherId === subject.teacherId)}
                 className="px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
               >
                 Save Allocation

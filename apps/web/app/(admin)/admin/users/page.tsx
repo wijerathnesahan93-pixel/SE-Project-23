@@ -389,6 +389,7 @@ export default function UserManagementPage() {
       <EditUserModal
         isOpen={selectedUserToEdit !== null}
         user={selectedUserToEdit}
+        subjectsList={subjectsList}
         onClose={() => setSelectedUserToEdit(null)}
         onSave={handleSaveEditUser}
         onDelete={handleDeleteUser}
