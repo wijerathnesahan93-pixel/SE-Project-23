@@ -150,6 +150,7 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={true}
                   onClick={onCloseMobile}
                   className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                     active

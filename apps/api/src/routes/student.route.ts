@@ -1043,7 +1043,7 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
 // ----------------------------------------------------------------------------
 // 7. Student Enrolled Subjects List (US-017, US-024)
 // ----------------------------------------------------------------------------
-studentRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+studentRouter.get(['/subjects', '/learning-materials'], async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 
@@ -1156,7 +1156,7 @@ studentRouter.get('/attendance', async (req: Request, res: Response<APIResponse>
 // ----------------------------------------------------------------------------
 // 7.2 Real Student Performance Data
 // ----------------------------------------------------------------------------
-studentRouter.get('/performance', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+studentRouter.get(['/performance', '/results'], async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 

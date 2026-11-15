@@ -153,6 +153,14 @@ export async function fetchAPI<T>(
     return inFlightRequests.get(cacheKey)! as Promise<APIResponse<T>>;
   }
 
+  // High-performance in-memory cache: return fresh data (< 30s) instantly
+  if (isGet && options.cache !== 'no-store' && options.cache !== 'reload') {
+    const item = apiCache.get(cacheKey);
+    if (item && (Date.now() - item.timestamp < 30000)) {
+      return Promise.resolve(item.data as APIResponse<T>);
+    }
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((options.headers as Record<string, string>) || {}),

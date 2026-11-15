@@ -139,6 +139,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch={true}
                 onClick={onCloseMobile}
                 className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-[12.5px] font-medium leading-snug transition-colors ${
                   isActive

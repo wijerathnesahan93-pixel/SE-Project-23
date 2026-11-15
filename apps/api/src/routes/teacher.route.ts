@@ -265,6 +265,41 @@ teacherRouter.get('/dashboard', async (req: Request, res: Response<APIResponse>,
 });
 
 // ============================================================================
+// 1b. GET /api/v1/teacher/classes & /api/v1/teacher/cohorts
+// ============================================================================
+teacherRouter.get(['/classes', '/cohorts'], async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const teacherId = await resolveTeacherId(req);
+    const groupsRes = await query(`
+      SELECT DISTINCT 
+        g.id, 
+        g.custom_name as name,
+        g.class_code as "classCode",
+        g.cambridge_stage as "cambridgeStage",
+        g.year_group as "yearGroup",
+        g.stream,
+        COUNT(DISTINCT sga.student_id)::int as "studentCount"
+      FROM teacher_assignments ta
+      JOIN academic_groups g ON ta.academic_group_id = g.id
+      LEFT JOIN student_group_assignments sga ON sga.academic_group_id = g.id AND sga.is_active = true
+      WHERE ta.teacher_id = $1
+      GROUP BY g.id, g.custom_name, g.class_code, g.cambridge_stage, g.year_group, g.stream
+      ORDER BY g.custom_name ASC
+    `, [teacherId]);
+
+    res.json({
+      success: true,
+      data: {
+        classes: groupsRes.rows,
+        total: groupsRes.rows.length
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
 // 2. GET /api/v1/teacher/subjects
 // Powers Screen 2: My Subjects & Academic Groups
 // ============================================================================

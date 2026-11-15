@@ -483,5 +483,11 @@ CREATE INDEX IF NOT EXISTS idx_submissions_assignment_student ON submissions(ass
 CREATE INDEX IF NOT EXISTS idx_mcq_answers_submission ON mcq_submission_answers(submission_id);
 CREATE INDEX IF NOT EXISTS idx_physical_marks_term_student ON physical_exam_marks(academic_term_id, student_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON attendance_records(student_id, date);
+CREATE INDEX IF NOT EXISTS idx_attendance_status_date ON attendance_records(status, date);
+CREATE INDEX IF NOT EXISTS idx_academic_groups_stage ON academic_groups(cambridge_stage);
+CREATE INDEX IF NOT EXISTS idx_academic_groups_created ON academic_groups(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_teacher_assignments_group_subj ON teacher_assignments(academic_group_id, subject_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_assignments_teacher ON teacher_assignments(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_subjects_key_stage ON subjects(key_stage);
 CREATE INDEX IF NOT EXISTS idx_ai_messages_conversation ON ai_chat_messages(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_notif_recipients_user ON notification_recipients(user_id, is_read);

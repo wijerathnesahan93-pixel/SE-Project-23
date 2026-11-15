@@ -15,7 +15,7 @@ adminRouter.use(requireAuth, requireRole([USER_ROLES.ADMIN]));
 // 1. GET /api/v1/admin/dashboard-overview
 // Real-time fresh data for the Admin Dashboard (High Performance Parallel Aggregation)
 // ============================================================================
-adminRouter.get('/dashboard-overview', async (req: Request, res: Response, next: NextFunction) => {
+adminRouter.get(['/dashboard-overview', '/dashboard-stats'], async (req: Request, res: Response, next: NextFunction) => {
   try {
     // 1. Execute unified metrics, group attendance, and audit logs concurrently in parallel
     const [metricsRes, groupsQuery, auditQuery] = await Promise.all([
@@ -1975,7 +1975,7 @@ adminRouter.delete(['/classes/:id/unmap/:studentId', '/classes/:id/enrol/:studen
 // 14. GET /api/v1/admin/parent-student-links
 // Retrieve parent-student relationship mappings with aggregated linked students
 // ============================================================================
-adminRouter.get('/parent-student-links', async (req: Request, res: Response, next: NextFunction) => {
+adminRouter.get(['/parent-student-links', '/parent-student'], async (req: Request, res: Response, next: NextFunction) => {
   try {
     // Parallel batch query for links, candidate parents & students, and academic classes
     const [linksRes, candidatesRes, groupsRes] = await Promise.all([
@@ -2892,6 +2892,72 @@ adminRouter.put('/institute-profile', async (req: Request, res: Response, next: 
 // ATTENDANCE MANAGEMENT ENDPOINTS
 // Lead Architect & Admin Portal Standard: Real-Time Cambridge Attendance & Turnout
 // ============================================================================
+
+// 0a. GET /api/v1/admin/attendance/summary & /api/v1/admin/attendance/stats
+adminRouter.get(['/attendance/summary', '/attendance/stats'], async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const stats = await query(`
+      SELECT 
+        COUNT(DISTINCT u.id)::int as total_students,
+        COUNT(DISTINCT ar.student_id) FILTER (WHERE ar.date = $1 AND ar.status = 'PRESENT')::int as present_today,
+        COUNT(DISTINCT ar.student_id) FILTER (WHERE ar.date = $1 AND ar.status = 'ABSENT')::int as absent_today,
+        COUNT(ar.id)::int as total_logs
+      FROM users u
+      LEFT JOIN attendance_records ar ON ar.student_id = u.id
+      WHERE u.role = 'STUDENT' AND u.is_active = true
+    `, [today]);
+
+    const row = stats.rows[0] || {};
+    const total = row.total_students || 0;
+    const present = row.present_today || 0;
+    const rate = total > 0 ? Math.round((present / total) * 100) : 100;
+
+    res.json({
+      success: true,
+      data: {
+        totalStudents: total,
+        presentToday: present,
+        absentToday: row.absent_today || 0,
+        attendanceRate: rate,
+        totalLogs: row.total_logs || 0
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 0b. GET /api/v1/admin/attendance/daily-logs
+adminRouter.get('/attendance/daily-logs', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const logs = await query(`
+      SELECT 
+        ar.id,
+        ar.student_id as "studentId",
+        u.first_name || ' ' || u.last_name as "studentName",
+        u.email,
+        ar.date,
+        ar.status,
+        ar.recorded_at as "recordedAt",
+        ar.source
+      FROM attendance_records ar
+      JOIN users u ON u.id = ar.student_id
+      ORDER BY ar.recorded_at DESC
+      LIMIT 100
+    `);
+
+    res.json({
+      success: true,
+      data: {
+        logs: logs.rows,
+        total: logs.rows.length
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // 1. GET /api/v1/admin/attendance/classes
 // Returns list of all academic classes with calculated attendance metrics
