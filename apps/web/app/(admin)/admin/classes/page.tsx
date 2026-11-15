@@ -769,7 +769,6 @@ export default function AdminClassesPage() {
         isOpen={isCreateClassOpen}
         onClose={() => setIsCreateClassOpen(false)}
         onSubmit={handleCreateClass}
-        availableSubjects={allCambridgeSubjects}
       />
 
       <EditClassModal

@@ -1,25 +1,13 @@
 'use client';
 
-import { fetchAPI } from '@/lib/api';
-
-import React, { useState, useEffect, useMemo } from 'react';
-import { X, Layers, Plus, BookOpen, Check, School } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Plus, School } from 'lucide-react';
 import { CreateClassPayload, CambridgeStage } from './types';
-
-interface SubjectOption {
-  id: string;
-  name: string;
-  code: string;
-  keyStage?: string;
-  examBoard?: string;
-  pathway?: string;
-}
 
 interface CreateClassModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateClassPayload) => void;
-  availableSubjects?: SubjectOption[];
 }
 
 const STAGE_YEARS: Record<CambridgeStage, string[]> = {
@@ -49,112 +37,51 @@ const STAGE_LEVEL_NAMES: Record<CambridgeStage, string> = {
   ADVANCED: 'Cambridge Advanced / Sixth Form (Years 12–13)',
 };
 
+/** Extract the leading year number from a year-group string.
+ *  "Year 10 (IGCSE Year 1)" → "10"
+ *  "Year 7"               → "7"
+ *  "Year 1"               → "1"
+ */
+function extractYearNumber(yearLabel: string): string {
+  const match = yearLabel.match(/Year\s+(\d+)/i);
+  return match ? match[1] : '1';
+}
+
 export const CreateClassModal: React.FC<CreateClassModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
-  availableSubjects = [],
 }) => {
   const [stage, setStage] = useState<CambridgeStage>('IGCSE');
   const [yearGroup, setYearGroup] = useState<string>('Year 10 (IGCSE Year 1)');
   const [stream, setStream] = useState<string>('Cambridge ICE Curriculum');
   const [name, setName] = useState('');
   const [classCode, setClassCode] = useState('');
-  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [error, setError] = useState('');
-  const [createdSubjects, setCreatedSubjects] = useState<SubjectOption[]>([]);
-  const [isAddingCustomSubject, setIsAddingCustomSubject] = useState(false);
-  const [customSubjectName, setCustomSubjectName] = useState('');
-  const [customSubjectCode, setCustomSubjectCode] = useState('');
-  const [customSubjectLoading, setCustomSubjectLoading] = useState(false);
-  const [customSubjectError, setCustomSubjectError] = useState('');
 
-  // Update year and stream defaults when stage changes
+  // Reset year/stream and auto-suggest name + code when stage changes
   useEffect(() => {
     const years = STAGE_YEARS[stage] || [];
     const streams = STAGE_STREAMS[stage] || [];
-    setYearGroup(years[0] || 'Year 1');
+    const firstYear = years[0] || 'Year 1';
+    setYearGroup(firstYear);
     setStream(streams[0] || 'General');
 
-    // Auto-suggest class name and code
-    const shortStage = stage === 'PRIMARY' ? 'Pri' : stage === 'LOWER_SECONDARY' ? 'LS' : stage === 'IGCSE' ? 'IGCSE' : 'AL';
-    const cleanYear = (years[0] || 'Y1').replace(/[^0-9]/g, '');
-    setName(`${years[0]?.split(' ')[0] || 'Year'} ${cleanYear || '1'}-A (${shortStage})`);
-    setClassCode(`LPF-${shortStage}-${cleanYear || '1'}A`);
+    const shortStage =
+      stage === 'PRIMARY'
+        ? 'Pri'
+        : stage === 'LOWER_SECONDARY'
+        ? 'LS'
+        : stage === 'IGCSE'
+        ? 'IGCSE'
+        : 'AL';
+
+    const yearNum = extractYearNumber(firstYear);
+    setName(`Year ${yearNum}-A (${shortStage})`);
+    setClassCode(`LPF-${shortStage}-${yearNum}A`);
   }, [stage]);
 
-  // Combine available subjects with any newly created custom subjects
-  const allSubjs = useMemo(() => {
-    return [...availableSubjects, ...createdSubjects];
-  }, [availableSubjects, createdSubjects]);
-
-  // Filter subjects matching current key stage
-  const relevantSubjects = useMemo(() => {
-    const targetKeyStage =
-      stage === 'PRIMARY' ? 'KS1_KS2' : stage === 'LOWER_SECONDARY' ? 'KS3' : stage === 'IGCSE' ? 'KS4' : 'KS5';
-    const filtered = allSubjs.filter((s) => s.keyStage === targetKeyStage);
-    return filtered.length > 0 ? filtered : allSubjs;
-  }, [stage, allSubjs]);
-
-  const handleCreateCustomSubject = async () => {
-    if (!customSubjectName.trim() || !customSubjectCode.trim()) {
-      setCustomSubjectError('Subject name and code are required.');
-      return;
-    }
-    setCustomSubjectLoading(true);
-    setCustomSubjectError('');
-    try {
-      const targetKeyStage =
-        stage === 'PRIMARY' ? 'KS1_KS2' : stage === 'LOWER_SECONDARY' ? 'KS3' : stage === 'IGCSE' ? 'KS4' : 'KS5';
-      const res = await fetchAPI<any>('/admin/subjects', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: customSubjectName.trim(),
-          code: customSubjectCode.trim().toUpperCase(),
-          keyStage: targetKeyStage,
-          examBoard: 'CUSTOM',
-        }),
-      });
-
-      if (res.success && res.data) {
-        const newSubj: SubjectOption = {
-          id: res.data.id,
-          name: res.data.name,
-          code: res.data.code,
-          keyStage: res.data.key_stage || targetKeyStage,
-          examBoard: res.data.exam_board || 'CUSTOM',
-        };
-        setCreatedSubjects((prev) => [...prev, newSubj]);
-        setSelectedSubjectIds((prev) => [...prev, newSubj.id]);
-        setCustomSubjectName('');
-        setCustomSubjectCode('');
-        setIsAddingCustomSubject(false);
-      } else {
-        setCustomSubjectError(res.error?.message || 'Failed to create subject.');
-      }
-    } catch (err: any) {
-      setCustomSubjectError(err.message || 'Error creating subject.');
-    } finally {
-      setCustomSubjectLoading(false);
-    }
-  };
-
-  // Pre-select first 3-4 standard subjects for convenience
-  useEffect(() => {
-    if (relevantSubjects.length > 0) {
-      setSelectedSubjectIds(relevantSubjects.slice(0, 4).map((s) => s.id));
-    } else {
-      setSelectedSubjectIds([]);
-    }
-  }, [relevantSubjects]);
-
   if (!isOpen) return null;
-
-  const toggleSubject = (subjId: string) => {
-    setSelectedSubjectIds((prev) =>
-      prev.includes(subjId) ? prev.filter((id) => id !== subjId) : [...prev, subjId]
-    );
-  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,7 +98,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
       levelName: STAGE_LEVEL_NAMES[stage],
       cambridgeStage: stage,
       yearGroup,
-      selectedSubjectIds,
+      selectedSubjectIds: [],
     });
 
     onClose();
@@ -201,7 +128,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && (
             <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-medium">
               {error}
@@ -307,121 +234,18 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
             </div>
           </div>
 
-          {/* Subjects Inclusion for this Class */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="flex items-center gap-1.5 text-xs font-bold text-[#24212D] uppercase tracking-wider">
-                <BookOpen size={13} className="text-[var(--brand-primary,#7655C9)]" />
-                Initial Class Subjects ({selectedSubjectIds.length} Selected)
-              </label>
-              <button
-                type="button"
-                onClick={() => setIsAddingCustomSubject((prev) => !prev)}
-                className="text-xs text-[var(--brand-primary,#7655C9)] font-bold hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <Plus size={13} />
-                <span>{isAddingCustomSubject ? 'Close Form' : '+ Create New Subject'}</span>
-              </button>
-            </div>
-
-            {/* Inline Custom Subject Creator */}
-            {isAddingCustomSubject && (
-              <div className="mb-2 p-3 bg-[var(--brand-soft,#F0EBFA)]/70 border border-[#D1CADF] rounded-xl flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold text-[var(--brand-primary,#7655C9)] uppercase tracking-wider">
-                    Define New Subject for this Curriculum Stage
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingCustomSubject(false)}
-                    className="text-[#777386] hover:text-[#24212D] text-xs"
-                  >
-                    ✕
-                  </button>
-                </div>
-                {customSubjectError && (
-                  <p className="text-xs text-rose-600 font-semibold">{customSubjectError}</p>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={customSubjectName}
-                    onChange={(e) => setCustomSubjectName(e.target.value)}
-                    placeholder="Subject Name (e.g. Robotics & AI)"
-                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[var(--brand-primary,#7655C9)]"
-                  />
-                  <input
-                    type="text"
-                    value={customSubjectCode}
-                    onChange={(e) => setCustomSubjectCode(e.target.value)}
-                    placeholder="Subject Code (e.g. ROB-01)"
-                    className="px-3 py-1.5 bg-white border border-[#EAE7F0] rounded-lg text-xs outline-none focus:border-[var(--brand-primary,#7655C9)] font-mono"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingCustomSubject(false)}
-                    className="px-3 py-1 text-xs font-semibold text-[#777386] hover:bg-white rounded-lg transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCreateCustomSubject}
-                    disabled={customSubjectLoading}
-                    className="px-4 py-1 bg-[var(--brand-primary,#7655C9)] text-white rounded-lg text-xs font-bold hover:bg-[var(--brand-strong,#6543B5)] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-                  >
-                    {customSubjectLoading ? 'Saving...' : 'Save & Select Subject'}
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className="max-h-48 overflow-y-auto border border-[#EAE7F0] rounded-xl p-2 bg-[#F7F6FA] space-y-1.5">
-              {relevantSubjects.length === 0 ? (
-                <p className="text-xs text-[#777386] p-3 text-center">
-                  Loading Cambridge subjects...
-                </p>
-              ) : (
-                relevantSubjects.map((sbj) => {
-                  const isChecked = selectedSubjectIds.includes(sbj.id);
-                  return (
-                    <label
-                      key={sbj.id}
-                      onClick={() => toggleSubject(sbj.id)}
-                      className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${
-                        isChecked ? 'bg-white shadow-2xs border border-[var(--brand-primary,#7655C9)]/30' : 'hover:bg-white/60'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <div
-                          className={`w-4 h-4 rounded flex items-center justify-center border transition-colors ${
-                            isChecked
-                              ? 'bg-[var(--brand-primary,#7655C9)] border-[var(--brand-primary,#7655C9)] text-white'
-                              : 'border-[#D1CADF] bg-white'
-                          }`}
-                        >
-                          {isChecked && <Check size={12} strokeWidth={3} />}
-                        </div>
-                        <span className="text-xs font-bold text-[#24212D]">{sbj.name}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] font-bold">
-                          {sbj.code}
-                        </span>
-                        <span className="text-[10px] text-[#777386]">
-                          {sbj.keyStage || 'CAIE'}
-                        </span>
-                      </div>
-                    </label>
-                  );
-                })
-              )}
-            </div>
+          {/* Info note */}
+          <div className="flex items-start gap-2 p-3 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl">
+            <span className="text-[var(--brand-primary,#7655C9)] mt-0.5">ℹ️</span>
+            <p className="text-[11px] text-[#777386] leading-relaxed">
+              <span className="font-semibold text-[#24212D]">Subjects & teachers</span> can be assigned
+              from the class dashboard after creation using the{' '}
+              <span className="font-semibold text-[#24212D]">"Class Subjects & Assigned Teachers"</span> section.
+            </p>
           </div>
 
           {/* Action Footer */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EAE7F0]">
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#EAE7F0]">
             <button
               type="button"
               onClick={onClose}
