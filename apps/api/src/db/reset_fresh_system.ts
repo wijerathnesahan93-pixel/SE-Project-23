@@ -121,6 +121,32 @@ async function resetFreshSystem() {
       ALTER TABLE student_group_assignments ADD CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id);
     `);
 
+    // 1.10 academic_weeks table & topics columns (TC-WTM-02, TC-WTM-03, TC-WTM-04)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS academic_weeks (
+        id VARCHAR(36) PRIMARY KEY,
+        academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+        week_number INT NOT NULL,
+        title VARCHAR(100) NOT NULL,
+        start_date DATE NOT NULL,
+        end_date DATE NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_term_week UNIQUE (academic_term_id, week_number)
+      );
+      ALTER TABLE topics 
+      ADD COLUMN IF NOT EXISTS academic_week_id VARCHAR(36) REFERENCES academic_weeks(id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS week_number INT;
+      
+      DO $
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'uq_subject_topic_name'
+        ) THEN
+          ALTER TABLE topics ADD CONSTRAINT uq_subject_topic_name UNIQUE (subject_id, name);
+        END IF;
+      END $;
+    `);
+
     console.log('[2/5] All tables & columns verified 100%.');
 
     // Step 2: Clean out all previous mock / test data

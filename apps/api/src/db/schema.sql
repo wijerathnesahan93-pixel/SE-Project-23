@@ -104,6 +104,18 @@ CREATE TABLE IF NOT EXISTS academic_terms (
     CONSTRAINT uq_year_term UNIQUE (academic_year_id, name)
 );
 
+-- Academic Weeks (US-020: Weekly Topic Management)
+CREATE TABLE IF NOT EXISTS academic_weeks (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    week_number INT NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_term_week UNIQUE (academic_term_id, week_number)
+);
+
 -- Academic Levels (US-014: Custom academy level names, e.g. "Grade 10", "A/L Section")
 CREATE TABLE IF NOT EXISTS academic_levels (
     id VARCHAR(36) PRIMARY KEY,
@@ -170,6 +182,8 @@ CREATE TABLE IF NOT EXISTS topics (
     id VARCHAR(36) PRIMARY KEY,
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
     name VARCHAR(200) NOT NULL,
+    academic_week_id VARCHAR(36) REFERENCES academic_weeks(id) ON DELETE SET NULL,
+    week_number INT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_subject_topic UNIQUE (subject_id, name)
 );

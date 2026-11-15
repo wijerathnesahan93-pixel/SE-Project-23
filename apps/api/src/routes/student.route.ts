@@ -1374,9 +1374,92 @@ studentRouter.get('/performance', async (req: Request, res: Response<APIResponse
 // ----------------------------------------------------------------------------
 // 8. Student Subject Learning Materials & Topics (Matching Image 1)
 // ----------------------------------------------------------------------------
+studentRouter.get('/subjects/:id/weeks', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const subjectId = req.params.id;
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+
+    // Verify enrollment
+    const enrollmentCheck = await query(`
+      SELECT 1 FROM subject_enrollments WHERE student_id = $1 AND subject_id = $2
+      UNION
+      SELECT 1 FROM student_group_assignments sga
+      JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+      WHERE sga.student_id = $1 AND sga.is_active = true AND ta.subject_id = $2
+      LIMIT 1;
+    `, [studentId, subjectId]);
+
+    if (enrollmentCheck.rows.length === 0) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You are not enrolled in this subject and cannot access its syllabus weeks.' },
+      });
+      return;
+    }
+
+    const weeksRes = await query(`
+      SELECT 
+        aw.id as week_id,
+        aw.week_number,
+        aw.title as week_title,
+        aw.start_date,
+        aw.end_date,
+        COUNT(t.id)::int as topics_count
+      FROM academic_weeks aw
+      LEFT JOIN topics t ON t.week_number = aw.week_number AND t.subject_id = $1
+      WHERE aw.academic_term_id IN (
+        SELECT DISTINCT a.academic_term_id 
+        FROM assignments a 
+        WHERE a.subject_id = $1
+      ) OR aw.academic_term_id = (SELECT id FROM academic_terms WHERE is_current_session = true LIMIT 1)
+         OR aw.academic_term_id = 'term_global_t1'
+      GROUP BY aw.id, aw.week_number, aw.title, aw.start_date, aw.end_date
+      ORDER BY aw.week_number ASC;
+    `, [subjectId]);
+
+    res.json({
+      success: true,
+      data: {
+        weeks: weeksRes.rows.map(w => ({
+          id: w.week_id,
+          weekNumber: w.week_number,
+          title: w.week_title,
+          startDate: w.start_date,
+          endDate: w.end_date,
+          topicsCount: w.topics_count,
+        })),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const subjectId = req.params.id;
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+
+    // Verify enrollment strictly (TC-SSM-05)
+    const enrollmentCheck = await query(`
+      SELECT 1 FROM subject_enrollments WHERE student_id = $1 AND subject_id = $2
+      UNION
+      SELECT 1 FROM student_group_assignments sga
+      JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+      WHERE sga.student_id = $1 AND sga.is_active = true AND ta.subject_id = $2
+      LIMIT 1;
+    `, [studentId, subjectId]);
+
+    if (enrollmentCheck.rows.length === 0) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN',
+          message: 'You are not enrolled in this subject and cannot access its learning materials.',
+        },
+      });
+      return;
+    }
 
     // Fetch Subject details & assigned teacher
     const subjRes = await query(`
@@ -1401,13 +1484,20 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
 
     const subject = subjRes.rows[0];
 
-    // Fetch Topics for this subject
+    // Optional week filter (TC-WTM-02 & TC-WTM-03)
+    const weekFilter = req.query.week ? parseInt(req.query.week as string, 10) : null;
+
+    // Fetch Topics for this subject, linked with academic weeks
     const topicsRes = await query(`
-      SELECT id, name, created_at
-      FROM topics
-      WHERE subject_id = $1
-      ORDER BY created_at ASC
-    `, [subjectId]);
+      SELECT 
+        t.id, t.name, t.week_number, t.academic_week_id, t.created_at,
+        aw.title as week_title, aw.start_date as week_start_date, aw.end_date as week_end_date
+      FROM topics t
+      LEFT JOIN academic_weeks aw ON aw.id = t.academic_week_id
+      WHERE t.subject_id = $1
+        AND ($2::int IS NULL OR t.week_number = $2)
+      ORDER BY COALESCE(t.week_number, 999) ASC, t.created_at ASC
+    `, [subjectId, weekFilter]);
 
     // Fetch active assignments for this subject
     const activeTasksRes = await query(`
@@ -1419,10 +1509,10 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
 
     // Resolve student's enrolled academic group for class material isolation
     let studentGroupId: string | null = null;
-    if (req.user?.id) {
+    if (studentId) {
       const sgaRes = await query(
         'SELECT academic_group_id FROM student_group_assignments WHERE student_id = $1 AND is_active = true LIMIT 1',
-        [req.user.id]
+        [studentId]
       );
       if (sgaRes.rows.length > 0) {
         studentGroupId = sgaRes.rows[0].academic_group_id;
@@ -1494,7 +1584,10 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
 
       formattedTopics.push({
         id: t.id,
-        topicNumber: `Topic ${String(idx + 1).padStart(2, '0')}`,
+        topicNumber: t.week_number ? `Week ${t.week_number}` : `Topic ${String(idx + 1).padStart(2, '0')}`,
+        weekNumber: t.week_number || null,
+        academicWeekId: t.academic_week_id || null,
+        weekTitle: t.week_title || null,
         title: t.name,
         subtopicsCount: subtopics.length,
         filesCount: totalFiles,

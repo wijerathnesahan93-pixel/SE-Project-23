@@ -335,10 +335,12 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
 
     // Fetch real topics for active subject from PostgreSQL topics table
     const topicsRes = await query(`
-      SELECT id, name, created_at
-      FROM topics
-      WHERE subject_id = $1
-      ORDER BY created_at ASC
+      SELECT t.id, t.name, t.week_number, t.academic_week_id, t.created_at,
+             aw.title as week_title
+      FROM topics t
+      LEFT JOIN academic_weeks aw ON aw.id = t.academic_week_id
+      WHERE t.subject_id = $1
+      ORDER BY COALESCE(t.week_number, 999) ASC, t.created_at ASC
     `, [activeSubject.id]);
 
     const topics = topicsRes.rows;
@@ -433,6 +435,9 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
         return {
           id: topic.id,
           name: topic.name,
+          weekNumber: topic.week_number || null,
+          academicWeekId: topic.academic_week_id || null,
+          weekTitle: topic.week_title || null,
           subtopicsCount: sts.length,
           filesCount: totalFiles,
           subtopics: sts,
@@ -736,13 +741,38 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
 teacherRouter.put('/topics/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const { name } = req.body;
+    const { name, weekNumber, academicWeekId } = req.body;
     if (!name || !name.trim()) {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Topic name is required.' } });
       return;
     }
-    await query('UPDATE topics SET name = $1 WHERE id = $2', [name.trim(), id]);
+    await query(`
+      UPDATE topics 
+      SET name = $1,
+          week_number = COALESCE($2, week_number),
+          academic_week_id = COALESCE($3, academic_week_id)
+      WHERE id = $4
+    `, [name.trim(), weekNumber ? parseInt(weekNumber, 10) : null, academicWeekId || null, id]);
     res.json({ success: true, data: { id, name: name.trim(), message: 'Topic updated successfully.' } });
+  } catch (error: any) {
+    if (error.code === '23505') {
+      res.status(409).json({ success: false, error: { code: 'DUPLICATE_TOPIC', message: 'A topic with this name already exists in this subject.' } });
+      return;
+    }
+    next(error);
+  }
+});
+
+teacherRouter.put('/topics/:id/week', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const { weekNumber, academicWeekId } = req.body;
+    await query(`
+      UPDATE topics
+      SET week_number = $1, academic_week_id = $2
+      WHERE id = $3
+    `, [weekNumber ? parseInt(weekNumber, 10) : null, academicWeekId || null, id]);
+    res.json({ success: true, data: { message: 'Topic academic week assigned successfully.' } });
   } catch (error) {
     next(error);
   }
@@ -1864,9 +1894,12 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
       groupList = allGroupsRes.rows;
     }
 
-    // Selected group and subject
-    const selectedGroup = groupList.find(g => g.id === academicGroupId) || groupList[0] || null;
+    // Selected group and subject (TC-TPV-03: Cohort Isolation)
+    const selectedGroup = academicGroupId === 'all'
+      ? null
+      : (groupList.find(g => g.id === academicGroupId) || (academicGroupId ? null : groupList[0]) || null);
     const selectedSubject = subjectList.find(s => s.id === subjectId) || subjectList[0] || null;
+    const targetGroupId = selectedGroup ? selectedGroup.id : (academicGroupId === 'all' ? null : (academicGroupId || null));
 
     // 3. Query real syllabus topics and graded submissions from database
     let allTopics: any[] = [];
@@ -1876,18 +1909,22 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
         SELECT 
           t.id as topic_id,
           t.name as topic_name,
-          COALESCE(ROUND(AVG(sub.final_percentage), 1), 0)::numeric as avg_mastery,
+          COALESCE(
+            ROUND((SUM(sub.final_score) / NULLIF(SUM(a.max_mark), 0)) * 100, 1),
+            ROUND(AVG(sub.final_percentage), 1),
+            0
+          )::numeric as avg_mastery,
           COUNT(DISTINCT sub.student_id)::int as total_students,
           COUNT(DISTINCT CASE WHEN sub.final_percentage < 50 THEN sub.student_id END)::int as weak_students_count,
           COUNT(DISTINCT a.id)::int as assessments_count,
           COUNT(sub.id)::int as graded_submissions_count
         FROM topics t
-        JOIN assignments a ON a.topic_id = t.id
+        LEFT JOIN assignments a ON a.topic_id = t.id AND ($2::varchar IS NULL OR a.academic_group_id = $2)
         LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.status = 'GRADED'
         WHERE t.subject_id = $1
         GROUP BY t.id, t.name
         ORDER BY avg_mastery ASC, t.name ASC
-      `, [selectedSubject.id]);
+      `, [selectedSubject.id, targetGroupId]);
 
       allTopics = await Promise.all(topicsRes.rows.map(async (row) => {
         const hasSubmissions = Number(row.graded_submissions_count) > 0;
@@ -1925,12 +1962,12 @@ teacherRouter.get('/performance', async (req: Request, res: Response<APIResponse
               MAX(a.title) as last_assessment
             FROM users u
             JOIN submissions sub ON sub.student_id = u.id AND sub.status = 'GRADED'
-            JOIN assignments a ON a.id = sub.assignment_id AND a.topic_id = $1
+            JOIN assignments a ON a.id = sub.assignment_id AND a.topic_id = $1 AND ($2::varchar IS NULL OR a.academic_group_id = $2)
             WHERE sub.final_percentage < 50
             GROUP BY u.id, u.first_name, u.last_name, u.email
             ORDER BY score ASC
             LIMIT 20
-          `, [row.topic_id]);
+          `, [row.topic_id, targetGroupId]);
 
           strugglingStudents = strugglingRes.rows.map((s, idx) => ({
             id: s.id,

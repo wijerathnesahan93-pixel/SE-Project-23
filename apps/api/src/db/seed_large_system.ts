@@ -147,6 +147,42 @@ export async function seedLargeSystem() {
     ON CONFLICT (academic_year_id, academic_group_id, name) DO NOTHING;
   `);
 
+  // Seed Academic Weeks 1 to 12 for all Term 1 sessions
+  console.log('3.1 Seeding Academic Weeks 1 to 12 for Term Sessions...');
+  for (const g of groups) {
+    const termId = `term_${g.id}_t1`;
+    const termStart = new Date('2026-01-10');
+    for (let w = 1; w <= 12; w++) {
+      const weekId = `wk_${g.id}_t1_${w}`;
+      const wStart = new Date(termStart.getTime() + (w - 1) * 7 * 86400000);
+      const wEnd = new Date(wStart.getTime() + 6 * 86400000);
+      await query(`
+        INSERT INTO academic_weeks (id, academic_term_id, week_number, title, start_date, end_date, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, NOW())
+        ON CONFLICT (academic_term_id, week_number) DO UPDATE SET
+          title = EXCLUDED.title,
+          start_date = EXCLUDED.start_date,
+          end_date = EXCLUDED.end_date;
+      `, [weekId, termId, w, `Week ${w}: Syllabus Progression`, wStart.toISOString().split('T')[0], wEnd.toISOString().split('T')[0]]);
+    }
+  }
+
+  // Global term weeks
+  for (let w = 1; w <= 12; w++) {
+    const weekId = `wk_global_t1_${w}`;
+    const termStart = new Date('2026-01-10');
+    const wStart = new Date(termStart.getTime() + (w - 1) * 7 * 86400000);
+    const wEnd = new Date(wStart.getTime() + 6 * 86400000);
+    await query(`
+      INSERT INTO academic_weeks (id, academic_term_id, week_number, title, start_date, end_date, created_at)
+      VALUES ($1, 'term_global_t1', $2, $3, $4, $5, NOW())
+      ON CONFLICT (academic_term_id, week_number) DO UPDATE SET
+        title = EXCLUDED.title,
+        start_date = EXCLUDED.start_date,
+        end_date = EXCLUDED.end_date;
+    `, [weekId, w, `Week ${w}: Syllabus Progression`, wStart.toISOString().split('T')[0], wEnd.toISOString().split('T')[0]]);
+  }
+
   // 4. Create 5 Teachers
   console.log('4. Creating 5 Certified Cambridge Teachers...');
   const teachers = [
@@ -155,40 +191,49 @@ export async function seedLargeSystem() {
       email: 'thejaka@lpf.lk',
       first_name: 'Thejaka',
       last_name: 'Senevirathna',
-      subjects: ['sbj_caie_9701', 'sbj_caie_0620'], // Chemistry (A Level & IGCSE)
-      groups: ['grp_10a', 'grp_12a'],
+      assignments: [
+        { subjectId: 'sbj_caie_0620', groupId: 'grp_10a' },
+        { subjectId: 'sbj_caie_9701', groupId: 'grp_12a' },
+      ],
     },
     {
       id: 'usr_teacher_02',
       email: 'nirmal@lpf.lk',
       first_name: 'Nirmal',
       last_name: 'Perera',
-      subjects: ['sbj_caie_9702', 'sbj_caie_0625'], // Physics (A Level & IGCSE)
-      groups: ['grp_10b', 'grp_12a'],
+      assignments: [
+        { subjectId: 'sbj_caie_0625', groupId: 'grp_10b' },
+        { subjectId: 'sbj_caie_9702', groupId: 'grp_12a' },
+      ],
     },
     {
       id: 'usr_teacher_03',
       email: 'anoma@lpf.lk',
       first_name: 'Anoma',
       last_name: 'Wijesinghe',
-      subjects: ['sbj_caie_9700', 'sbj_caie_0610'], // Biology (A Level & IGCSE)
-      groups: ['grp_11a'],
+      assignments: [
+        { subjectId: 'sbj_caie_0610', groupId: 'grp_11a' },
+      ],
     },
     {
       id: 'usr_teacher_04',
       email: 'kavinda.fernando@lpf.lk',
       first_name: 'Kavinda',
       last_name: 'Fernando',
-      subjects: ['sbj_caie_9709', 'sbj_caie_0580'], // Mathematics (A Level & IGCSE)
-      groups: ['grp_10a', 'grp_13a'],
+      assignments: [
+        { subjectId: 'sbj_caie_0580', groupId: 'grp_10a' },
+        { subjectId: 'sbj_caie_9709', groupId: 'grp_13a' },
+      ],
     },
     {
       id: 'usr_teacher_05',
       email: 'dinuka@lpf.lk',
       first_name: 'Dinuka',
       last_name: 'Jayawardena',
-      subjects: ['sbj_caie_9618', 'sbj_caie_0478'], // Computer Science (A Level & IGCSE)
-      groups: ['grp_10b', 'grp_13a'],
+      assignments: [
+        { subjectId: 'sbj_caie_0478', groupId: 'grp_10b' },
+        { subjectId: 'sbj_caie_9618', groupId: 'grp_13a' },
+      ],
     },
   ];
 
@@ -204,16 +249,14 @@ export async function seedLargeSystem() {
         is_active = true;
     `, [t.id, t.email, PASSWORD_HASH, t.first_name, t.last_name]);
 
-    // Assign to teacher_assignments
-    for (const sbj of t.subjects) {
-      for (const grp of t.groups) {
-        const taId = `ta_${t.id.slice(12)}_${sbj.slice(9)}_${grp.slice(4)}`; // e.g. ta_01_9701_10a
-        await query(`
-          INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id, created_at)
-          VALUES ($1, $2, $3, $4, 'ay_2026', NOW())
-          ON CONFLICT (id) DO NOTHING;
-        `, [taId, t.id, sbj, grp]);
-      }
+    // Assign to teacher_assignments (Strict Level Mapping)
+    for (const a of t.assignments) {
+      const taId = `ta_${t.id.slice(12)}_${a.subjectId.slice(9)}_${a.groupId.slice(4)}`;
+      await query(`
+        INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id, created_at)
+        VALUES ($1, $2, $3, $4, 'ay_2026', NOW())
+        ON CONFLICT (id) DO NOTHING;
+      `, [taId, t.id, a.subjectId, a.groupId]);
     }
   }
 
@@ -291,19 +334,19 @@ export async function seedLargeSystem() {
   // 6. Topics & Subtopics
   console.log('6. Seeding Comprehensive Syllabus Topics & Subtopics...');
   const topicsData = [
-    { id: 'top_10a_chem', subjectId: 'sbj_caie_0620', name: 'Atoms, Elements & Periodic Trends' },
-    { id: 'top_10b_cs', subjectId: 'sbj_caie_0478', name: 'Binary Logic & Computer Architecture' },
-    { id: 'top_11a_bio', subjectId: 'sbj_caie_0610', name: 'Cell Membrane Transport & Osmosis' },
-    { id: 'top_12a_chem', subjectId: 'sbj_caie_9701', name: 'Chemical Bonding & Lattice Enthalpy' },
-    { id: 'top_13a_math', subjectId: 'sbj_caie_9709', name: 'Differential Calculus & Complex Numbers' },
+    { id: 'top_10a_chem', subjectId: 'sbj_caie_0620', name: 'Atoms, Elements & Periodic Trends', weekNumber: 1, weekId: 'wk_grp_10a_t1_1' },
+    { id: 'top_10b_cs', subjectId: 'sbj_caie_0478', name: 'Binary Logic & Computer Architecture', weekNumber: 2, weekId: 'wk_grp_10b_t1_2' },
+    { id: 'top_11a_bio', subjectId: 'sbj_caie_0610', name: 'Cell Membrane Transport & Osmosis', weekNumber: 3, weekId: 'wk_grp_11a_t1_3' },
+    { id: 'top_12a_chem', subjectId: 'sbj_caie_9701', name: 'Chemical Bonding & Lattice Enthalpy', weekNumber: 4, weekId: 'wk_grp_12a_t1_4' },
+    { id: 'top_13a_math', subjectId: 'sbj_caie_9709', name: 'Differential Calculus & Complex Numbers', weekNumber: 5, weekId: 'wk_grp_13a_t1_5' },
   ];
 
   for (const t of topicsData) {
     await query(`
-      INSERT INTO topics (id, subject_id, name, created_at)
-      VALUES ($1, $2, $3, NOW())
-      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
-    `, [t.id, t.subjectId, t.name]);
+      INSERT INTO topics (id, subject_id, name, week_number, academic_week_id, created_at)
+      VALUES ($1, $2, $3, $4, $5, NOW())
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, week_number = EXCLUDED.week_number, academic_week_id = EXCLUDED.academic_week_id;
+    `, [t.id, t.subjectId, t.name, t.weekNumber || 1, t.weekId || null]);
 
     const subtopicId = `sub_${t.id}_01`;
     await query(`
