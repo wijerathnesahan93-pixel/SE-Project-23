@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import pkg from 'pg';
 import bcrypt from 'bcryptjs';
@@ -15,9 +16,37 @@ if (!connectionString) {
   process.exit(1);
 }
 
-async function resetFreshSystem() {
+function cleanUploadDirs() {
+  const candidateRoots = [
+    path.resolve(process.cwd(), 'apps/web/public/uploads'),
+    path.resolve(process.cwd(), '../web/public/uploads'),
+    path.resolve(__dirname, '../../../../apps/web/public/uploads'),
+  ];
+  let uploadsRoot = candidateRoots.find(p => fs.existsSync(p));
+  if (!uploadsRoot) return;
+
+  const subdirs = ['coursework', 'materials', 'subjects'];
+  for (const sub of subdirs) {
+    const dir = path.join(uploadsRoot, sub);
+    if (fs.existsSync(dir)) {
+      const files = fs.readdirSync(dir);
+      for (const f of files) {
+        if (f !== '.gitkeep') {
+          try {
+            fs.unlinkSync(path.join(dir, f));
+            console.log(`[File Cleaner] Purged uploaded file: uploads/${sub}/${f}`);
+          } catch (e: any) {
+            console.warn(`[File Cleaner] Could not delete ${f}:`, e.message);
+          }
+        }
+      }
+    }
+  }
+}
+
+export async function resetFreshSystem() {
   console.log('================================================================');
-  console.log('[LPF IntelliLearn] INITIALIZING CLEAN FRESH SYSTEM IN SUPABASE');
+  console.log('[LPF IntelliLearn] INITIALIZING CLEAN FRESH SYSTEM IN DATABASE');
   console.log('================================================================');
 
   const client = new Client({
@@ -27,10 +56,10 @@ async function resetFreshSystem() {
 
   try {
     await client.connect();
-    console.log('[1/5] Connected to Supabase Cloud PostgreSQL successfully.');
+    console.log('[1/5] Connected to PostgreSQL successfully.');
 
-    // Step 1: Ensure all schema columns exist (Schema Sync)
-    console.log('[2/5] Synchronizing and verifying all 33 table schemas and columns...');
+    // Step 1: Ensure all schema columns and constraints exist
+    console.log('[2/5] Synchronizing and verifying database schemas, tables, and constraints...');
 
     // 1.1 users
     await client.query(`
@@ -51,7 +80,7 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS active_academic_year_id VARCHAR(36);
     `);
 
-    // 1.2 academic_groups
+    // 1.3 academic_groups
     await client.query(`
       ALTER TABLE academic_groups 
       ADD COLUMN IF NOT EXISTS class_code VARCHAR(50),
@@ -61,7 +90,7 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS year_group VARCHAR(50) DEFAULT 'Year 12';
     `);
 
-    // 1.3 academic_terms
+    // 1.4 academic_terms
     await client.query(`
       ALTER TABLE academic_terms 
       ADD COLUMN IF NOT EXISTS academic_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE CASCADE,
@@ -71,7 +100,7 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS is_current_session BOOLEAN DEFAULT FALSE;
     `);
 
-    // 1.4 assignments
+    // 1.5 assignments
     await client.query(`
       ALTER TABLE assignments 
       ADD COLUMN IF NOT EXISTS question_paper_name VARCHAR(255),
@@ -79,7 +108,7 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS question_paper_size BIGINT;
     `);
 
-    // 1.5 mcq_questions
+    // 1.6 mcq_questions
     await client.query(`
       ALTER TABLE mcq_questions 
       ADD COLUMN IF NOT EXISTS title VARCHAR(255),
@@ -89,13 +118,13 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS explanation TEXT;
     `);
 
-    // 1.6 submission_versions
+    // 1.7 submission_versions
     await client.query(`
       ALTER TABLE submission_versions 
       ADD COLUMN IF NOT EXISTS note_text TEXT;
     `);
 
-    // 1.7 subjects
+    // 1.8 subjects
     await client.query(`
       ALTER TABLE subjects 
       ADD COLUMN IF NOT EXISTS exam_board VARCHAR(50) DEFAULT 'CAIE',
@@ -106,16 +135,13 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS credit_hours INT DEFAULT 4;
     `);
 
-    // 1.8 teacher_assignments (ensure teacher_id nullable & uq_class_subject_year)
+    // 1.9 teacher_assignments & student_group_assignments constraints
     await client.query(`
       ALTER TABLE teacher_assignments ALTER COLUMN teacher_id DROP NOT NULL;
       ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_teacher_subject_group;
       ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_class_subject_year;
       ALTER TABLE teacher_assignments ADD CONSTRAINT uq_class_subject_year UNIQUE (academic_group_id, subject_id, academic_year_id);
-    `);
 
-    // 1.9 student_group_assignments constraint
-    await client.query(`
       ALTER TABLE student_group_assignments DROP CONSTRAINT IF EXISTS uq_student_group_year;
       ALTER TABLE student_group_assignments DROP CONSTRAINT IF EXISTS uq_student_year_group;
       ALTER TABLE student_group_assignments ADD CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id);
@@ -137,20 +163,20 @@ async function resetFreshSystem() {
       ADD COLUMN IF NOT EXISTS academic_week_id VARCHAR(36) REFERENCES academic_weeks(id) ON DELETE SET NULL,
       ADD COLUMN IF NOT EXISTS week_number INT;
       
-      DO $
+      DO $$
       BEGIN
         IF NOT EXISTS (
           SELECT 1 FROM pg_constraint WHERE conname = 'uq_subject_topic_name'
         ) THEN
           ALTER TABLE topics ADD CONSTRAINT uq_subject_topic_name UNIQUE (subject_id, name);
         END IF;
-      END $;
+      END $$;
     `);
 
-    console.log('[2/5] All tables & columns verified 100%.');
+    console.log('[2/5] All tables & constraints verified 100%.');
 
-    // Step 2: Clean out all previous mock / test data
-    console.log('[3/5] Purging old mock test data (classes, assignments, student submissions)...');
+    // Step 2: Clean out ALL mock / test / dummy data
+    console.log('[3/5] Purging all dummy test data (classes, enrollments, topics, assignments, submissions)...');
 
     await client.query(`
       TRUNCATE TABLE 
@@ -164,42 +190,50 @@ async function resetFreshSystem() {
         assignments, 
         learning_material_files, 
         learning_materials, 
+        subtopics,
+        topics,
         physical_exam_marks, 
         term_reports, 
         attendance_records, 
         attendance_student_mappings, 
         attendance_integration_logs, 
+        notifications,
+        notification_recipients,
         teacher_assignments, 
         subject_enrollments, 
         student_group_assignments, 
         parent_student_links, 
         user_sessions, 
         password_reset_tokens, 
-        audit_logs 
+        audit_logs,
+        academic_weeks,
+        academic_terms,
+        academic_groups
       CASCADE;
     `);
 
-    // Clear non-admin users
-    await client.query(`DELETE FROM users WHERE role != 'ADMIN';`);
-    console.log('[3/5] Old test records and non-admin users purged cleanly.');
+    // Purge all non-admin users (Only keep admin@lpf.lk)
+    await client.query(`DELETE FROM users WHERE email != 'admin@lpf.lk';`);
+    console.log('[3/5] All dummy records and non-admin users purged cleanly.');
 
     // Step 3: Seed Clean Master Admin Account
     console.log('[4/5] Establishing primary Admin account (admin@lpf.lk)...');
     const adminPasswordHash = bcrypt.hashSync('Admin@123', 10);
 
     await client.query(`
-      INSERT INTO users (id, email, password_hash, first_name, last_name, role, is_active)
-      VALUES ('usr_admin_01', 'admin@lpf.lk', $1, 'System', 'Administrator', 'ADMIN', TRUE)
+      INSERT INTO users (id, email, password_hash, first_name, last_name, role, is_active, created_at, updated_at)
+      VALUES ('usr_admin_01', 'admin@lpf.lk', $1, 'System', 'Administrator', 'ADMIN', TRUE, NOW(), NOW())
       ON CONFLICT (email) DO UPDATE SET 
         password_hash = EXCLUDED.password_hash,
         role = 'ADMIN',
         first_name = 'System',
         last_name = 'Administrator',
-        is_active = TRUE;
+        is_active = TRUE,
+        updated_at = NOW();
     `, [adminPasswordHash]);
 
     // Step 4: Seed Clean Institute Settings & Branding
-    console.log('[4/5] Seeding LPF Academy institutional branding with Cambridge styling...');
+    console.log('[4/5] Establishing institutional branding and master configurations...');
     await client.query(`
       INSERT INTO institute_settings (
         id, name, logo_url, primary_color, motto, address, telephone, hotline, email, website
@@ -254,7 +288,35 @@ async function resetFreshSystem() {
       `, [lvl.id, lvl.name]);
     }
 
-    // Step 7: Cambridge Subjects (29 subjects)
+    // Step 7: Academic Terms for 2026 (Term 1 & Term 2)
+    console.log('[4/5] Initializing Academic Terms & Syllabus Weeks for Academic Year 2026...');
+    await client.query(`
+      INSERT INTO academic_terms (id, academic_year_id, academic_group_id, name, cycle_code, start_date, end_date, is_current_session, status, date_note)
+      VALUES
+        ('term_global_t1', 'ay_2026', NULL, 'TERM 1', '2026 T1', '2026-01-10', '2026-04-10', true, 'in-progress', 'Term Opening to Mid-Year'),
+        ('term_global_t2', 'ay_2026', NULL, 'TERM 2', '2026 T2', '2026-05-05', '2026-08-15', false, 'scheduled', 'Second Term Session')
+      ON CONFLICT (id) DO UPDATE SET
+        is_current_session = EXCLUDED.is_current_session,
+        status = EXCLUDED.status;
+    `);
+
+    // Seed Standard Academic Weeks (Weeks 1 to 12) for Term 1
+    const termStart = new Date('2026-01-10');
+    for (let w = 1; w <= 12; w++) {
+      const weekId = `wk_global_t1_${w}`;
+      const wStart = new Date(termStart.getTime() + (w - 1) * 7 * 86400000);
+      const wEnd = new Date(wStart.getTime() + 6 * 86400000);
+      await client.query(`
+        INSERT INTO academic_weeks (id, academic_term_id, week_number, title, start_date, end_date, created_at)
+        VALUES ($1, 'term_global_t1', $2, $3, $4, $5, NOW())
+        ON CONFLICT (academic_term_id, week_number) DO UPDATE SET
+          title = EXCLUDED.title,
+          start_date = EXCLUDED.start_date,
+          end_date = EXCLUDED.end_date;
+      `, [weekId, w, `Week ${w}: Syllabus Progression`, wStart.toISOString().split('T')[0], wEnd.toISOString().split('T')[0]]);
+    }
+
+    // Step 8: Standard Cambridge Subjects (26 Core Curriculum Subjects)
     const cambridgeSubjects = [
       // Primary (KS1 / KS2)
       { id: 'sbj_caie_0058', name: 'Cambridge Primary English', code: '0058', board: 'CAIE', stage: 'KS1_KS2', path: 'General Primary', model: 'LINEAR', grade: 'PROGRESSION_TESTS', hours: 5, desc: 'Foundational literacy, phonics, and communication skills.' },
@@ -307,21 +369,32 @@ async function resetFreshSystem() {
       `, [s.id, s.name, s.code, s.desc, s.board, s.stage, s.path, s.model, s.grade, s.hours]);
     }
 
-    console.log('[4/5] 29 Cambridge Subjects and Key Stages seeded successfully.');
+    // Step 9: Clean uploaded dummy coursework & materials files on disk
+    console.log('[5/5] Purging physical test files from uploads directories...');
+    cleanUploadDirs();
 
-    // Step 8: Verify remaining counts
-    const usersCount = await client.query('SELECT count(*) FROM users');
-    const subjectsCount = await client.query('SELECT count(*) FROM subjects');
-    const asgCount = await client.query('SELECT count(*) FROM assignments');
-    const instRes = await client.query('SELECT name, primary_color, email FROM institute_settings LIMIT 1');
+    // Verification Summary
+    const usersRes = await client.query('SELECT count(*)::int as count FROM users');
+    const adminRes = await client.query('SELECT id, email, role FROM users');
+    const groupsRes = await client.query('SELECT count(*)::int as count FROM academic_groups');
+    const subjectsRes = await client.query('SELECT count(*)::int as count FROM subjects');
+    const topicsRes = await client.query('SELECT count(*)::int as count FROM topics');
+    const asgRes = await client.query('SELECT count(*)::int as count FROM assignments');
+    const subsRes = await client.query('SELECT count(*)::int as count FROM submissions');
 
     console.log('================================================================');
-    console.log('[SUCCESS] FRESH SYSTEM READY ON SUPABASE CLOUD DATABASE!');
+    console.log('[SUCCESS] REAL FRESH LMS SYSTEM INITIALIZED SUCCESSFULLY!');
     console.log('================================================================');
-    console.log('Admin Users Active:', usersCount.rows[0].count, '(Only admin@lpf.lk)');
-    console.log('Cambridge Subjects Available:', subjectsCount.rows[0].count);
-    console.log('Assignments in System:', asgCount.rows[0].count, '(Clean empty state)');
-    console.log('Institute Branding:', instRes.rows[0]);
+    console.log('Total Users:', usersRes.rows[0].count, '(Only Admin remaining)');
+    console.log('Admin Account:', adminRes.rows);
+    console.log('Classes (Academic Groups):', groupsRes.rows[0].count, '(Clean zero state)');
+    console.log('Syllabus Topics:', topicsRes.rows[0].count, '(Clean zero state)');
+    console.log('Assignments:', asgRes.rows[0].count, '(Clean zero state)');
+    console.log('Student Submissions:', subsRes.rows[0].count, '(Clean zero state)');
+    console.log('Subjects Available:', subjectsRes.rows[0].count, '(Cambridge Core Curricula)');
+    console.log('Default Admin Login Credentials:');
+    console.log('  Email:    admin@lpf.lk');
+    console.log('  Password: Admin@123');
     console.log('================================================================');
 
   } catch (err: any) {
@@ -332,4 +405,6 @@ async function resetFreshSystem() {
   }
 }
 
-resetFreshSystem();
+if (require.main === module) {
+  resetFreshSystem();
+}
