@@ -46,6 +46,7 @@ function UploadMaterialsContent() {
   // Dropdown options
   const [subjects, setSubjects] = useState<{ id: string; name: string; code: string }[]>([]);
   const [academicGroups, setAcademicGroups] = useState<{ id: string; name: string }[]>([]);
+  const [rawTopics, setRawTopics] = useState<any[]>([]);
   const [existingTopics, setExistingTopics] = useState<string[]>([]);
 
   // Form states - strictly empty clean initial data
@@ -119,6 +120,35 @@ function UploadMaterialsContent() {
     loadMeta();
   }, []);
 
+  // Re-filter academic groups and topics when subject changes
+  useEffect(() => {
+    if (!selectedSubjectId) return;
+
+    // Filter available groups for this subject
+    const filteredGroups = academicGroups.filter((g: any) => !g.subject_id || g.subject_id === selectedSubjectId);
+    if (filteredGroups.length > 0) {
+      const stillValid = filteredGroups.some((g: any) => g.id === selectedGroupId);
+      if (!stillValid) {
+        setSelectedGroupId(filteredGroups[0].id);
+      }
+    } else {
+      setSelectedGroupId('');
+    }
+
+    // Filter available topics for this subject
+    if (rawTopics.length > 0) {
+      const filteredTopics = rawTopics
+        .filter((t: any) => !t.subject_id || t.subject_id === selectedSubjectId)
+        .map((t: any) => t.name);
+      setExistingTopics(filteredTopics);
+      if (!isCustomTopic && filteredTopics.length > 0 && !filteredTopics.includes(topicName)) {
+        setTopicName(filteredTopics[0]);
+      } else if (filteredTopics.length === 0) {
+        setIsCustomTopic(true);
+      }
+    }
+  }, [selectedSubjectId, academicGroups, rawTopics]);
+
   // Format file size
   const formatFileSize = (bytes: number): string => {
     if (bytes === 0) return '0 B';
@@ -176,11 +206,18 @@ function UploadMaterialsContent() {
     setErrorMessage('');
     setSuccessMessage('');
 
-    const resolvedTopicName = topicName.trim() || 'General';
-    const resolvedTitle = materialTitle.trim() || (files.length > 0 ? files[0].name.replace(/\.[^/.]+$/, '') : resolvedTopicName);
-
     if (!selectedSubjectId) {
-      setErrorMessage('Please select an assigned subject.');
+      setErrorMessage('Please select an assigned Cambridge subject.');
+      return;
+    }
+
+    if (!topicName.trim()) {
+      setErrorMessage('Please enter or select a Topic name.');
+      return;
+    }
+
+    if (!subtopicName.trim()) {
+      setErrorMessage('Please enter at least one Subtopic name.');
       return;
     }
 
@@ -188,6 +225,15 @@ function UploadMaterialsContent() {
       setErrorMessage('Please attach at least one learning document or file.');
       return;
     }
+
+    if (files.length > 20) {
+      setErrorMessage('Maximum 20 files allowed per upload batch.');
+      return;
+    }
+
+    const resolvedTopicName = topicName.trim();
+    const resolvedSubtopicName = subtopicName.trim();
+    const resolvedTitle = materialTitle.trim() || (files.length > 0 ? files[0].name.replace(/\.[^/.]+$/, '') : resolvedTopicName);
 
     setSubmitting(true);
 
@@ -217,7 +263,7 @@ function UploadMaterialsContent() {
         subjectId: selectedSubjectId,
         academicGroupId: selectedGroupId || null,
         topicName: resolvedTopicName,
-        subtopicName: subtopicName.trim() || 'General Learning Materials',
+        subtopicName: resolvedSubtopicName,
         title: resolvedTitle,
         description: description.trim(),
         files: filesWithData,
@@ -231,7 +277,7 @@ function UploadMaterialsContent() {
       if (res.success) {
         setSuccessMessage('Learning material and documents published successfully!');
         setTimeout(() => {
-          router.push('/teacher/subjects');
+          router.push('/teacher/materials');
         }, 1200);
       } else {
         setErrorMessage(res.error?.message || 'Failed to publish learning material.');

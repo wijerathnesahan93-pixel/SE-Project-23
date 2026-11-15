@@ -83,6 +83,34 @@ function TeacherSubjectsContent() {
     name: '',
   });
 
+  const [addTopicModal, setAddTopicModal] = useState<{
+    isOpen: boolean;
+    name: string;
+    weekNumber: string;
+  }>({
+    isOpen: false,
+    name: '',
+    weekNumber: '',
+  });
+
+  const [addSubtopicModal, setAddSubtopicModal] = useState<{
+    isOpen: boolean;
+    topicId: string;
+    topicName: string;
+    name: string;
+  }>({
+    isOpen: false,
+    topicId: '',
+    topicName: '',
+    name: '',
+  });
+
+  const [previewFile, setPreviewFile] = useState<{
+    fileName: string;
+    fileUrl: string;
+    fileSizeFormatted?: string;
+  } | null>(null);
+
   const [editTopicModal, setEditTopicModal] = useState<{
     isOpen: boolean;
     id: string;
@@ -532,6 +560,25 @@ function TeacherSubjectsContent() {
           </div>
         )}
 
+        {/* Filter Toolbar & Add Topic Action */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-[#24212D]">Curriculum Topics & Study Materials</h3>
+            <span className="text-xs font-semibold text-gray-400">({filteredTopics.length} topics)</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAddTopicModal({ isOpen: true, name: '', weekNumber: '' })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#EAE7F0] text-xs font-bold text-[#24212D] hover:bg-[#F7F6FA] hover:text-[#7655C9] transition-all shadow-2xs"
+            >
+              <Plus size={14} className="text-[#7655C9]" />
+              <span>Add Topic</span>
+            </button>
+          </div>
+        </div>
+
         {/* Filter Toolbar Matching User Screenshot */}
         {subjects.length > 0 && (
           <>
@@ -557,7 +604,10 @@ function TeacherSubjectsContent() {
                 <div className="flex items-center gap-2">
                   <select
                     value={selectedSubjectCode}
-                    onChange={(e) => setSelectedSubjectCode(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedSubjectCode(e.target.value);
+                      setSelectedGroup('');
+                    }}
                     className="px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs text-[#24212D] font-bold focus:outline-none focus:border-[var(--brand-primary,#7655C9)] transition-all cursor-pointer"
                   >
                     {subjects.map((s) => (

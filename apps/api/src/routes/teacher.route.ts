@@ -317,9 +317,9 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       ORDER BY s.name ASC
     `, [teacherId]);
 
-    // Fetch academic groups assigned to this teacher
+    // Fetch all academic groups assigned to this teacher with their linked subject_id
     const groupsRes = await query(`
-      SELECT DISTINCT g.id, g.custom_name as name
+      SELECT DISTINCT g.id, g.custom_name as name, ta.subject_id, g.cambridge_stage, g.year_group
       FROM teacher_assignments ta
       JOIN academic_groups g ON ta.academic_group_id = g.id
       WHERE ta.teacher_id = $1
@@ -358,14 +358,18 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       if (found) activeSubject = found;
     }
 
+    // Filter academic groups to only those assigned to the active subject!
+    const subjectSpecificGroups = groupsList.filter((g: any) => g.subject_id === activeSubject.id);
+    const availableGroups = subjectSpecificGroups.length > 0 ? subjectSpecificGroups : groupsList;
+
     // Target academic group to isolate materials by class
     let activeGroupId: string | null = null;
     if (classGroup) {
-      const match = groupsList.find(g => g.id === classGroup || g.name === classGroup);
+      const match = availableGroups.find((g: any) => g.id === classGroup || g.name === classGroup);
       if (match) activeGroupId = match.id;
     }
-    if (!activeGroupId && groupsList.length > 0) {
-      activeGroupId = groupsList[0].id;
+    if (!activeGroupId && availableGroups.length > 0) {
+      activeGroupId = availableGroups[0].id;
     }
 
     // Fetch real topics for active subject from PostgreSQL topics table
@@ -497,7 +501,8 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       success: true,
       data: {
         subjects: subjectsList,
-        academicGroups: groupsList,
+        academicGroups: availableGroups,
+          allTeacherGroups: groupsList,
         selectedSubject: activeSubject,
         selectedGroup: classGroup || groupsList[0]?.name || '',
         topics: finalTopics,
@@ -589,6 +594,147 @@ teacherRouter.post('/subjects/:id/cover', handleSubjectCoverUpload);
 teacherRouter.patch('/subjects/:id/cover', handleSubjectCoverUpload);
 
 // ============================================================================
+// 2.9 GET /api/v1/teacher/materials
+// Learning Materials Hub: Lists all uploaded materials across subjects with files & stats
+// ============================================================================
+teacherRouter.get('/materials', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const teacherId = await resolveTeacherId(req);
+    const { subjectId, academicGroupId, search } = req.query;
+
+    let sql = `
+      SELECT m.id, m.title, m.description, m.created_at, m.updated_at,
+             m.academic_group_id, g.custom_name as group_name, g.cambridge_stage,
+             st.id as subtopic_id, st.name as subtopic_name,
+             t.id as topic_id, t.name as topic_name,
+             s.id as subject_id, s.name as subject_name, s.code as subject_code
+      FROM learning_materials m
+      JOIN subtopics st ON st.id = m.subtopic_id
+      JOIN topics t ON t.id = st.topic_id
+      JOIN subjects s ON s.id = t.subject_id
+      LEFT JOIN academic_groups g ON g.id = m.academic_group_id
+      JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id = $1
+      WHERE 1=1
+    `;
+    const params: any[] = [teacherId];
+
+    if (subjectId) {
+      params.push(subjectId);
+      sql += ` AND s.id = ${params.length}`;
+    }
+
+    if (academicGroupId) {
+      params.push(academicGroupId);
+      sql += ` AND (m.academic_group_id = ${params.length} OR m.academic_group_id IS NULL)`;
+    }
+
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      sql += ` AND (m.title ILIKE ${params.length} OR t.name ILIKE ${params.length} OR st.name ILIKE ${params.length})`;
+    }
+
+    sql += `
+      GROUP BY m.id, g.custom_name, g.cambridge_stage, st.id, st.name, t.id, t.name, s.id, s.name, s.code
+      ORDER BY m.created_at DESC
+    `;
+
+    const materialsRes = await query(sql, params);
+    const materialRows = materialsRes.rows;
+    const materialIds = materialRows.map((m: any) => m.id);
+
+    // Fetch files for these materials
+    let filesMap: Record<string, any[]> = {};
+    let totalFilesCount = 0;
+    let totalSizeBytes = 0;
+
+    if (materialIds.length > 0) {
+      const filesRes = await query(
+        `SELECT id, material_id, file_name, file_url, file_size_bytes, mime_type, created_at
+         FROM learning_material_files
+         WHERE material_id = ANY($1)
+         ORDER BY created_at ASC`,
+        [materialIds]
+      );
+
+      for (const f of filesRes.rows) {
+        if (!filesMap[f.material_id]) filesMap[f.material_id] = [];
+        const bytes = Number(f.file_size_bytes) || 0;
+        totalSizeBytes += bytes;
+        totalFilesCount += 1;
+
+        let sizeFormatted = '0 KB';
+        if (bytes >= 1048576) {
+          sizeFormatted = `${(bytes / 1048576).toFixed(1)} MB`;
+        } else if (bytes > 0) {
+          sizeFormatted = `${Math.round(bytes / 1024)} KB`;
+        }
+
+        filesMap[f.material_id].push({
+          id: f.id,
+          fileName: f.file_name,
+          fileUrl: f.file_url,
+          fileSizeBytes: bytes,
+          fileSizeFormatted: sizeFormatted,
+          mimeType: f.mime_type,
+          createdAt: f.created_at,
+        });
+      }
+    }
+
+    const formattedMaterials = materialRows.map((m: any) => ({
+      id: m.id,
+      title: m.title,
+      description: m.description,
+      createdAt: m.created_at,
+      updatedAt: m.updated_at,
+      subject: {
+        id: m.subject_id,
+        name: m.subject_name,
+        code: m.subject_code,
+      },
+      academicGroup: m.academic_group_id ? {
+        id: m.academic_group_id,
+        name: m.group_name,
+        cambridgeStage: m.cambridge_stage,
+      } : null,
+      topic: {
+        id: m.topic_id,
+        name: m.topic_name,
+      },
+      subtopic: {
+        id: m.subtopic_id,
+        name: m.subtopic_name,
+      },
+      files: filesMap[m.id] || [],
+    }));
+
+    // Stats
+    const totalMaterials = formattedMaterials.length;
+    let totalStorageFormatted = '0 MB';
+    if (totalSizeBytes >= 1048576) {
+      totalStorageFormatted = `${(totalSizeBytes / 1048576).toFixed(1)} MB`;
+    } else if (totalSizeBytes > 0) {
+      totalStorageFormatted = `${Math.round(totalSizeBytes / 1024)} KB`;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        materials: formattedMaterials,
+        stats: {
+          totalMaterials,
+          totalFiles: totalFilesCount,
+          totalSizeBytes,
+          totalStorageFormatted,
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ============================================================================
 // 3. GET /api/v1/teacher/materials/meta
 // Prepares dropdown data for Screen 3: Upload Learning Materials
 // ============================================================================
@@ -605,9 +751,9 @@ teacherRouter.get('/materials/meta', async (req: Request, res: Response<APIRespo
       ORDER BY s.name ASC
     `, [teacherId]);
 
-    // Fetch teacher's assigned groups strictly from teacher_assignments
+    // Fetch teacher's assigned groups strictly from teacher_assignments with subject_id
     const groupsRes = await query(`
-      SELECT DISTINCT g.id, g.custom_name as name
+      SELECT DISTINCT g.id, g.custom_name as name, ta.subject_id, g.cambridge_stage, g.year_group
       FROM teacher_assignments ta
       JOIN academic_groups g ON ta.academic_group_id = g.id
       WHERE ta.teacher_id = $1
@@ -652,10 +798,39 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
     if (!subjectId) {
       res.status(400).json({
         success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Subject is required.',
-        },
+        error: { code: 'VALIDATION_ERROR', message: 'Subject is required.' },
+      });
+      return;
+    }
+
+    if (!topicName || !String(topicName).trim()) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Topic name is required.' },
+      });
+      return;
+    }
+
+    if (!subtopicName || !String(subtopicName).trim()) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'At least one Subtopic name is required.' },
+      });
+      return;
+    }
+
+    if (!Array.isArray(files) || files.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'At least one learning material file is required.' },
+      });
+      return;
+    }
+
+    if (files.length > 20) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Maximum 20 files allowed per upload.' },
       });
       return;
     }
@@ -771,8 +946,55 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
 
 
 // ============================================================================
-// 5. Topic & Subtopic Management (Edit / Delete)
+// 5. Topic & Subtopic Management (Create / Edit / Delete)
 // ============================================================================
+teacherRouter.post('/topics', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { subjectId, name, weekNumber, academicWeekId } = req.body;
+    if (!subjectId || !name || !name.trim()) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Subject ID and Topic name are required.' } });
+      return;
+    }
+    const cleanName = name.trim();
+    const existing = await query("SELECT id FROM topics WHERE subject_id = $1 AND LOWER(name) = LOWER($2)", [subjectId, cleanName]);
+    if (existing.rows.length > 0) {
+      res.status(409).json({ success: false, error: { code: 'DUPLICATE_TOPIC', message: 'A topic with this name already exists in this subject.' } });
+      return;
+    }
+    const id = `top_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    await query(
+      "INSERT INTO topics (id, subject_id, name, week_number, academic_week_id) VALUES ($1, $2, $3, $4, $5)",
+      [id, subjectId, cleanName, weekNumber ? parseInt(weekNumber, 10) : null, academicWeekId || null]
+    );
+    res.json({ success: true, data: { id, subjectId, name: cleanName, message: 'Topic created successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+teacherRouter.post('/subtopics', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
+  try {
+    const { topicId, name } = req.body;
+    if (!topicId || !name || !name.trim()) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Topic ID and Subtopic name are required.' } });
+      return;
+    }
+    const cleanName = name.trim();
+    const existing = await query("SELECT id FROM subtopics WHERE topic_id = $1 AND LOWER(name) = LOWER($2)", [topicId, cleanName]);
+    if (existing.rows.length > 0) {
+      res.status(409).json({ success: false, error: { code: 'DUPLICATE_SUBTOPIC', message: 'A subtopic with this name already exists in this topic.' } });
+      return;
+    }
+    const id = `subtop_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    await query(
+      "INSERT INTO subtopics (id, topic_id, name) VALUES ($1, $2, $3)",
+      [id, topicId, cleanName]
+    );
+    res.json({ success: true, data: { id, topicId, name: cleanName, message: 'Subtopic created successfully.' } });
+  } catch (error) {
+    next(error);
+  }
+});
 teacherRouter.put('/topics/:id', async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
     const { id } = req.params;

@@ -175,6 +175,16 @@ export default function StudentSubjectMaterialsPage() {
   };
 
   // Expand / Collapse all
+    const filteredTopics = topics.filter((t) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    const matchTopic = t.title.toLowerCase().includes(q) || t.topicNumber.toLowerCase().includes(q);
+    const matchSubtopics = t.subtopics.some(
+      (st) => st.name.toLowerCase().includes(q) || st.materials.some((m) => m.title.toLowerCase().includes(q))
+    );
+    return matchTopic || matchSubtopics;
+  });
+
   const allExpanded = topics.length > 0 && topics.every((t) => expandedTopicIds[t.id]);
   const handleToggleAll = () => {
     const nextState = !allExpanded;
@@ -262,7 +272,7 @@ export default function StudentSubjectMaterialsPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {topics.map((topic, index) => {
+                {filteredTopics.map((topic, index) => {
                 const isExpanded = !!expandedTopicIds[topic.id];
 
                 return (
