@@ -22,7 +22,7 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import { StudentHeader, StudentProfile } from '@/components/student';
+import { StudentHeader, StudentProfile, AiMessageRenderer } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
 
@@ -558,39 +558,74 @@ export default function StudentAiAssistantPage() {
                       </div>
 
                       {/* Message Bubble Card */}
-                      <div className={`max-w-[85%] sm:max-w-[78%] group relative ${isUser ? 'items-end' : 'items-start'}`}>
-                        <div
-                          className={`p-4 sm:p-5 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-2xs ${
-                            isUser
-                              ? 'bg-[#7655C9] text-white rounded-tr-xs'
-                              : 'bg-white border border-[#EAE7F0] text-[#1F2937] rounded-tl-xs whitespace-pre-wrap'
-                          }`}
-                        >
-                          {msg.content}
-                        </div>
+                      <div className={`max-w-[88%] sm:max-w-[82%] group relative ${isUser ? 'items-end' : 'items-start'}`}>
+                        {isUser ? (
+                          <div className="p-4 sm:p-4.5 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-2xs bg-[#7655C9] text-white rounded-tr-xs font-medium">
+                            {msg.content}
+                          </div>
+                        ) : (
+                          <div className="p-5 sm:p-6 rounded-2xl rounded-tl-xs bg-white border border-[#EAE7F0] shadow-2xs space-y-3 transition-all hover:border-[#DDD4F4]">
+                            {/* Assistant Card Header */}
+                            <div className="flex items-center justify-between pb-2 mb-1 border-b border-gray-100 text-[11px] text-gray-400">
+                              <div className="flex items-center gap-1.5 font-bold text-[#7655C9]">
+                                <GraduationCap size={15} />
+                                <span>Cambridge Academic Tutor</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(msg.content, msg.id)}
+                                  className="flex items-center gap-1.5 text-gray-400 hover:text-[#7655C9] transition-colors cursor-pointer px-2 py-0.5 rounded-lg hover:bg-[#F4F0FF]"
+                                  title="Copy answer"
+                                >
+                                  {copiedId === msg.id ? (
+                                    <>
+                                      <Check size={12} className="text-emerald-600" />
+                                      <span className="text-emerald-600 font-bold">Copied</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy size={12} />
+                                      <span>Copy</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
 
-                        {/* Action Bar on hover */}
-                        {!isUser && (
-                          <div className="flex items-center gap-2 mt-1.5 px-1 text-[11px] text-gray-400">
-                            <span>Cambridge Tutor</span>
-                            <span>•</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(msg.content, msg.id)}
-                              className="inline-flex items-center gap-1 hover:text-[#7655C9] transition-colors cursor-pointer"
-                            >
-                              {copiedId === msg.id ? (
-                                <>
-                                  <Check size={12} className="text-emerald-600" />
-                                  <span className="text-emerald-600 font-bold">Copied!</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy size={12} />
-                                  <span>Copy</span>
-                                </>
-                              )}
-                            </button>
+                            {/* Rich Formatted Markdown Content */}
+                            <AiMessageRenderer
+                              content={msg.content}
+                              onFollowUpClick={(prompt) => handleSendMessage(prompt)}
+                            />
+
+                            {/* Interactive Quick Follow-up Chips for Assistant */}
+                            <div className="pt-2 mt-2 border-t border-gray-50 flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mr-1">
+                                Quick Follow-ups:
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleSendMessage("Can you give me a practical real-world example to illustrate this?")}
+                                className="text-[11px] font-semibold text-[#7655C9] bg-[#F4F0FF] hover:bg-[#EDE8FB] border border-[#DDD4F4] px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                              >
+                                💡 Real-world Example
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSendMessage("Why is this topic important in Cambridge examinations? What do examiners look for?")}
+                                className="text-[11px] font-semibold text-[#7655C9] bg-[#F4F0FF] hover:bg-[#EDE8FB] border border-[#DDD4F4] px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                              >
+                                📝 Exam Expectations
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSendMessage("Can you test me with 1 more quick Cambridge practice question on this?")}
+                                className="text-[11px] font-semibold text-[#7655C9] bg-[#F4F0FF] hover:bg-[#EDE8FB] border border-[#DDD4F4] px-2.5 py-1 rounded-lg transition-all cursor-pointer"
+                              >
+                                🎯 Test My Knowledge
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>
