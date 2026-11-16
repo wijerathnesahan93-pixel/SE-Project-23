@@ -1,21 +1,45 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Copy, Check, Sparkles, HelpCircle, Terminal, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Copy, Check, HelpCircle, Terminal } from 'lucide-react';
 
 interface AiMessageRendererProps {
   content: string;
   onFollowUpClick?: (prompt: string) => void;
 }
 
+/**
+ * Clean up LaTeX markup into human-readable Unicode mathematical expressions
+ */
+export function cleanLatexMath(str: string): string {
+  return str
+    .replace(/\$\$/g, '')
+    .replace(/\$/g, '')
+    .replace(/\\times/g, '×')
+    .replace(/\\div/g, '÷')
+    .replace(/\\approx/g, '≈')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\le(q)?/g, '≤')
+    .replace(/\\ge(q)?/g, '≥')
+    .replace(/\\neq/g, '≠')
+    .replace(/\\text\{([^}]+)\}/g, '$1')
+    .replace(/\\mathrm\{([^}]+)\}/g, '$1')
+    .replace(/\\mathbf\{([^}]+)\}/g, '$1')
+    .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1 ÷ $2)')
+    .replace(/\\quad|\\;|\\,|\\!/g, ' ')
+    .replace(/\\/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({ content, onFollowUpClick }) => {
-  // Pre-process: Clean up raw LaTeX dollar signs on simple single digits like $0$ and $1$
-  const cleanContent = content
+  // Pre-process: Clean up raw single digit dollar signs like $0$ and $1$
+  const preProcessed = content
     .replace(/\$([0-1])\$/g, '$1')
     .replace(/\$([a-zA-Z0-9_\-+*/=<>]+)\$/g, '$1');
 
   // Split into code block tokens vs normal text
-  const tokens = splitCodeBlocks(cleanContent);
+  const tokens = splitCodeBlocks(preProcessed);
 
   return (
     <div className="space-y-3 text-xs sm:text-sm text-[#1F2937] leading-relaxed">
@@ -25,6 +49,49 @@ export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({ content, o
         }
         return <FormattedTextBlock key={index} text={token.content} onFollowUpClick={onFollowUpClick} />;
       })}
+    </div>
+  );
+};
+
+// ============================================================================
+// Cambridge Formula Card Component
+// ============================================================================
+const FormulaCard: React.FC<{ formula: string }> = ({ formula }) => {
+  const [copied, setCopied] = useState(false);
+  const clean = cleanLatexMath(formula);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(clean);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="my-2.5 px-4 py-3 rounded-2xl bg-gradient-to-r from-[#F6F3FE] via-[#FAF8FF] to-white border border-[#DDD4F4] shadow-2xs flex items-center justify-between gap-3 group">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className="w-6 h-6 rounded-lg bg-[#EFE9FC] text-[#7655C9] flex items-center justify-center text-xs shrink-0 font-bold font-mono">
+          fx
+        </span>
+        <span className="font-mono text-xs sm:text-sm font-bold text-[#4B2994] tracking-wide break-words select-all">
+          {clean}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="text-[10px] font-semibold text-gray-400 group-hover:text-[#7655C9] transition-colors shrink-0 px-2 py-0.5 rounded-md hover:bg-white"
+        title="Copy formula"
+      >
+        {copied ? (
+          <span className="text-emerald-600 font-bold flex items-center gap-1">
+            <Check size={11} /> Copied
+          </span>
+        ) : (
+          <span className="flex items-center gap-1">
+            <Copy size={11} /> Copy
+          </span>
+        )}
+      </button>
     </div>
   );
 };
@@ -45,7 +112,6 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
 
   return (
     <div className="my-3 rounded-2xl overflow-hidden border border-[#2D2B3D] bg-[#181622] shadow-sm">
-      {/* Code Header Bar */}
       <div className="flex items-center justify-between px-4 py-2 bg-[#221F30] border-b border-[#2D2B3D] text-[11px]">
         <div className="flex items-center gap-2">
           <Terminal size={13} className="text-[#A78BFA]" />
@@ -69,8 +135,6 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
           )}
         </button>
       </div>
-
-      {/* Code Area */}
       <pre className="p-4 overflow-x-auto text-xs font-mono text-[#E2E8F0] leading-relaxed selection:bg-[#7655C9]">
         <code>{code}</code>
       </pre>
@@ -93,6 +157,11 @@ const FormattedTextBlock: React.FC<{ text: string; onFollowUpClick?: (p: string)
         // Divider
         if (trimmed === '---' || trimmed === '***') {
           return <hr key={pIdx} className="my-3 border-t border-[#EAE7F0]" />;
+        }
+
+        // Dedicated Formula Block
+        if (trimmed.startsWith('$$') && trimmed.endsWith('$$')) {
+          return <FormulaCard key={pIdx} formula={trimmed} />;
         }
 
         // Callout / Practice Check Card
@@ -146,6 +215,23 @@ const FormattedTextBlock: React.FC<{ text: string; onFollowUpClick?: (p: string)
           );
         }
 
+        // Step Lines (e.g. "Step 1: Calculate the total number of pixels*")
+        const stepMatch = trimmed.match(/^(\*?\s*Step\s+\d+:?\s*\*?)\s*(.*)/i);
+        if (stepMatch && !trimmed.includes('\n')) {
+          const stepLabel = stepMatch[1].replace(/[*:]/g, '').trim();
+          const stepRest = stepMatch[2].replace(/\*+$/, '').trim();
+          return (
+            <div key={pIdx} className="pt-2 pb-0.5">
+              <div className="font-extrabold text-[#1F2937] text-xs sm:text-sm flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-md bg-[#F4F0FF] text-[#7655C9] font-mono font-bold text-[11px] border border-[#DDD4F4]">
+                  {stepLabel}
+                </span>
+                <span>{renderInlineMarkdown(stepRest)}</span>
+              </div>
+            </div>
+          );
+        }
+
         // Check if paragraph is a list
         const lines = trimmed.split('\n');
         const isBulletList = lines.every((line) => /^\s*[-*]\s+/.test(line));
@@ -188,7 +274,45 @@ const FormattedTextBlock: React.FC<{ text: string; onFollowUpClick?: (p: string)
           );
         }
 
-        // Mixed lines or standard paragraph
+        // Multi-line paragraph containing embedded formulas or steps
+        if (lines.length > 1) {
+          return (
+            <div key={pIdx} className="space-y-2 text-xs sm:text-sm text-[#2D2B3D] leading-relaxed">
+              {lines.map((line, lIdx) => {
+                const lineTrimmed = line.trim();
+                if (!lineTrimmed) return null;
+
+                if (lineTrimmed.startsWith('$$') && lineTrimmed.endsWith('$$')) {
+                  return <FormulaCard key={lIdx} formula={lineTrimmed} />;
+                }
+
+                const lineStepMatch = lineTrimmed.match(/^(\*?\s*Step\s+\d+:?\s*\*?)\s*(.*)/i);
+                if (lineStepMatch) {
+                  const stepLabel = lineStepMatch[1].replace(/[*:]/g, '').trim();
+                  const stepRest = lineStepMatch[2].replace(/\*+$/, '').trim();
+                  return (
+                    <div key={lIdx} className="pt-2 pb-0.5">
+                      <div className="font-extrabold text-[#1F2937] text-xs sm:text-sm flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-[#F4F0FF] text-[#7655C9] font-mono font-bold text-[11px] border border-[#DDD4F4]">
+                          {stepLabel}
+                        </span>
+                        <span>{renderInlineMarkdown(stepRest)}</span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <p key={lIdx}>
+                    {renderInlineMarkdown(lineTrimmed)}
+                  </p>
+                );
+              })}
+            </div>
+          );
+        }
+
+        // Standard paragraph
         return (
           <p key={pIdx} className="text-xs sm:text-sm text-[#2D2B3D] leading-relaxed">
             {renderInlineMarkdown(trimmed)}
@@ -200,11 +324,14 @@ const FormattedTextBlock: React.FC<{ text: string; onFollowUpClick?: (p: string)
 };
 
 // ============================================================================
-// Helper: Inline Markdown Renderer (Bold, Inline Code, Em)
+// Helper: Inline Markdown Renderer (Bold, Inline Code, Formulas, Em)
 // ============================================================================
 function renderInlineMarkdown(rawText: string): React.ReactNode {
+  // Strip dangling asterisks at the end of the line (e.g. "pixels*")
+  const cleaned = rawText.replace(/([^\s*]+)\*$/, '$1');
+
   // Replace line breaks inside a single paragraph with <br />
-  const lines = rawText.split('\n');
+  const lines = cleaned.split('\n');
 
   return (
     <>
@@ -221,13 +348,39 @@ function renderInlineMarkdown(rawText: string): React.ReactNode {
 function parseInlineText(text: string): React.ReactNode[] {
   // Regex to detect:
   // 1. `inline code`
-  // 2. **bold**
-  // 3. *italic*
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  // 2. $$math formula$$ or $math$
+  // 3. **bold**
+  // 4. *italic*
+  const pattern = /(\$\$[^\$]+\$\$|\$[^\$]+\$|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
   const parts = text.split(pattern);
 
   return parts.map((part, i) => {
     if (!part) return null;
+
+    // Math formula inline
+    if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
+      const cleanMath = cleanLatexMath(part);
+      return (
+        <span
+          key={i}
+          className="px-2 py-0.5 mx-1 rounded-md bg-[#F4F0FF] text-[#4F2D9C] font-mono font-bold text-xs border border-[#DDD4F4] inline-block"
+        >
+          {cleanMath}
+        </span>
+      );
+    }
+
+    if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
+      const cleanMath = cleanLatexMath(part);
+      return (
+        <span
+          key={i}
+          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-[#F4F0FF] text-[#4F2D9C] font-mono font-bold text-xs border border-[#DDD4F4] inline-block"
+        >
+          {cleanMath}
+        </span>
+      );
+    }
 
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return (

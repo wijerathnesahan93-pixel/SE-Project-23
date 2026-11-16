@@ -293,17 +293,21 @@ export default function StudentAiAssistantPage() {
   const activeConversation = conversations.find((c) => c.id === activeConvId);
 
   return (
-    <>
-      <StudentHeader
-        student={student}
-        breadcrumbCurrent="AI Learning Assistant"
-        breadcrumbParent={{ label: 'Home', href: '/student/home' }}
-        searchPlaceholder="Ask a question or search topics..."
-      />
+    <div className="flex-1 flex flex-col h-full overflow-hidden">
+      {/* Static Top Header (Never Scrolls) */}
+      <div className="shrink-0 z-20">
+        <StudentHeader
+          student={student}
+          breadcrumbCurrent="AI Learning Assistant"
+          breadcrumbParent={{ label: 'Home', href: '/student/home' }}
+          searchPlaceholder="Ask a question or search topics..."
+        />
+      </div>
 
-      <div className="flex-1 flex overflow-hidden h-[calc(100vh-72px)] bg-[#F8F9FC]">
-        {/* Left Sidebar: Study Sessions History (Desktop) */}
-        <aside className="hidden lg:flex w-80 bg-white border-r border-[#EAE7F0] flex-col shrink-0">
+      {/* Main Workspace Body */}
+      <div className="flex-1 flex overflow-hidden min-h-0 bg-[#F8F9FC]">
+        {/* Left Sidebar: Static Chat History (Never Scrolls with Messages) */}
+        <aside className="hidden lg:flex w-80 bg-white border-r border-[#EAE7F0] flex-col shrink-0 h-full overflow-hidden select-none">
           {/* Header Action: New Study Session */}
           <div className="p-4 border-b border-[#EAE7F0] space-y-3">
             <button
@@ -450,9 +454,9 @@ export default function StudentAiAssistantPage() {
         </aside>
 
         {/* Main Chat Viewport */}
-        <main className="flex-1 flex flex-col min-w-0 bg-[#F8F9FC] relative">
-          {/* Chat Header Banner */}
-          <div className="h-14 bg-white border-b border-[#EAE7F0] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0">
+        <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[#F8F9FC] relative">
+          {/* Chat Header Banner (Static Title at top of chat - Never Scrolls) */}
+          <div className="h-14 bg-white border-b border-[#EAE7F0] px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 z-10 shadow-2xs">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -490,8 +494,8 @@ export default function StudentAiAssistantPage() {
             </div>
           </div>
 
-          {/* Message Stream */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {/* Message Stream (The ONLY vertically scrolling viewport) */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 min-h-0">
             {loadingMessages ? (
               <div className="flex flex-col items-center justify-center h-full text-center space-y-3">
                 <div className="w-8 h-8 border-3 border-[#7655C9] border-t-transparent rounded-full animate-spin" />
@@ -655,8 +659,8 @@ export default function StudentAiAssistantPage() {
             )}
           </div>
 
-          {/* Bottom Chat Input Bar */}
-          <div className="p-3 sm:p-4 bg-white border-t border-[#EAE7F0] shrink-0">
+          {/* Bottom Chat Input Bar (Static Pinned at Bottom) */}
+          <div className="p-3 sm:p-4 bg-white border-t border-[#EAE7F0] shrink-0 z-10 shadow-2xs">
             <div className="max-w-3xl mx-auto">
               <form
                 onSubmit={(e) => {
@@ -701,6 +705,6 @@ export default function StudentAiAssistantPage() {
           </div>
         </main>
       </div>
-    </>
+    </div>
   );
 }

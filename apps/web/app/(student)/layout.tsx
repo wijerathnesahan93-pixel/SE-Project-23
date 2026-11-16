@@ -61,10 +61,12 @@ export default function StudentLayout({
 
   const toggleMobileOpen = () => setMobileOpen((prev) => !prev);
 
+  const isAiChat = pathname.startsWith('/student/ai-assistant');
+
   return (
     <AcademicTermProvider>
       <StudentLayoutContext.Provider value={{ mobileOpen, setMobileOpen, toggleMobileOpen }}>
-        <div className="min-h-screen bg-[#F8F9FC] flex select-none">
+        <div className={`bg-[#F8F9FC] flex select-none ${isAiChat ? 'h-screen overflow-hidden' : 'min-h-screen'}`}>
           {/* Student Sidebar */}
           <StudentSidebar
             student={student}
@@ -75,7 +77,7 @@ export default function StudentLayout({
           />
 
           {/* Main Content Area (Offset by 240px on desktop for fixed sidebar) */}
-          <div className="flex-1 lg:pl-[240px] flex flex-col min-w-0">
+          <div className={`flex-1 lg:pl-[240px] flex flex-col min-w-0 ${isAiChat ? 'h-screen overflow-hidden' : ''}`}>
             {children}
           </div>
         </div>
