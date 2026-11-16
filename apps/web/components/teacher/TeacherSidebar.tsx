@@ -46,7 +46,7 @@ const TEACHER_NAV_ITEMS: TeacherNavItem[] = [
   },
   {
     label: 'Learning Materials',
-    href: '/teacher/materials/upload',
+    href: '/teacher/materials',
     icon: FolderUp,
   },
   {
