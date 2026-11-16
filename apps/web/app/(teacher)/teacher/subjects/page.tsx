@@ -182,8 +182,10 @@ function TeacherSubjectsContent() {
         if (!selectedSubjectCode && fetchedSubjects.length > 0) {
           setSelectedSubjectCode(fetchedSubjects[0].code);
         }
-        if (!selectedGroup && fetchedGroups.length > 0) {
-          setSelectedGroup(fetchedGroups[0].name);
+        const isSelectedGroupValid = fetchedGroups.some((g: any) => g.name === selectedGroup || g.id === selectedGroup);
+        if ((!selectedGroup || !isSelectedGroupValid) && fetchedGroups.length > 0) {
+          const defaultGroup = res.data?.selectedGroup || fetchedGroups[0].name;
+          setSelectedGroup(defaultGroup);
         }
       }
     } catch (err) {

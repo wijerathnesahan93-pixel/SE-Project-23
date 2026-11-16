@@ -207,16 +207,21 @@ export default function StudentSubjectMaterialsPage() {
       />
 
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-          {/* Breadcrumb Title Matching Image 1 */}
-          <div className="space-y-1">
+          {/* Subject Breadcrumb and Title Header */}
+          <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
-              <Link href="/student/home" className="hover:text-[#7655C9]">Home</Link>
+              <Link href="/student/home" className="hover:text-[#7655C9] transition-colors">Home</Link>
               <span>/</span>
-              <Link href="/student/subjects" className="hover:text-[#7655C9]">My Subjects</Link>
+              <Link href="/student/subjects" className="hover:text-[#7655C9] transition-colors">My Subjects</Link>
+              <span>/</span>
+              <span className="text-[#7655C9] font-bold">{subject.code}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F2937] tracking-tight">
-              My Enrolled Subjects | {subject.name.replace('Cambridge IGCSE ', '')}
+              {subject.name}
             </h1>
+            <p className="text-xs sm:text-sm text-[#6B7280]">
+              Curriculum syllabus units, weekly lecture handouts, study notes, and active coursework.
+            </p>
           </div>
 
           {/* Assigned Teacher Card Matching Image 1 */}

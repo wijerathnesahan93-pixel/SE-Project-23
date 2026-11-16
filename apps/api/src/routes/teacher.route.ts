@@ -497,14 +497,16 @@ teacherRouter.get('/subjects', async (req: Request, res: Response<APIResponse>, 
       );
     }
 
+    const activeGroupName = (availableGroups.find((g: any) => g.id === classGroup || g.name === classGroup) || availableGroups[0])?.name || '';
+
     res.json({
       success: true,
       data: {
         subjects: subjectsList,
         academicGroups: availableGroups,
-          allTeacherGroups: groupsList,
+        allTeacherGroups: groupsList,
         selectedSubject: activeSubject,
-        selectedGroup: classGroup || groupsList[0]?.name || '',
+        selectedGroup: activeGroupName,
         topics: finalTopics,
       },
     });
