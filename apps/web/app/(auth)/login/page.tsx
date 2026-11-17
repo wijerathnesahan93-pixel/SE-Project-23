@@ -61,11 +61,9 @@ export default function LoginPage() {
 
       const { user, token } = response.data;
 
-      // At this stage, Administrator, Teacher, and Student portals are active
-      if (user.role !== 'ADMIN' && user.role !== 'TEACHER' && user.role !== 'STUDENT') {
-        const portalNames: Record<string, string> = {
-          PARENT: 'Parent Portal',
-        };
+      // Administrator, Teacher, Student, and Parent portals are active
+      if (user.role !== 'ADMIN' && user.role !== 'TEACHER' && user.role !== 'STUDENT' && user.role !== 'PARENT') {
+        const portalNames: Record<string, string> = {};
         const portalName = portalNames[user.role] || (user.role + ' Portal');
         setErrorMessage(
           'The ' + portalName + ' is currently under active development.'
@@ -83,6 +81,8 @@ export default function LoginPage() {
           router.push('/teacher');
         } else if (user.role === 'STUDENT') {
           router.push('/student/home');
+        } else if (user.role === 'PARENT') {
+          router.push('/parent/dashboard');
         } else {
           router.push('/admin');
         }

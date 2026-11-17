@@ -27,6 +27,7 @@ import { authRouter } from './routes/auth.route';
 import { adminRouter } from './routes/admin.route';
 import { teacherRouter } from './routes/teacher.route';
 import { studentRouter } from './routes/student.route';
+import { parentRouter } from './routes/parent.route';
 import { aiRouter } from './routes/ai.route';
 import { errorHandler } from './middleware/error.middleware';
 import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
@@ -89,6 +90,7 @@ app.use(`${API_PREFIX}/admin`, adminRouter);
 app.use(`${API_PREFIX}/teacher`, teacherRouter);
 app.use(`${API_PREFIX}/student/ai`, aiRouter);
 app.use(`${API_PREFIX}/student`, studentRouter);
+app.use(`${API_PREFIX}/parent`, parentRouter);
 
 // Centralized Error Handling
 app.use(errorHandler);

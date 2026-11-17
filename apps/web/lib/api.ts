@@ -207,3 +207,6 @@ export async function fetchAPI<T>(
 
   return fetchPromise;
 }
+
+export const apiRequest = fetchAPI;
+
