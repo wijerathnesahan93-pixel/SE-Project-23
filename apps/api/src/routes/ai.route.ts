@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import { USER_ROLES, APIResponse } from '@lpf/shared';
-import { query } from '../db/index';
+import { query, pool } from '../db/index';
 import { requireAuth, requireRole } from '../middleware/auth.middleware';
 import { generateGeminiTutoringReply } from '../services/gemini.service';
 
@@ -268,44 +268,52 @@ Core Pedagogical Directives:
 6. Tone: Encouraging, intellectually sharp, clean, and highly readable. Avoid excessive empty lines or messy symbols.
 `.trim();
 
-    // 6. Save User Prompt to Database
-    const userMsgId = `m_${crypto.randomUUID().replace(/-/g, '').slice(0, 30)}`;
-    await query(`
-      INSERT INTO ai_chat_messages (id, conversation_id, sender, content, created_at)
-      VALUES ($1, $2, 'student', $3, NOW())
-    `, [userMsgId, id, prompt.trim()]);
-
-    // 7. Query Google Gemini Model
+    // 6. Query Google Gemini Model before persisting messages so failures leave no orphaned prompts
     const assistantReply = await generateGeminiTutoringReply({
       systemInstruction,
       history,
       prompt: prompt.trim(),
     });
 
-    // 8. Save Assistant Reply to Database
+    // 7. Persist both messages and update conversation atomically
+    const userMsgId = `m_${crypto.randomUUID().replace(/-/g, '').slice(0, 30)}`;
     const assistantMsgId = `m_${crypto.randomUUID().replace(/-/g, '').slice(0, 30)}`;
-    await query(`
-      INSERT INTO ai_chat_messages (id, conversation_id, sender, content, created_at)
-      VALUES ($1, $2, 'assistant', $3, NOW())
-    `, [assistantMsgId, id, assistantReply]);
-
-    // 9. Auto-summarize conversation title if it is still default
     let updatedTitle = conversation.title;
-    if (conversation.title === 'New Study Session' || !conversation.title) {
-      // Pick first 4-6 words of prompt for a clean session title
-      const cleanPromptWords = prompt.trim().replace(/[^a-zA-Z0-9 ]/g, '').split(/\s+/).slice(0, 5).join(' ');
-      updatedTitle = cleanPromptWords.length > 3 ? cleanPromptWords : 'Study Session';
-      await query(`
-        UPDATE ai_chat_conversations
-        SET title = $1, updated_at = NOW()
-        WHERE id = $2
-      `, [updatedTitle, id]);
-    } else {
-      await query(`
-        UPDATE ai_chat_conversations
-        SET updated_at = NOW()
-        WHERE id = $1
-      `, [id]);
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`
+        INSERT INTO ai_chat_messages (id, conversation_id, sender, content, created_at)
+        VALUES ($1, $2, 'student', $3, NOW())
+      `, [userMsgId, id, prompt.trim()]);
+
+      await client.query(`
+        INSERT INTO ai_chat_messages (id, conversation_id, sender, content, created_at)
+        VALUES ($1, $2, 'assistant', $3, NOW())
+      `, [assistantMsgId, id, assistantReply]);
+
+      if (conversation.title === 'New Study Session' || !conversation.title) {
+        const cleanPromptWords = prompt.trim().replace(/[^a-zA-Z0-9 ]/g, '').split(/\s+/).slice(0, 5).join(' ');
+        updatedTitle = cleanPromptWords.length > 3 ? cleanPromptWords : 'Study Session';
+        await client.query(`
+          UPDATE ai_chat_conversations
+          SET title = $1, updated_at = NOW()
+          WHERE id = $2
+        `, [updatedTitle, id]);
+      } else {
+        await client.query(`
+          UPDATE ai_chat_conversations
+          SET updated_at = NOW()
+          WHERE id = $1
+        `, [id]);
+      }
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     res.json({

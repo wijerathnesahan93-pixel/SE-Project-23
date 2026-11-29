@@ -184,10 +184,12 @@ export default function StudentAiAssistantPage() {
         setConversations((prev) => [newConvItem, ...prev]);
         setActiveConvId(created.id);
         setMessages([]);
+        return created.id as string;
       }
     } catch (err) {
       console.error('Failed to create new session:', err);
     }
+    return null;
   };
 
   const handleDeleteConversation = async (convId: string, e: React.MouseEvent) => {
@@ -220,8 +222,8 @@ export default function StudentAiAssistantPage() {
 
     let targetConvId = activeConvId;
     if (!targetConvId) {
-      await handleCreateNewSession();
-      return;
+      targetConvId = await handleCreateNewSession();
+      if (!targetConvId) return;
     }
 
     // Optimistically add user message
@@ -265,6 +267,15 @@ export default function StudentAiAssistantPage() {
             )
           );
         }
+      } else {
+        const errMsg = res.error?.message || 'AI Assistant could not generate a response.';
+        const errorMsg: ChatMessage = {
+          id: `err_${Date.now()}`,
+          sender: 'assistant',
+          content: `⚠️ ${errMsg}`,
+          created_at: new Date().toISOString(),
+        };
+        setMessages((prev) => [...prev, errorMsg]);
       }
     } catch (err: any) {
       console.error('Error sending message:', err);

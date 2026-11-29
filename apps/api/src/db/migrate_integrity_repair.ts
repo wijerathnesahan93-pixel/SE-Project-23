@@ -184,6 +184,25 @@ async function runIntegrityRepairMigration() {
         WHERE academic_group_id IS NOT NULL;
     `);
 
+    // 7b. Academic Weeks & Topics week metadata
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS academic_weeks (
+        id VARCHAR(36) PRIMARY KEY,
+        academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+        week_number INT NOT NULL,
+        title VARCHAR(100) NOT NULL,
+        start_date DATE NOT NULL,
+        end_date DATE NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_term_week UNIQUE (academic_term_id, week_number)
+      );
+    `);
+    await client.query(`
+      ALTER TABLE topics
+        ADD COLUMN IF NOT EXISTS academic_week_id VARCHAR(36) REFERENCES academic_weeks(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS week_number INT;
+    `);
+
     // 8. Subjects
     await client.query(`
       ALTER TABLE subjects
