@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -46,19 +46,6 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   const pathname = usePathname();
   const { institute } = useInstitute();
   const router = useRouter();
-
-  // Route pre-warming: pre-compiles student subpages in background
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const timer = setTimeout(() => {
-      navItems.forEach((item) => {
-        try {
-          router.prefetch(item.href);
-        } catch {}
-      });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [router]);
 
   const handleLogout = () => {
     clearAuthSession();

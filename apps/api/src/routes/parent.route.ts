@@ -119,22 +119,86 @@ parentRouter.get('/children/:studentId/dashboard', async (req: Request, res: Res
       return;
     }
 
-    // A. Student Profile
-    const studentRes = await query(`
-      SELECT 
-        s.id, s.first_name, s.last_name, s.email, s.is_active,
-        COALESCE(ag.custom_name, 'Cambridge Cohort') as class_name,
-        COALESCE(ag.cambridge_stage, 'ADVANCED') as cambridge_stage,
-        COALESCE(al.custom_name, 'Senior Secondary') as level_name,
-        asm.rfid_card_uid
-      FROM users s
-      LEFT JOIN student_group_assignments sga ON sga.student_id = s.id AND sga.is_active = true
-      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
-      LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
-      LEFT JOIN attendance_student_mappings asm ON asm.student_id = s.id AND asm.is_active = true
-      WHERE s.id = $1
-      LIMIT 1
-    `, [studentId]);
+    // Execute all 6 independent child dashboard queries in parallel
+    const [studentRes, attRes, recentAttRes, recentAsgRes, topicSummaryRes, reportRes] = await Promise.all([
+      // A. Student Profile
+      query(`
+        SELECT 
+          s.id, s.first_name, s.last_name, s.email, s.is_active,
+          COALESCE(ag.custom_name, 'Cambridge Cohort') as class_name,
+          COALESCE(ag.cambridge_stage, 'ADVANCED') as cambridge_stage,
+          COALESCE(al.custom_name, 'Senior Secondary') as level_name,
+          asm.rfid_card_uid
+        FROM users s
+        LEFT JOIN student_group_assignments sga ON sga.student_id = s.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        LEFT JOIN attendance_student_mappings asm ON asm.student_id = s.id AND asm.is_active = true
+        WHERE s.id = $1
+        LIMIT 1
+      `, [studentId]),
+      // B. Attendance Summary & CAIE 80% Policy
+      query(`
+        SELECT 
+          COUNT(*)::int as total_held,
+          COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
+          COUNT(*) FILTER (WHERE status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as excused_count,
+          COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
+        FROM attendance_records
+        WHERE student_id = $1
+      `, [studentId]),
+      // C. Recent Attendance Logs (5 most recent)
+      query(`
+        SELECT id, date, status, source, remarks, recorded_at
+        FROM attendance_records
+        WHERE student_id = $1
+        ORDER BY date DESC
+        LIMIT 5
+      `, [studentId]),
+      // D. Recent Graded Assignments
+      query(`
+        SELECT 
+          sub.id as submission_id,
+          sub.status as submission_status,
+          sub.final_score,
+          sub.final_percentage,
+          sub.final_feedback,
+          sub.graded_at,
+          a.id as assignment_id,
+          a.title as assignment_title,
+          a.assignment_type,
+          a.max_mark,
+          s.name as subject_name,
+          t.name as topic_name,
+          COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'Faculty Evaluator') as teacher_name
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        JOIN subjects s ON s.id = a.subject_id
+        LEFT JOIN topics t ON t.id = a.topic_id
+        LEFT JOIN users u ON u.id = sub.graded_by
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+        ORDER BY sub.graded_at DESC NULLS LAST, sub.updated_at DESC
+        LIMIT 5
+      `, [studentId]),
+      // E. Topic Diagnostic Breakdown Summary
+      query(`
+        SELECT 
+          ROUND(AVG(sub.final_percentage))::int as avg_percentage
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+        GROUP BY a.topic_id
+      `, [studentId]),
+      // F. Latest Academic Term Report Status
+      query(`
+        SELECT tr.id, tr.status, tr.released_at, at.name as term_name
+        FROM term_reports tr
+        JOIN academic_terms at ON at.id = tr.academic_term_id
+        WHERE tr.student_id = $1
+        ORDER BY tr.released_at DESC NULLS LAST, tr.generated_at DESC
+        LIMIT 1
+      `, [studentId]),
+    ]);
 
     const sUser = studentRes.rows[0];
     const childProfile = {
@@ -150,17 +214,6 @@ parentRouter.get('/children/:studentId/dashboard', async (req: Request, res: Res
       rfidCardUid: sUser.rfid_card_uid || '8849-2041-A',
       isActive: !!sUser.is_active,
     };
-
-    // B. Attendance Summary & CAIE 80% Policy
-    const attRes = await query(`
-      SELECT 
-        COUNT(*)::int as total_held,
-        COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
-        COUNT(*) FILTER (WHERE status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as excused_count,
-        COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
-      FROM attendance_records
-      WHERE student_id = $1
-    `, [studentId]);
 
     const attRow = attRes.rows[0] || { total_held: 0, present_count: 0, excused_count: 0, unexcused_count: 0 };
     const totalHeld = Number(attRow.total_held) || 0;
@@ -190,15 +243,6 @@ parentRouter.get('/children/:studentId/dashboard', async (req: Request, res: Res
       policyExplanation: `Students must maintain a minimum 80% attendance rate (${cutoffRequired} of ${totalHeld} days) to qualify for physical Cambridge term examinations.`,
     };
 
-    // C. Recent Attendance Logs (5 most recent)
-    const recentAttRes = await query(`
-      SELECT id, date, status, source, remarks, recorded_at
-      FROM attendance_records
-      WHERE student_id = $1
-      ORDER BY date DESC
-      LIMIT 5
-    `, [studentId]);
-
     const recentAttendance = recentAttRes.rows.map((row: any) => {
       const isExcused = row.status === 'ABSENT' && (String(row.remarks).toLowerCase().includes('excuse') || String(row.remarks).toLowerCase().includes('medical'));
       const statusLabel = row.status === 'PRESENT' ? 'Present' : isExcused ? 'Excused' : 'Absent';
@@ -220,32 +264,6 @@ parentRouter.get('/children/:studentId/dashboard', async (req: Request, res: Res
         verificationMethod,
       };
     });
-
-    // D. Recent Graded Assignments
-    const recentAsgRes = await query(`
-      SELECT 
-        sub.id as submission_id,
-        sub.status as submission_status,
-        sub.final_score,
-        sub.final_percentage,
-        sub.final_feedback,
-        sub.graded_at,
-        a.id as assignment_id,
-        a.title as assignment_title,
-        a.assignment_type,
-        a.max_mark,
-        s.name as subject_name,
-        t.name as topic_name,
-        COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'Faculty Evaluator') as teacher_name
-      FROM submissions sub
-      JOIN assignments a ON a.id = sub.assignment_id
-      JOIN subjects s ON s.id = a.subject_id
-      LEFT JOIN topics t ON t.id = a.topic_id
-      LEFT JOIN users u ON u.id = sub.graded_by
-      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
-      ORDER BY sub.graded_at DESC NULLS LAST, sub.updated_at DESC
-      LIMIT 5
-    `, [studentId]);
 
     const recentAssignments = recentAsgRes.rows.map((row: any) => {
       const pct = Number(row.final_percentage) || 0;
@@ -269,16 +287,6 @@ parentRouter.get('/children/:studentId/dashboard', async (req: Request, res: Res
       };
     });
 
-    // E. Topic Diagnostic Breakdown Summary
-    const topicSummaryRes = await query(`
-      SELECT 
-        ROUND(AVG(sub.final_percentage))::int as avg_percentage
-      FROM submissions sub
-      JOIN assignments a ON a.id = sub.assignment_id
-      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
-      GROUP BY a.topic_id
-    `, [studentId]);
-
     let weakTopicsCount = 0;
     let goodTopicsCount = 0;
     let veryGoodTopicsCount = 0;
@@ -289,16 +297,6 @@ parentRouter.get('/children/:studentId/dashboard', async (req: Request, res: Res
       else if (pct >= 75) veryGoodTopicsCount++;
       else goodTopicsCount++;
     });
-
-    // F. Latest Academic Term Report Status
-    const reportRes = await query(`
-      SELECT tr.id, tr.status, tr.released_at, at.name as term_name
-      FROM term_reports tr
-      JOIN academic_terms at ON at.id = tr.academic_term_id
-      WHERE tr.student_id = $1
-      ORDER BY tr.released_at DESC NULLS LAST, tr.generated_at DESC
-      LIMIT 1
-    `, [studentId]);
 
     const latestReport = reportRes.rows[0] ? {
       id: reportRes.rows[0].id,
@@ -456,21 +454,6 @@ parentRouter.get('/children/:studentId/progress', async (req: Request, res: Resp
       return;
     }
 
-    // 1. Fetch available filter terms
-    const termsRes = await query(`
-      SELECT id, name, cycle_code, is_current_session 
-      FROM academic_terms 
-      ORDER BY start_date ASC
-    `);
-
-    // 2. Fetch enrolled subjects
-    const subjectsRes = await query(`
-      SELECT DISTINCT s.id, s.name, s.code
-      FROM subjects s
-      JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
-      ORDER BY s.name ASC
-    `, [studentId]);
-
     // 3. Query Continuous Assessments (MCQ + Essay)
     let asgQuery = `
       SELECT 
@@ -511,7 +494,57 @@ parentRouter.get('/children/:studentId/progress', async (req: Request, res: Resp
 
     asgQuery += ` ORDER BY sub.graded_at DESC NULLS LAST, sub.created_at DESC`;
 
-    const courseworkRes = await query(asgQuery, params);
+    const [termsRes, subjectsRes, courseworkRes, examMarksRes, topicBreakdownRes] = await Promise.all([
+      // 1. Fetch available filter terms
+      query(`
+        SELECT id, name, cycle_code, is_current_session 
+        FROM academic_terms 
+        ORDER BY start_date ASC
+      `),
+      // 2. Fetch enrolled subjects
+      query(`
+        SELECT DISTINCT s.id, s.name, s.code
+        FROM subjects s
+        JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
+        ORDER BY s.name ASC
+      `, [studentId]),
+      // 3. Continuous assessments
+      query(asgQuery, params),
+      // 4. Physical Examination Marks (US-086)
+      query(`
+        SELECT 
+          pem.id,
+          pem.awarded_mark,
+          pem.max_mark,
+          ROUND((pem.awarded_mark / pem.max_mark * 100), 1)::numeric as percentage,
+          s.name as subject_name,
+          at.name as term_name,
+          pem.created_at,
+          COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Examination Officer') as recorded_by_name
+        FROM physical_exam_marks pem
+        JOIN subjects s ON s.id = pem.subject_id
+        JOIN academic_terms at ON at.id = pem.academic_term_id
+        LEFT JOIN users tu ON tu.id = pem.recorded_by
+        WHERE pem.student_id = $1
+        ORDER BY pem.created_at DESC
+      `, [studentId]),
+      // 5. Holistic Topic Diagnostics
+      query(`
+        SELECT 
+          t.id as topic_id,
+          t.name as topic_name,
+          s.name as subject_name,
+          ROUND(AVG(sub.final_percentage))::int as avg_percentage,
+          COUNT(sub.id)::int as assessments_count
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        JOIN topics t ON t.id = a.topic_id
+        JOIN subjects s ON s.id = a.subject_id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+        GROUP BY t.id, t.name, s.name
+        ORDER BY avg_percentage ASC
+      `, [studentId]),
+    ]);
 
     const coursework = courseworkRes.rows.map((row: any) => {
       const pct = Number(row.final_percentage) || 0;
@@ -541,25 +574,6 @@ parentRouter.get('/children/:studentId/progress', async (req: Request, res: Resp
       };
     });
 
-    // 4. Query Physical Examination Marks (US-086)
-    const examMarksRes = await query(`
-      SELECT 
-        pem.id,
-        pem.awarded_mark,
-        pem.max_mark,
-        ROUND((pem.awarded_mark / pem.max_mark * 100), 1)::numeric as percentage,
-        s.name as subject_name,
-        at.name as term_name,
-        pem.created_at,
-        COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Examination Officer') as recorded_by_name
-      FROM physical_exam_marks pem
-      JOIN subjects s ON s.id = pem.subject_id
-      JOIN academic_terms at ON at.id = pem.academic_term_id
-      LEFT JOIN users tu ON tu.id = pem.recorded_by
-      WHERE pem.student_id = $1
-      ORDER BY pem.created_at DESC
-    `, [studentId]);
-
     const physicalExams = examMarksRes.rows.map((row: any) => ({
       id: row.id,
       subjectName: row.subject_name,
@@ -572,23 +586,6 @@ parentRouter.get('/children/:studentId/progress', async (req: Request, res: Resp
       recordedAt: row.created_at,
       status: 'Released Formal Examination Mark',
     }));
-
-    // 5. Query Holistic Topic Diagnostics
-    const topicBreakdownRes = await query(`
-      SELECT 
-        t.id as topic_id,
-        t.name as topic_name,
-        s.name as subject_name,
-        ROUND(AVG(sub.final_percentage))::int as avg_percentage,
-        COUNT(sub.id)::int as assessments_count
-      FROM submissions sub
-      JOIN assignments a ON a.id = sub.assignment_id
-      JOIN topics t ON t.id = a.topic_id
-      JOIN subjects s ON s.id = a.subject_id
-      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
-      GROUP BY t.id, t.name, s.name
-      ORDER BY avg_percentage ASC
-    `, [studentId]);
 
     const topicDiagnostics = topicBreakdownRes.rows.map((r: any) => {
       const pct = Number(r.avg_percentage) || 0;
@@ -639,16 +636,26 @@ parentRouter.get('/children/:studentId/attendance', async (req: Request, res: Re
       return;
     }
 
-    // 1. Overall Attendance Statistics
-    const statsRes = await query(`
-      SELECT 
-        COUNT(*)::int as total_held,
-        COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
-        COUNT(*) FILTER (WHERE status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as excused_count,
-        COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
-      FROM attendance_records
-      WHERE student_id = $1
-    `, [studentId]);
+    const [statsRes, logsRes] = await Promise.all([
+      // 1. Overall Attendance Statistics
+      query(`
+        SELECT 
+          COUNT(*)::int as total_held,
+          COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
+          COUNT(*) FILTER (WHERE status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as excused_count,
+          COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
+        FROM attendance_records
+        WHERE student_id = $1
+      `, [studentId]),
+      // 2. Daily Detailed Logs (ordered chronologically descending)
+      query(`
+        SELECT id, date, status, source, remarks, recorded_at
+        FROM attendance_records
+        WHERE student_id = $1
+        ORDER BY date DESC
+        LIMIT 100
+      `, [studentId]),
+    ]);
 
     const s = statsRes.rows[0] || { total_held: 0, present_count: 0, excused_count: 0, unexcused_count: 0 };
     const totalHeld = Number(s.total_held) || 0;
@@ -662,15 +669,6 @@ parentRouter.get('/children/:studentId/attendance', async (req: Request, res: Re
     const isEligible = attendancePercentage >= 80.0;
     const requiredForEligibility = Math.ceil(totalHeld * 0.8);
     const daysAboveCutoff = effectiveAttended - requiredForEligibility;
-
-    // 2. Daily Detailed Logs (ordered chronologically descending)
-    const logsRes = await query(`
-      SELECT id, date, status, source, remarks, recorded_at
-      FROM attendance_records
-      WHERE student_id = $1
-      ORDER BY date DESC
-      LIMIT 100
-    `, [studentId]);
 
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -737,18 +735,37 @@ parentRouter.get('/children/:studentId/reports', async (req: Request, res: Respo
       return;
     }
 
-    // 1. Fetch Student Profile
-    const stuRes = await query(`
-      SELECT 
-        s.id, s.first_name, s.last_name, s.email,
-        COALESCE(ag.custom_name, '2026 A/L Combined Stream') as class_name,
-        COALESCE(al.custom_name, 'Cambridge Advanced') as level_name
-      FROM users s
-      LEFT JOIN student_group_assignments sga ON sga.student_id = s.id AND sga.is_active = true
-      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
-      LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
-      WHERE s.id = $1
-    `, [studentId]);
+    const [stuRes, reportsRes] = await Promise.all([
+      // 1. Fetch Student Profile
+      query(`
+        SELECT 
+          s.id, s.first_name, s.last_name, s.email,
+          COALESCE(ag.custom_name, '2026 A/L Combined Stream') as class_name,
+          COALESCE(al.custom_name, 'Cambridge Advanced') as level_name
+        FROM users s
+        LEFT JOIN student_group_assignments sga ON sga.student_id = s.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        WHERE s.id = $1
+      `, [studentId]),
+      // 2. Fetch Saved Term Reports
+      query(`
+        SELECT 
+          tr.id,
+          tr.academic_year_id,
+          tr.academic_term_id,
+          tr.status,
+          tr.pdf_file_url,
+          tr.report_data_json,
+          tr.generated_at,
+          tr.released_at,
+          at.name as term_name
+        FROM term_reports tr
+        JOIN academic_terms at ON at.id = tr.academic_term_id
+        WHERE tr.student_id = $1
+        ORDER BY tr.released_at DESC NULLS LAST, tr.generated_at DESC
+      `, [studentId]),
+    ]);
 
     const stu = stuRes.rows[0];
     const studentInfo = {
@@ -758,24 +775,6 @@ parentRouter.get('/children/:studentId/reports', async (req: Request, res: Respo
       className: stu.class_name,
       levelName: stu.level_name,
     };
-
-    // 2. Fetch Saved Term Reports
-    const reportsRes = await query(`
-      SELECT 
-        tr.id,
-        tr.academic_year_id,
-        tr.academic_term_id,
-        tr.status,
-        tr.pdf_file_url,
-        tr.report_data_json,
-        tr.generated_at,
-        tr.released_at,
-        at.name as term_name
-      FROM term_reports tr
-      JOIN academic_terms at ON at.id = tr.academic_term_id
-      WHERE tr.student_id = $1
-      ORDER BY tr.released_at DESC NULLS LAST, tr.generated_at DESC
-    `, [studentId]);
 
     // Format reports list
     const reports: any[] = reportsRes.rows.map((row: any) => {

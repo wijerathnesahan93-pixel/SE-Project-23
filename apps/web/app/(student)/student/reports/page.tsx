@@ -92,6 +92,8 @@ export default function StudentReportsPage() {
     studentCode: 'LPF-ST',
   });
 
+  const skipNextTermEffectRef = React.useRef(false);
+
   const loadReport = async (termId?: string) => {
     setLoading(true);
     try {
@@ -100,6 +102,7 @@ export default function StudentReportsPage() {
       if (res.success && res.data) {
         setReportData(res.data);
         if (res.data.selectedTerm && !selectedTermId) {
+          skipNextTermEffectRef.current = true;
           setSelectedTermId(res.data.selectedTerm.id);
         }
       }
@@ -125,7 +128,13 @@ export default function StudentReportsPage() {
         });
       }
     }
+  }, []);
 
+  useEffect(() => {
+    if (skipNextTermEffectRef.current) {
+      skipNextTermEffectRef.current = false;
+      return;
+    }
     loadReport(selectedTermId || undefined);
   }, [selectedTermId]);
 

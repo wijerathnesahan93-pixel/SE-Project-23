@@ -155,6 +155,8 @@ function TeacherSubjectsContent() {
     setTimeout(() => setErrorMessage(null), 4000);
   };
 
+  const skipNextSubjectsEffectRef = React.useRef(false);
+
   // Load curriculum topics for the selected subject
   const loadSubjectsData = async () => {
     setLoading(true);
@@ -179,13 +181,19 @@ function TeacherSubjectsContent() {
           setExpandedTopicIds(fetchedTopics.map((t: any) => t.id));
         }
 
-        if (!selectedSubjectCode && fetchedSubjects.length > 0) {
-          setSelectedSubjectCode(fetchedSubjects[0].code);
-        }
+        const needsSubjectDefault = !selectedSubjectCode && fetchedSubjects.length > 0;
         const isSelectedGroupValid = fetchedGroups.some((g: any) => g.name === selectedGroup || g.id === selectedGroup);
-        if ((!selectedGroup || !isSelectedGroupValid) && fetchedGroups.length > 0) {
-          const defaultGroup = res.data?.selectedGroup || fetchedGroups[0].name;
-          setSelectedGroup(defaultGroup);
+        const needsGroupDefault = (!selectedGroup || !isSelectedGroupValid) && fetchedGroups.length > 0;
+
+        if (needsSubjectDefault || needsGroupDefault) {
+          skipNextSubjectsEffectRef.current = true;
+          if (needsSubjectDefault) {
+            setSelectedSubjectCode(fetchedSubjects[0].code);
+          }
+          if (needsGroupDefault) {
+            const defaultGroup = res.data?.selectedGroup || fetchedGroups[0].name;
+            setSelectedGroup(defaultGroup);
+          }
         }
       }
     } catch (err) {
@@ -212,7 +220,13 @@ function TeacherSubjectsContent() {
         });
       }
     }
+  }, []);
 
+  useEffect(() => {
+    if (skipNextSubjectsEffectRef.current) {
+      skipNextSubjectsEffectRef.current = false;
+      return;
+    }
     loadSubjectsData();
   }, [selectedSubjectCode, selectedGroup]);
 

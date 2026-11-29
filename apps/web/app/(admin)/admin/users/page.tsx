@@ -1,19 +1,27 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
-import {
-  UserTable,
-  UserFilterBar,
-  UserStatsCards,
-  CreateUserModal,
-  EditUserModal,
-  DeleteUserConfirmModal,
-  UserAccount,
-  UserStats,
-} from '@/components/admin/users';
+import { UserTable } from '@/components/admin/users/UserTable';
+import { UserFilterBar } from '@/components/admin/users/UserFilterBar';
+import { UserStatsCards } from '@/components/admin/users/UserStatsCards';
+import type { UserAccount, UserStats } from '@/components/admin/users/types';
+
+const CreateUserModal = dynamic(
+  () => import('@/components/admin/users/CreateUserModal').then((m) => m.CreateUserModal),
+  { ssr: false }
+);
+const EditUserModal = dynamic(
+  () => import('@/components/admin/users/EditUserModal').then((m) => m.EditUserModal),
+  { ssr: false }
+);
+const DeleteUserConfirmModal = dynamic(
+  () => import('@/components/admin/users/DeleteUserConfirmModal').then((m) => m.DeleteUserConfirmModal),
+  { ssr: false }
+);
 import { AdminUserProfile } from '@/components/admin/types';
 import { fetchAPI, getCachedApiResponse, setCachedApiResponse, invalidateApiCache } from '@/lib/api';
 import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
@@ -359,9 +367,9 @@ export default function UserManagementPage() {
             onApplyFilter={() => setCurrentPage(1)}
           />
 
-          {/* 5. User Directory Table */}
+          {/* 5. User Directory Table (paginated slice of 10 rows per page) */}
           <UserTable
-            users={filteredUsers}
+            users={filteredUsers.slice((currentPage - 1) * 10, currentPage * 10)}
             loading={loading}
             totalUsersCount={filteredUsers.length}
             currentPage={currentPage}

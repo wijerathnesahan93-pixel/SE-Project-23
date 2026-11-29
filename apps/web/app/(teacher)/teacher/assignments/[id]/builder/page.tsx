@@ -129,7 +129,11 @@ function TeacherMCQBuilderContent() {
         setLoading(true);
         let defaultTopicId: string | undefined;
 
-        const asgRes = await fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`);
+        const [asgRes, qRes] = await Promise.all([
+          fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`),
+          fetchAPI<QuestionItem[]>(`/teacher/assignments/${assignmentId}/questions`),
+        ]);
+
         if (asgRes.success && asgRes.data) {
           setAssignment(asgRes.data);
           defaultTopicId = asgRes.data.topic?.id;
@@ -142,7 +146,6 @@ function TeacherMCQBuilderContent() {
           }
         }
 
-        const qRes = await fetchAPI<QuestionItem[]>(`/teacher/assignments/${assignmentId}/questions`);
         if (qRes.success && Array.isArray(qRes.data) && qRes.data.length > 0) {
           setQuestions(
             qRes.data.map((q, idx) => ({

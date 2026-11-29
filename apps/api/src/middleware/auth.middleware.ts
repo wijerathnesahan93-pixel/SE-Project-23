@@ -22,6 +22,7 @@ declare global {
 
 // In-memory cache for verified session tokens
 interface CachedSession {
+  userId: string;
   isRevoked: boolean;
   isActive: boolean;
   expiresAt: number;
@@ -29,6 +30,7 @@ interface CachedSession {
 }
 const sessionCache = new Map<string, CachedSession>();
 const SESSION_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute in-memory cache
+const MAX_SESSION_CACHE_ENTRIES = 2000;
 
 export function invalidateSessionCache(token?: string) {
   if (token) {
@@ -36,6 +38,15 @@ export function invalidateSessionCache(token?: string) {
     sessionCache.delete(tokenHash);
   } else {
     sessionCache.clear();
+  }
+}
+
+export function invalidateUserSessionsCache(userId: string) {
+  if (!userId) return;
+  for (const [tokenHash, entry] of sessionCache.entries()) {
+    if (entry.userId === userId) {
+      sessionCache.delete(tokenHash);
+    }
   }
 }
 
@@ -147,7 +158,13 @@ export async function requireAuth(
       const session = sessionRes.rows[0];
       const expTime = new Date(session.expires_at).getTime();
 
+      if (sessionCache.size >= MAX_SESSION_CACHE_ENTRIES) {
+        const oldestKey = sessionCache.keys().next().value;
+        if (oldestKey) sessionCache.delete(oldestKey);
+      }
+
       sessionCache.set(tokenHash, {
+        userId: decoded.id,
         isRevoked: session.is_revoked,
         isActive: session.is_active,
         expiresAt: expTime,

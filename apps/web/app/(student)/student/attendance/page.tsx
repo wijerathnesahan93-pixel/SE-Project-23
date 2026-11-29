@@ -1,14 +1,20 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ChevronLeft,
   ChevronRight,
   QrCode,
 } from 'lucide-react';
-import { StudentHeader, StudentProfile, StudentDigitalIdModal } from '@/components/student';
+import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
+
+const StudentDigitalIdModal = dynamic(
+  () => import('@/components/student/StudentDigitalIdModal').then((m) => m.StudentDigitalIdModal),
+  { ssr: false }
+);
 
 type AttendanceStatus = 'Present' | 'Excused' | 'Unexcused' | 'Weekend' | 'Upcoming' | 'Today';
 

@@ -1,9 +1,14 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { School, Upload, Check, Trash2, Sparkles, RefreshCw, AlertCircle, Palette } from 'lucide-react';
-import { PhotoshopColorPickerModal } from './PhotoshopColorPickerModal';
 import { InstituteProfile } from './types';
+
+const PhotoshopColorPickerModal = dynamic(
+  () => import('./PhotoshopColorPickerModal').then((m) => m.PhotoshopColorPickerModal),
+  { ssr: false }
+);
 
 interface InstituteBrandCardProps {
   data: InstituteProfile;

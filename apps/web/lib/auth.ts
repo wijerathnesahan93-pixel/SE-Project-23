@@ -1,4 +1,5 @@
 import { UserRole } from '@lpf/shared';
+import { invalidateApiCache } from './api';
 
 export interface AuthUser {
   id: string;
@@ -8,8 +9,22 @@ export interface AuthUser {
   role: UserRole;
 }
 
+function clearPortalScopedCaches(): void {
+  if (typeof window === 'undefined') return;
+  invalidateApiCache();
+  try {
+    localStorage.removeItem('lpf_parent_selected_child_id');
+    localStorage.removeItem('lms_classes_cohorts_v1');
+    localStorage.removeItem('lpf_parent_student_relationships_cache');
+  } catch {}
+}
+
 export function saveAuthSession(token: string, user: AuthUser): void {
   if (typeof window === 'undefined') return;
+  const previousUser = getStoredUser();
+  if (!previousUser || previousUser.id !== user.id || previousUser.role !== user.role) {
+    clearPortalScopedCaches();
+  }
   const isSecure = window.location.protocol === 'https:';
   const secureFlag = isSecure ? '; Secure' : '';
   localStorage.setItem('lpf_auth_token', token);
@@ -24,6 +39,7 @@ export function clearAuthSession(): void {
   const secureFlag = isSecure ? '; Secure' : '';
   localStorage.removeItem('lpf_auth_token');
   localStorage.removeItem('lpf_auth_user');
+  clearPortalScopedCaches();
   document.cookie = `lpf_auth_token=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
   document.cookie = `lpf_auth_role=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -83,18 +83,6 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
   const pathname = usePathname();
   const { institute } = useInstitute();
   const router = useRouter();
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const timer = setTimeout(() => {
-      TEACHER_NAV_ITEMS.forEach((item) => {
-        try {
-          router.prefetch(item.href);
-        } catch {}
-      });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [router]);
 
   const isItemActive = (itemHref: string, exact?: boolean) => {
     if (exact) {

@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { UserRole, USER_ROLES, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
+import { serverCache } from '../lib/cache';
 import { requireAuth, AuthenticatedUser, invalidateSessionCache } from '../middleware/auth.middleware';
 import { loginRateLimiter, resetLoginAttempts } from '../middleware/rateLimit.middleware';
 
@@ -23,6 +24,10 @@ const INSTITUTE_CACHE_TTL_MS = 60000;
 
 export function clearInstituteCache() {
   cachedInstitute = null;
+}
+
+export function clearCurrentTermCache() {
+  serverCache.invalidatePrefix('current-term:');
 }
 
 // POST /api/v1/auth/login (US-001, US-004, US-005)
@@ -194,6 +199,13 @@ authRouter.get('/me', requireAuth, (req: Request, res: Response<APIResponse>): v
 // GET /api/v1/auth/current-term (the current term selected by an administrator)
 authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<APIResponse>, next: NextFunction) => {
   try {
+    const cacheKey = `current-term:${req.user?.role || 'NONE'}:${req.user?.id || 'NONE'}`;
+    const cachedTerm = serverCache.get<any>(cacheKey);
+    if (cachedTerm !== null) {
+      res.json({ success: true, data: cachedTerm });
+      return;
+    }
+
     let termSql: string;
     let params: string[] = [];
 
@@ -217,6 +229,7 @@ authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<
           END ASC,
           t.start_date DESC,
           t.created_at DESC
+        LIMIT 1
       `;
       params = [req.user.id];
     } else if (req.user?.role === USER_ROLES.TEACHER) {
@@ -239,6 +252,7 @@ authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<
           END ASC,
           t.start_date DESC,
           t.created_at DESC
+        LIMIT 1
       `;
       params = [req.user.id];
     } else if (req.user?.role === USER_ROLES.ADMIN) {
@@ -256,6 +270,7 @@ authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<
           END ASC,
           start_date DESC,
           created_at DESC
+        LIMIT 1
       `;
     } else {
       res.status(403).json({
@@ -267,11 +282,15 @@ authRouter.get('/current-term', requireAuth, async (req: Request, res: Response<
 
     const termRes = await query(termSql, params);
     const term = termRes.rows[0];
+    const data = term
+      ? { id: term.id, name: term.name, year: term.year, label: `${term.name} - ${term.year}` }
+      : { id: null, name: null, year: null, label: null };
+
+    serverCache.set(cacheKey, data, 60000);
+
     res.json({
       success: true,
-      data: term
-        ? { id: term.id, name: term.name, year: term.year, label: `${term.name} - ${term.year}` }
-        : { id: null, name: null, year: null, label: null },
+      data,
     });
   } catch (error) {
     next(error);

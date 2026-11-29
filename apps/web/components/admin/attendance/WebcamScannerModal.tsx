@@ -217,28 +217,34 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
     };
   }, [isOpen, facingMode, activeTab]);
 
-  // Continuous frame analysis using jsQR
+  // Throttled frame analysis (~150ms interval) using jsQR to avoid 60fps main-thread CPU blocking
   useEffect(() => {
     if (!isOpen || !hasCamera || activeTab !== 'camera') return;
 
-    const scanFrame = () => {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
+    let lastScanTime = 0;
+    const SCAN_INTERVAL_MS = 150;
 
-      if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA && !isScanningRef.current && !scannedStudent) {
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (ctx) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const scanFrame = (timestamp: number) => {
+      if (timestamp - lastScanTime >= SCAN_INTERVAL_MS) {
+        lastScanTime = timestamp;
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
 
-          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const code = jsQR(imageData.data, imageData.width, imageData.height, {
-            inversionAttempts: 'dontInvert',
-          });
+        if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA && !isScanningRef.current && !scannedStudent) {
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-          if (code && code.data) {
-            handleCodeDetected(code.data);
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(imageData.data, imageData.width, imageData.height, {
+              inversionAttempts: 'dontInvert',
+            });
+
+            if (code && code.data) {
+              handleCodeDetected(code.data);
+            }
           }
         }
       }

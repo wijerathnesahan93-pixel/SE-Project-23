@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { 
   AdminSidebar 
@@ -8,18 +9,31 @@ import {
 import { 
   AdminHeader 
 } from '@/components/admin/AdminHeader';
-import { 
-  ClassSelectorSidebar, 
-  AttendanceKpiStats, 
-  StudentAttendanceTable, 
-  StudentAttendanceLogModal, 
-  ManualAttendanceModal,
-  WebcamScannerModal,
-  StudentQrBadgeModal,
+import { ClassSelectorSidebar } from '@/components/admin/attendance/ClassSelectorSidebar';
+import { AttendanceKpiStats } from '@/components/admin/attendance/AttendanceKpiStats';
+import { StudentAttendanceTable } from '@/components/admin/attendance/StudentAttendanceTable';
+import type {
   AcademicClass,
   StudentAttendance,
   AcademicTerm
-} from '@/components/admin/attendance';
+} from '@/components/admin/attendance/types';
+
+const StudentAttendanceLogModal = dynamic(
+  () => import('@/components/admin/attendance/StudentAttendanceLogModal').then((m) => m.StudentAttendanceLogModal),
+  { ssr: false }
+);
+const ManualAttendanceModal = dynamic(
+  () => import('@/components/admin/attendance/ManualAttendanceModal').then((m) => m.ManualAttendanceModal),
+  { ssr: false }
+);
+const WebcamScannerModal = dynamic(
+  () => import('@/components/admin/attendance/WebcamScannerModal').then((m) => m.WebcamScannerModal),
+  { ssr: false }
+);
+const StudentQrBadgeModal = dynamic(
+  () => import('@/components/admin/attendance/StudentQrBadgeModal').then((m) => m.StudentQrBadgeModal),
+  { ssr: false }
+);
 import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
 import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
 import { 

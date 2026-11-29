@@ -19,7 +19,7 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [successRole, setSuccessRole] = useState('');
 
-  // Auto-redirect if already authenticated as Admin
+  // Auto-redirect if already authenticated
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
       const user = getStoredUser();
@@ -28,6 +28,10 @@ export default function LoginPage() {
         router.replace('/admin');
       } else if (token && user?.role === 'TEACHER') {
         router.replace('/teacher');
+      } else if (token && user?.role === 'STUDENT') {
+        router.replace('/student/home');
+      } else if (token && user?.role === 'PARENT') {
+        router.replace('/parent/dashboard');
       }
     }
   }, [router]);

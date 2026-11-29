@@ -279,19 +279,45 @@ studentRouter.get('/assignments/:id/mcq', async (req: Request, res: Response<API
     const { id } = req.params;
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 
-    // Fetch assignment metadata
-    const asgRes = await query(`
-      SELECT 
-        a.id, a.title, a.instructions, a.assignment_type, a.deadline, a.max_mark, a.is_published,
-        s.id as subject_id, s.name as subject_name, s.code as subject_code,
-        t.id as topic_id, t.name as topic_name,
-        ag.id as academic_group_id, ag.custom_name as academic_group_name
-      FROM assignments a
-      JOIN subjects s ON a.subject_id = s.id
-      JOIN topics t ON a.topic_id = t.id
-      JOIN academic_groups ag ON a.academic_group_id = ag.id
-      WHERE a.id = $1 AND a.is_published = true AND a.assignment_type = 'MCQ'
-    `, [id]);
+    // Fetch assignment metadata, student's existing submission, and questions in parallel
+    const [asgRes, subRes, qRes] = await Promise.all([
+      query(`
+        SELECT 
+          a.id, a.title, a.instructions, a.assignment_type, a.deadline, a.max_mark, a.is_published,
+          s.id as subject_id, s.name as subject_name, s.code as subject_code,
+          t.id as topic_id, t.name as topic_name,
+          ag.id as academic_group_id, ag.custom_name as academic_group_name
+        FROM assignments a
+        JOIN subjects s ON a.subject_id = s.id
+        JOIN topics t ON a.topic_id = t.id
+        JOIN academic_groups ag ON a.academic_group_id = ag.id
+        WHERE a.id = $1 AND a.is_published = true AND a.assignment_type = 'MCQ'
+      `, [id]),
+      studentId
+        ? query(`
+            SELECT id, status, final_score, final_percentage, created_at 
+            FROM submissions 
+            WHERE assignment_id = $1 AND student_id = $2
+          `, [id, studentId])
+        : Promise.resolve({ rows: [] as any[] }),
+      // STRICTLY OMIT correct_option and solution_rationale for exam integrity!
+      query(`
+        SELECT 
+          id, 
+          sort_order, 
+          title, 
+          question_text, 
+          allocated_marks, 
+          image_url, 
+          option_a, 
+          option_b, 
+          option_c, 
+          option_d
+        FROM mcq_questions
+        WHERE assignment_id = $1
+        ORDER BY sort_order ASC
+      `, [id]),
+    ]);
 
     if (asgRes.rows.length === 0) {
       res.status(404).json({
@@ -302,37 +328,7 @@ studentRouter.get('/assignments/:id/mcq', async (req: Request, res: Response<API
     }
 
     const assignment = asgRes.rows[0];
-
-    // Check if student already submitted
-    let existingSubmission = null;
-    if (studentId) {
-      const subRes = await query(`
-        SELECT id, status, final_score, final_percentage, created_at 
-        FROM submissions 
-        WHERE assignment_id = $1 AND student_id = $2
-      `, [id, studentId]);
-      if (subRes.rows.length > 0) {
-        existingSubmission = subRes.rows[0];
-      }
-    }
-
-    // Fetch questions - STRICTLY OMIT correct_option and solution_rationale for exam integrity!
-    const qRes = await query(`
-      SELECT 
-        id, 
-        sort_order, 
-        title, 
-        question_text, 
-        allocated_marks, 
-        image_url, 
-        option_a, 
-        option_b, 
-        option_c, 
-        option_d
-      FROM mcq_questions
-      WHERE assignment_id = $1
-      ORDER BY sort_order ASC
-    `, [id]);
+    const existingSubmission = subRes.rows.length > 0 ? subRes.rows[0] : null;
 
     res.json({
       success: true,
@@ -578,7 +574,7 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
       try {
         const uploadDir = getCourseworkUploadDir();
         const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
-        fs.writeFileSync(path.join(uploadDir, cleanFileName), Buffer.from(cleanBase64, 'base64'));
+        await fs.promises.writeFile(path.join(uploadDir, cleanFileName), Buffer.from(cleanBase64, 'base64'));
       } catch (writeErr) {
         console.error('Failed to write submitted essay file to disk:', writeErr);
       }
@@ -853,19 +849,98 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
   try {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 
-    // 1. Fetch Student profile & academic group
-    const userRes = await query(`
-      SELECT 
-        u.id, u.first_name, u.last_name, u.email,
-        ag.id as group_id, ag.custom_name as group_name, ag.class_code,
-        al.custom_name as level_name
-      FROM users u
-      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
-      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
-      LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
-      WHERE u.id = $1
-      LIMIT 1
-    `, [studentId]);
+    // Run all 5 independent dashboard overview queries concurrently
+    const [userRes, attRes, subjRes, asgRes, perfRes] = await Promise.all([
+      // 1. Fetch Student profile & academic group
+      query(`
+        SELECT 
+          u.id, u.first_name, u.last_name, u.email,
+          ag.id as group_id, ag.custom_name as group_name, ag.class_code,
+          al.custom_name as level_name
+        FROM users u
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        WHERE u.id = $1
+        LIMIT 1
+      `, [studentId]),
+      // 2. Fetch Attendance Summary
+      query(`
+        SELECT 
+          count(*)::int as total_records,
+          count(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_count
+        FROM attendance_records
+        WHERE student_id = $1
+      `, [studentId]),
+      // 3. Fetch Enrolled Subjects (Strictly Enrolled or Assigned via Class Cohort)
+      query(`
+        SELECT 
+          s.id, s.name, s.code, s.description, s.cover_image_url,
+          COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name,
+          (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
+        FROM subjects s
+        INNER JOIN (
+          -- 1. Direct active enrollments for this student
+          SELECT se.subject_id, NULL::varchar as group_id
+          FROM subject_enrollments se
+          WHERE se.student_id = $1 AND se.status = 'ACTIVE'
+          
+          UNION
+          
+          -- 2. Subjects assigned to student's active class cohort, provided not withdrawn
+          SELECT ta.subject_id, sga.academic_group_id as group_id
+          FROM student_group_assignments sga
+          JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+          LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
+          WHERE sga.student_id = $1 AND sga.is_active = true
+            AND (se.status IS NULL OR se.status = 'ACTIVE')
+        ) enr ON enr.subject_id = s.id
+        LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
+        LEFT JOIN users u ON u.id = ta.teacher_id
+        GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
+        ORDER BY s.name ASC
+      `, [studentId]),
+      // 4. Fetch Upcoming Assignments (Enrolled subjects / cohort assignments only)
+      query(`
+        SELECT 
+          a.id, a.title, a.assignment_type, a.deadline, a.max_mark,
+          s.name as subject_name,
+          t.name as topic_name,
+          sub.id as submission_id, sub.status as submission_status
+        FROM assignments a
+        JOIN subjects s ON s.id = a.subject_id
+        INNER JOIN (
+          SELECT se.subject_id
+          FROM subject_enrollments se
+          WHERE se.student_id = $1
+          UNION
+          SELECT ta.subject_id
+          FROM student_group_assignments sga
+          JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+          WHERE sga.student_id = $1 AND sga.is_active = true
+        ) enr ON enr.subject_id = a.subject_id
+        LEFT JOIN topics t ON t.id = a.topic_id
+        LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
+        WHERE a.is_published = true AND (sub.status IS NULL OR sub.status != 'GRADED')
+        ORDER BY a.deadline ASC
+        LIMIT 6
+      `, [studentId]),
+      // 5. Fetch Topic Performance & Diagnostic Tiers (Real graded submissions only)
+      query(`
+        SELECT 
+          t.id as topic_id,
+          t.name as topic_name,
+          s.name as subject_name,
+          ROUND(AVG(sub.final_percentage))::int as avg_percentage
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        JOIN topics t ON t.id = a.topic_id
+        JOIN subjects s ON s.id = a.subject_id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+        GROUP BY t.id, t.name, s.name
+        ORDER BY avg_percentage ASC
+      `, [studentId]),
+    ]);
 
     const userRow = userRes.rows[0];
     const studentProfile = {
@@ -880,15 +955,6 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       academicLevel: userRow?.level_name || 'Cambridge IGCSE',
     };
 
-    // 2. Fetch Attendance Summary
-    const attRes = await query(`
-      SELECT 
-        count(*)::int as total_records,
-        count(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_count
-      FROM attendance_records
-      WHERE student_id = $1
-    `, [studentId]);
-
     const totalDays = attRes.rows[0]?.total_records || 0;
     const presentDays = attRes.rows[0]?.present_count || 0;
     const turnoutRate = totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 94;
@@ -899,35 +965,6 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       statusLabel: turnoutRate >= 80 ? 'CAIE Qualified (≥80%)' : 'Attendance Advisory Required',
       todayStatus: 'PRESENT',
     };
-
-    // 3. Fetch Enrolled Subjects (Strictly Enrolled or Assigned via Class Cohort)
-    const subjRes = await query(`
-      SELECT 
-        s.id, s.name, s.code, s.description, s.cover_image_url,
-        COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name,
-        (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
-      FROM subjects s
-      INNER JOIN (
-        -- 1. Direct active enrollments for this student
-        SELECT se.subject_id, NULL::varchar as group_id
-        FROM subject_enrollments se
-        WHERE se.student_id = $1 AND se.status = 'ACTIVE'
-        
-        UNION
-        
-        -- 2. Subjects assigned to student's active class cohort, provided not withdrawn
-        SELECT ta.subject_id, sga.academic_group_id as group_id
-        FROM student_group_assignments sga
-        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-        LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
-        WHERE sga.student_id = $1 AND sga.is_active = true
-          AND (se.status IS NULL OR se.status = 'ACTIVE')
-      ) enr ON enr.subject_id = s.id
-      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
-      LEFT JOIN users u ON u.id = ta.teacher_id
-      GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
-      ORDER BY s.name ASC
-    `, [studentId]);
 
     const enrolledSubjects = subjRes.rows.map((s, idx) => ({
       id: s.id,
@@ -940,32 +977,6 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
       progressPercentage: 0,
       color: ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'][idx % 6],
     }));
-
-    // 4. Fetch Upcoming Assignments (Enrolled subjects / cohort assignments only)
-    const asgRes = await query(`
-      SELECT 
-        a.id, a.title, a.assignment_type, a.deadline, a.max_mark,
-        s.name as subject_name,
-        t.name as topic_name,
-        sub.id as submission_id, sub.status as submission_status
-      FROM assignments a
-      JOIN subjects s ON s.id = a.subject_id
-      INNER JOIN (
-        SELECT se.subject_id
-        FROM subject_enrollments se
-        WHERE se.student_id = $1
-        UNION
-        SELECT ta.subject_id
-        FROM student_group_assignments sga
-        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-        WHERE sga.student_id = $1 AND sga.is_active = true
-      ) enr ON enr.subject_id = a.subject_id
-      LEFT JOIN topics t ON t.id = a.topic_id
-      LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
-      WHERE a.is_published = true AND (sub.status IS NULL OR sub.status != 'GRADED')
-      ORDER BY a.deadline ASC
-      LIMIT 6
-    `, [studentId]);
 
     const upcomingAssignments = asgRes.rows.map(a => {
       const deadlineDate = new Date(a.deadline);
@@ -987,22 +998,6 @@ studentRouter.get('/dashboard-overview', async (req: Request, res: Response<APIR
         actionUrl: a.assignment_type === 'MCQ' ? `/student/assignments/${a.id}/mcq` : `/student/assignments`,
       };
     });
-
-    // 5. Fetch Topic Performance & Diagnostic Tiers (Real graded submissions only)
-    const perfRes = await query(`
-      SELECT 
-        t.id as topic_id,
-        t.name as topic_name,
-        s.name as subject_name,
-        ROUND(AVG(sub.final_percentage))::int as avg_percentage
-      FROM submissions sub
-      JOIN assignments a ON a.id = sub.assignment_id
-      JOIN topics t ON t.id = a.topic_id
-      JOIN subjects s ON s.id = a.subject_id
-      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
-      GROUP BY t.id, t.name, s.name
-      ORDER BY avg_percentage ASC
-    `, [studentId]);
 
     const topicPerformance = perfRes.rows.map(p => {
       const pct = p.avg_percentage;
@@ -1106,51 +1101,51 @@ studentRouter.get('/attendance', async (req: Request, res: Response<APIResponse>
     const year = parseInt(req.query.year as string, 10) || new Date().getFullYear();
     const month = parseInt(req.query.month as string, 10) || (new Date().getMonth() + 1);
 
-    const records = await query(`
-      SELECT 
-        date, 
-        status, 
-        COALESCE(remarks, '') as notes,
-        EXTRACT(DAY FROM date)::int as day_number
-      FROM attendance_records
-      WHERE student_id = $1 
-        AND EXTRACT(YEAR FROM date) = $2 
-        AND EXTRACT(MONTH FROM date) = $3
-      ORDER BY date ASC
-    `, [studentId, year, month]);
-
-    const summaryRes = await query(`
-      SELECT 
-        COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
-        COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
-        COUNT(*) FILTER (WHERE status = 'UNEXCUSED')::int as unexcused_count,
-        COUNT(*)::int as total_records
-      FROM attendance_records
-      WHERE student_id = $1
-    `, [studentId]);
+    const [records, summaryRes, studentBadgeRes] = await Promise.all([
+      query(`
+        SELECT 
+          date, 
+          status, 
+          COALESCE(remarks, '') as notes,
+          EXTRACT(DAY FROM date)::int as day_number
+        FROM attendance_records
+        WHERE student_id = $1 
+          AND EXTRACT(YEAR FROM date) = $2 
+          AND EXTRACT(MONTH FROM date) = $3
+        ORDER BY date ASC
+      `, [studentId, year, month]),
+      query(`
+        SELECT 
+          COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
+          COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
+          COUNT(*) FILTER (WHERE status = 'UNEXCUSED')::int as unexcused_count,
+          COUNT(*)::int as total_records
+        FROM attendance_records
+        WHERE student_id = $1
+      `, [studentId]),
+      // Fetch Student Digital QR Badge metadata
+      query(`
+        SELECT 
+          u.id, 
+          u.first_name, 
+          u.last_name, 
+          u.email,
+          COALESCE(m.rfid_card_uid, 'QR-2026-ST-' || UPPER(SUBSTRING(u.id, 5, 8))) as rfid_card_uid,
+          COALESCE(ag.custom_name, 'Cambridge Secondary') as class_name,
+          COALESCE(al.custom_name, 'Cambridge International') as level_name
+        FROM users u
+        LEFT JOIN attendance_student_mappings m ON m.student_id = u.id AND m.is_active = true
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        WHERE u.id = $1
+        LIMIT 1
+      `, [studentId]),
+    ]);
 
     const summary = summaryRes.rows[0] || { present_count: 0, excused_count: 0, unexcused_count: 0, total_records: 0 };
     const totalDays = summary.total_records || 1;
     const rate = Math.round(((summary.present_count + summary.excused_count) / totalDays) * 100);
-
-    // Fetch Student Digital QR Badge metadata
-    const studentBadgeRes = await query(`
-      SELECT 
-        u.id, 
-        u.first_name, 
-        u.last_name, 
-        u.email,
-        COALESCE(m.rfid_card_uid, 'QR-2026-ST-' || UPPER(SUBSTRING(u.id, 5, 8))) as rfid_card_uid,
-        COALESCE(ag.custom_name, 'Cambridge Secondary') as class_name,
-        COALESCE(al.custom_name, 'Cambridge International') as level_name
-      FROM users u
-      LEFT JOIN attendance_student_mappings m ON m.student_id = u.id AND m.is_active = true
-      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
-      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
-      LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
-      WHERE u.id = $1
-      LIMIT 1
-    `, [studentId]);
 
     res.json({
       success: true,
@@ -1278,42 +1273,41 @@ studentRouter.get('/reports', async (req: Request, res: Response<APIResponse>, n
       return;
     }
 
-    // 4. Compute Dynamic Real-time Official Term Report from Enrolled Subjects, Submissions & Attendance
-    const enrolledSubjRes = await query(`
-      SELECT DISTINCT s.id, s.name, s.code, COALESCE(s.credit_hours, 4) as credit_hours,
-             COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Faculty Specialist') as teacher_name
-      FROM subjects s
-      JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
-      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = $2 OR $2 IS NULL)
-      LEFT JOIN users tu ON tu.id = ta.teacher_id
-      ORDER BY s.name ASC
-    `, [studentId, stUser.group_id || null]);
-
-    // Coursework averages per subject from submissions
-    const courseworkRes = await query(`
-      SELECT a.subject_id,
-             ROUND(AVG(sub.final_percentage))::int as avg_percentage,
-             COUNT(sub.id)::int as assessments_count
-      FROM submissions sub
-      JOIN assignments a ON a.id = sub.assignment_id
-      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
-      GROUP BY a.subject_id
-    `, [studentId]);
+    // 4. Compute Dynamic Real-time Official Term Report from Enrolled Subjects, Submissions & Attendance in parallel
+    const [enrolledSubjRes, courseworkRes, attRes] = await Promise.all([
+      query(`
+        SELECT DISTINCT s.id, s.name, s.code, COALESCE(s.credit_hours, 4) as credit_hours,
+               COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Faculty Specialist') as teacher_name
+        FROM subjects s
+        JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
+        LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = $2 OR $2 IS NULL)
+        LEFT JOIN users tu ON tu.id = ta.teacher_id
+        ORDER BY s.name ASC
+      `, [studentId, stUser.group_id || null]),
+      query(`
+        SELECT a.subject_id,
+               ROUND(AVG(sub.final_percentage))::int as avg_percentage,
+               COUNT(sub.id)::int as assessments_count
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+        GROUP BY a.subject_id
+      `, [studentId]),
+      query(`
+        SELECT 
+          COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
+          COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
+          COUNT(*)::int as total_records
+        FROM attendance_records
+        WHERE student_id = $1
+      `, [studentId]),
+    ]);
 
     const courseworkMap = new Map<string, number>();
     courseworkRes.rows.forEach((r: any) => {
       courseworkMap.set(r.subject_id, Number(r.avg_percentage) || 0);
     });
 
-    // Attendance calculation
-    const attRes = await query(`
-      SELECT 
-        COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
-        COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
-        COUNT(*)::int as total_records
-      FROM attendance_records
-      WHERE student_id = $1
-    `, [studentId]);
     const attData = attRes.rows[0] || { present_count: 0, excused_count: 0, total_records: 0 };
     const attTotal = attData.total_records || 1;
     const attRate = Math.min(100, Math.round(((attData.present_count + attData.excused_count) / attTotal) * 100));
@@ -1451,22 +1445,64 @@ studentRouter.get(['/performance', '/results'], async (req: Request, res: Respon
   try {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
 
-    // Topic diagnostic evidence from real graded submissions
-    const topicsRes = await query(`
-      SELECT 
-        t.id as topic_id,
-        t.name as topic_name,
-        s.name as subject_name,
-        ROUND(AVG(sub.final_percentage))::int as percentage,
-        COUNT(sub.id)::int as assessments_count
-      FROM submissions sub
-      JOIN assignments a ON a.id = sub.assignment_id
-      JOIN topics t ON t.id = a.topic_id
-      JOIN subjects s ON s.id = a.subject_id
-      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
-      GROUP BY t.id, t.name, s.name
-      ORDER BY percentage ASC
-    `, [studentId]);
+    // Run all 5 independent performance queries in parallel (eliminating O(subjects * terms * 2) N+1 loop)
+    const [topicsRes, termsRes, subjRes, allGradedSubsRes, allPhysicalMarksRes] = await Promise.all([
+      // Topic diagnostic evidence from real graded submissions
+      query(`
+        SELECT 
+          t.id as topic_id,
+          t.name as topic_name,
+          s.name as subject_name,
+          ROUND(AVG(sub.final_percentage))::int as percentage,
+          COUNT(sub.id)::int as assessments_count
+        FROM submissions sub
+        JOIN assignments a ON a.id = sub.assignment_id
+        JOIN topics t ON t.id = a.topic_id
+        JOIN subjects s ON s.id = a.subject_id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+        GROUP BY t.id, t.name, s.name
+        ORDER BY percentage ASC
+      `, [studentId]),
+      // 1. Get student's class cohort terms
+      query(`
+        SELECT t.id, t.name, t.start_date, t.end_date, t.status, t.is_current_session,
+               EXTRACT(YEAR FROM t.start_date)::int as year
+        FROM academic_terms t
+        WHERE t.academic_group_id IN (
+          SELECT sga.academic_group_id
+          FROM student_group_assignments sga
+          WHERE sga.student_id = $1 AND sga.is_active = true
+        )
+        ORDER BY t.start_date ASC
+      `, [studentId]),
+      // 2. Get student's enrolled subjects (enrolled or cohort assigned)
+      query(`
+        SELECT DISTINCT s.id, s.name, s.code
+        FROM subjects s
+        INNER JOIN (
+          SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1
+          UNION
+          SELECT ta.subject_id
+          FROM student_group_assignments sga
+          JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+          WHERE sga.student_id = $1 AND sga.is_active = true
+        ) enr ON enr.subject_id = s.id
+        ORDER BY s.name ASC
+      `, [studentId]),
+      // 3. Bulk fetch all graded submissions for this student
+      query(`
+        SELECT a.subject_id, a.academic_term_id, a.created_at, sub.final_percentage
+        FROM assignments a
+        JOIN submissions sub ON sub.assignment_id = a.id
+        WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+      `, [studentId]),
+      // 4. Bulk fetch all physical exam marks for this student
+      query(`
+        SELECT subject_id, academic_term_id, awarded_mark, max_mark
+        FROM physical_exam_marks
+        WHERE student_id = $1
+      `, [studentId]),
+    ]);
 
     const topicEvidence = topicsRes.rows.map(p => {
       const pct = p.percentage;
@@ -1490,72 +1526,56 @@ studentRouter.get(['/performance', '/results'], async (req: Request, res: Respon
       };
     });
 
-    // 1. Get student's class cohort terms
-    const termsRes = await query(`
-      SELECT t.id, t.name, t.start_date, t.end_date, t.status, t.is_current_session,
-             EXTRACT(YEAR FROM t.start_date)::int as year
-      FROM academic_terms t
-      WHERE t.academic_group_id IN (
-        SELECT sga.academic_group_id
-        FROM student_group_assignments sga
-        WHERE sga.student_id = $1 AND sga.is_active = true
-      )
-      ORDER BY t.start_date ASC
-    `, [studentId]);
-
-    // 2. Get student's enrolled subjects (enrolled or cohort assigned)
-    const subjRes = await query(`
-      SELECT DISTINCT s.id, s.name, s.code
-      FROM subjects s
-      INNER JOIN (
-        SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1
-        UNION
-        SELECT ta.subject_id
-        FROM student_group_assignments sga
-        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-        WHERE sga.student_id = $1 AND sga.is_active = true
-      ) enr ON enr.subject_id = s.id
-      ORDER BY s.name ASC
-    `, [studentId]);
-
     const activeTerm = termsRes.rows.find(t => t.is_current_session) || termsRes.rows[0];
     const progressions: any[] = [];
 
+    // Group graded submissions and physical marks by subject_id in memory
+    const subsBySubject = new Map<string, any[]>();
+    for (const row of allGradedSubsRes.rows) {
+      const list = subsBySubject.get(row.subject_id) || [];
+      list.push(row);
+      subsBySubject.set(row.subject_id, list);
+    }
+
+    const examsBySubject = new Map<string, any[]>();
+    for (const row of allPhysicalMarksRes.rows) {
+      const list = examsBySubject.get(row.subject_id) || [];
+      list.push(row);
+      examsBySubject.set(row.subject_id, list);
+    }
+
     if (termsRes.rows.length > 0) {
       for (const s of subjRes.rows) {
+        const subjSubs = subsBySubject.get(s.id) || [];
+        const subjExams = examsBySubject.get(s.id) || [];
         const termScores: any[] = [];
         let currentExamMark = 0;
         let currentAsgMark = 0;
 
         for (const t of termsRes.rows) {
-          // Continuous assessment / quiz score for this term timeline
-          const asgRes = await query(`
-            SELECT 
-              COALESCE(ROUND(AVG(sub.final_percentage))::int, 0) as avg_asg,
-              COUNT(sub.id)::int as count_asg
-            FROM assignments a
-            JOIN submissions sub ON sub.assignment_id = a.id
-            WHERE a.subject_id = $1
-              AND sub.student_id = $2
-              AND sub.status = 'GRADED'
-              AND (a.academic_term_id = $3 OR (a.academic_term_id IS NULL AND a.created_at BETWEEN $4 AND $5))
-          `, [s.id, studentId, t.id, t.start_date, t.end_date]);
+          const tStart = new Date(t.start_date).getTime();
+          const tEnd = new Date(t.end_date).getTime();
 
-          // Physical exam score for this term timeline
-          const examRes = await query(`
-            SELECT 
-              COALESCE(ROUND(AVG((pem.awarded_mark / pem.max_mark) * 100))::int, 0) as exam_score,
-              COUNT(*)::int as count_exam
-            FROM physical_exam_marks pem
-            WHERE pem.subject_id = $1
-              AND pem.student_id = $2
-              AND pem.academic_term_id = $3
-          `, [s.id, studentId, t.id]);
+          const matchingSubs = subjSubs.filter((sub: any) => {
+            if (sub.academic_term_id === t.id) return true;
+            if (!sub.academic_term_id && sub.created_at) {
+              const cTime = new Date(sub.created_at).getTime();
+              return cTime >= tStart && cTime <= tEnd;
+            }
+            return false;
+          });
 
-          const asg = asgRes.rows[0]?.avg_asg || 0;
-          const asgCount = asgRes.rows[0]?.count_asg || 0;
-          const exam = examRes.rows[0]?.exam_score || 0;
-          const examCount = examRes.rows[0]?.count_exam || 0;
+          const matchingExams = subjExams.filter((ex: any) => ex.academic_term_id === t.id);
+
+          const asgCount = matchingSubs.length;
+          const asg = asgCount > 0
+            ? Math.round(matchingSubs.reduce((sum: number, r: any) => sum + Number(r.final_percentage || 0), 0) / asgCount)
+            : 0;
+
+          const examCount = matchingExams.length;
+          const exam = examCount > 0
+            ? Math.round(matchingExams.reduce((sum: number, r: any) => sum + ((Number(r.awarded_mark || 0) / (Number(r.max_mark) || 100)) * 100), 0) / examCount)
+            : 0;
 
           let blendedScore = 0;
           if (examCount > 0 && asgCount > 0) {
@@ -1602,30 +1622,18 @@ studentRouter.get(['/performance', '/results'], async (req: Request, res: Respon
     } else {
       // Fallback if no cohort terms have been defined yet
       for (const s of subjRes.rows) {
-        const asgRes = await query(`
-          SELECT 
-            COALESCE(ROUND(AVG(sub.final_percentage))::int, 0) as avg_asg,
-            COUNT(sub.id)::int as count_asg
-          FROM assignments a
-          JOIN submissions sub ON sub.assignment_id = a.id
-          WHERE a.subject_id = $1
-            AND sub.student_id = $2
-            AND sub.status = 'GRADED'
-        `, [s.id, studentId]);
+        const subjSubs = subsBySubject.get(s.id) || [];
+        const subjExams = examsBySubject.get(s.id) || [];
 
-        const examRes = await query(`
-          SELECT 
-            COALESCE(ROUND(AVG((pem.awarded_mark / pem.max_mark) * 100))::int, 0) as exam_score,
-            COUNT(*)::int as count_exam
-          FROM physical_exam_marks pem
-          WHERE pem.subject_id = $1
-            AND pem.student_id = $2
-        `, [s.id, studentId]);
+        const asgCount = subjSubs.length;
+        const asg = asgCount > 0
+          ? Math.round(subjSubs.reduce((sum: number, r: any) => sum + Number(r.final_percentage || 0), 0) / asgCount)
+          : 0;
 
-        const asg = asgRes.rows[0]?.avg_asg || 0;
-        const exam = examRes.rows[0]?.exam_score || 0;
-        const asgCount = asgRes.rows[0]?.count_asg || 0;
-        const examCount = examRes.rows[0]?.count_exam || 0;
+        const examCount = subjExams.length;
+        const exam = examCount > 0
+          ? Math.round(subjExams.reduce((sum: number, r: any) => sum + ((Number(r.awarded_mark || 0) / (Number(r.max_mark) || 100)) * 100), 0) / examCount)
+          : 0;
 
         let blendedScore = 0;
         if (examCount > 0 && asgCount > 0) {
@@ -1760,18 +1768,45 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
       return;
     }
 
-    // Fetch Subject details & assigned teacher
-    const subjRes = await query(`
-      SELECT 
-        s.id, s.name, s.code, s.description,
-        COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name
-      FROM subjects s
-      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
-      LEFT JOIN users u ON u.id = ta.teacher_id
-      WHERE s.id = $1
-      GROUP BY s.id, s.name, s.code, s.description
-      LIMIT 1
-    `, [subjectId]);
+    // Optional week filter (TC-WTM-02 & TC-WTM-03)
+    const weekFilter = req.query.week ? parseInt(req.query.week as string, 10) : null;
+
+    // Fetch Subject details, Topics, Active Tasks, and Student Group concurrently
+    const [subjRes, topicsRes, activeTasksRes, sgaRes] = await Promise.all([
+      query(`
+        SELECT 
+          s.id, s.name, s.code, s.description,
+          COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name
+        FROM subjects s
+        LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
+        LEFT JOIN users u ON u.id = ta.teacher_id
+        WHERE s.id = $1
+        GROUP BY s.id, s.name, s.code, s.description
+        LIMIT 1
+      `, [subjectId]),
+      query(`
+        SELECT 
+          t.id, t.name, t.week_number, t.academic_week_id, t.created_at,
+          aw.title as week_title, aw.start_date as week_start_date, aw.end_date as week_end_date
+        FROM topics t
+        LEFT JOIN academic_weeks aw ON aw.id = t.academic_week_id
+        WHERE t.subject_id = $1
+          AND ($2::int IS NULL OR t.week_number = $2)
+        ORDER BY COALESCE(t.week_number, 999) ASC, t.created_at ASC
+      `, [subjectId, weekFilter]),
+      query(`
+        SELECT a.id, a.title, a.assignment_type, a.deadline, a.topic_id
+        FROM assignments a
+        WHERE a.subject_id = $1 AND a.is_published = true
+        ORDER BY a.deadline ASC
+      `, [subjectId]),
+      studentId
+        ? query(
+            'SELECT academic_group_id FROM student_group_assignments WHERE student_id = $1 AND is_active = true LIMIT 1',
+            [studentId]
+          )
+        : Promise.resolve({ rows: [] as any[] }),
+    ]);
 
     if (subjRes.rows.length === 0) {
       res.status(404).json({
@@ -1782,83 +1817,74 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
     }
 
     const subject = subjRes.rows[0];
+    const studentGroupId: string | null = sgaRes.rows.length > 0 ? sgaRes.rows[0].academic_group_id : null;
 
-    // Optional week filter (TC-WTM-02 & TC-WTM-03)
-    const weekFilter = req.query.week ? parseInt(req.query.week as string, 10) : null;
+    // Batch-load all subtopics and material files for all topics in 2 concurrent queries (eliminates N+1)
+    const topicIds = topicsRes.rows.map((t: any) => t.id);
+    const subtopicsByTopic = new Map<string, any[]>();
+    const filesBySubtopic = new Map<string, any[]>();
 
-    // Fetch Topics for this subject, linked with academic weeks
-    const topicsRes = await query(`
-      SELECT 
-        t.id, t.name, t.week_number, t.academic_week_id, t.created_at,
-        aw.title as week_title, aw.start_date as week_start_date, aw.end_date as week_end_date
-      FROM topics t
-      LEFT JOIN academic_weeks aw ON aw.id = t.academic_week_id
-      WHERE t.subject_id = $1
-        AND ($2::int IS NULL OR t.week_number = $2)
-      ORDER BY COALESCE(t.week_number, 999) ASC, t.created_at ASC
-    `, [subjectId, weekFilter]);
+    if (topicIds.length > 0) {
+      let filesSql = `
+        SELECT lm.subtopic_id, lmf.id, lmf.file_name as title, lmf.file_url, lmf.mime_type, lmf.file_size_bytes, lmf.created_at,
+               CONCAT(u.first_name, ' ', u.last_name) as uploader_name
+        FROM subtopics st
+        JOIN learning_materials lm ON lm.subtopic_id = st.id
+        JOIN learning_material_files lmf ON lmf.material_id = lm.id
+        LEFT JOIN users u ON u.id = lm.created_by
+        WHERE st.topic_id = ANY($1)
+      `;
+      const filesParams: any[] = [topicIds];
+      if (studentGroupId) {
+        filesSql += ` AND (lm.academic_group_id = $2 OR lm.academic_group_id IS NULL)`;
+        filesParams.push(studentGroupId);
+      }
+      filesSql += ` ORDER BY lmf.created_at DESC`;
 
-    // Fetch active assignments for this subject
-    const activeTasksRes = await query(`
-      SELECT a.id, a.title, a.assignment_type, a.deadline, a.topic_id
-      FROM assignments a
-      WHERE a.subject_id = $1 AND a.is_published = true
-      ORDER BY a.deadline ASC
-    `, [subjectId]);
+      const [subtopicsRes, filesRes] = await Promise.all([
+        query(
+          `SELECT st.id, st.topic_id, st.name
+           FROM subtopics st
+           WHERE st.topic_id = ANY($1)
+           ORDER BY st.created_at ASC`,
+          [topicIds]
+        ),
+        query(filesSql, filesParams),
+      ]);
 
-    // Resolve student's enrolled academic group for class material isolation
-    let studentGroupId: string | null = null;
-    if (studentId) {
-      const sgaRes = await query(
-        'SELECT academic_group_id FROM student_group_assignments WHERE student_id = $1 AND is_active = true LIMIT 1',
-        [studentId]
-      );
-      if (sgaRes.rows.length > 0) {
-        studentGroupId = sgaRes.rows[0].academic_group_id;
+      for (const st of subtopicsRes.rows) {
+        const list = subtopicsByTopic.get(st.topic_id) || [];
+        list.push(st);
+        subtopicsByTopic.set(st.topic_id, list);
+      }
+
+      for (const f of filesRes.rows) {
+        const list = filesBySubtopic.get(f.subtopic_id) || [];
+        list.push(f);
+        filesBySubtopic.set(f.subtopic_id, list);
       }
     }
 
-    const formattedTopics = [];
-    for (let idx = 0; idx < topicsRes.rows.length; idx++) {
-      const t = topicsRes.rows[idx];
-      const matchingTask = activeTasksRes.rows.find(a => a.topic_id === t.id);
+    const activeTaskByTopic = new Map<string, any>();
+    for (const a of activeTasksRes.rows) {
+      if (!activeTaskByTopic.has(a.topic_id)) {
+        activeTaskByTopic.set(a.topic_id, a);
+      }
+    }
 
-      const subtopicsRes = await query(`
-        SELECT st.id, st.name
-        FROM subtopics st
-        WHERE st.topic_id = $1
-        ORDER BY st.created_at ASC
-      `, [t.id]);
-
-      const subtopics = [];
+    const formattedTopics = topicsRes.rows.map((t: any, idx: number) => {
+      const matchingTask = activeTaskByTopic.get(t.id);
+      const topicSubtopics = subtopicsByTopic.get(t.id) || [];
       let totalFiles = 0;
 
-      for (const st of subtopicsRes.rows) {
-        let filesSql = `
-          SELECT lmf.id, lmf.file_name as title, lmf.file_url, lmf.mime_type, lmf.file_size_bytes, lmf.created_at,
-                 CONCAT(u.first_name, ' ', u.last_name) as uploader_name
-          FROM learning_materials lm
-          JOIN learning_material_files lmf ON lmf.material_id = lm.id
-          LEFT JOIN users u ON u.id = lm.created_by
-          WHERE lm.subtopic_id = $1
-        `;
-        const filesParams: any[] = [st.id];
+      const subtopics = topicSubtopics.map((st: any) => {
+        const stFiles = filesBySubtopic.get(st.id) || [];
+        totalFiles += stFiles.length;
 
-        if (studentGroupId) {
-          filesSql += ` AND (lm.academic_group_id = $2 OR lm.academic_group_id IS NULL)`;
-          filesParams.push(studentGroupId);
-        }
-
-        filesSql += ` ORDER BY lmf.created_at DESC`;
-
-        const filesRes = await query(filesSql, filesParams);
-
-        totalFiles += filesRes.rows.length;
-
-        subtopics.push({
+        return {
           id: st.id,
           name: st.name,
-          materials: filesRes.rows.map(f => {
+          materials: stFiles.map((f: any) => {
             const titleLower = (f.title || '').toLowerCase();
             const mimeLower = (f.mime_type || '').toLowerCase();
             const format = (mimeLower.includes('pdf') || titleLower.endsWith('.pdf')) ? 'PDF'
@@ -1878,10 +1904,10 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
               fileUrl: normalizedUrl,
             };
           }),
-        });
-      }
+        };
+      });
 
-      formattedTopics.push({
+      return {
         id: t.id,
         topicNumber: t.week_number ? `Week ${t.week_number}` : `Topic ${String(idx + 1).padStart(2, '0')}`,
         weekNumber: t.week_number || null,
@@ -1898,8 +1924,8 @@ studentRouter.get('/subjects/:id/materials', async (req: Request, res: Response<
           deadlineFormatted: `due ${new Date(matchingTask.deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`,
           actionUrl: matchingTask.assignment_type === 'MCQ' ? `/student/assignments/${matchingTask.id}/mcq` : `/student/assignments`,
         } : null,
-      });
-    }
+      };
+    });
 
     res.json({
       success: true,

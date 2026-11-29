@@ -25,6 +25,8 @@ interface InstituteContextType {
 }
 
 const STORAGE_KEY = 'lpf_institute_branding';
+const STORAGE_TS_KEY = 'lpf_institute_branding_ts';
+const BRANDING_REVALIDATE_MS = 5 * 60 * 1000;
 const UPDATE_EVENT_KEY = 'lpf:institute-updated';
 
 const DEFAULT_BRANDING: InstituteBranding = {
@@ -57,6 +59,7 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
         }
         if (typeof window !== 'undefined') {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(res.data));
+          localStorage.setItem(STORAGE_TS_KEY, String(Date.now()));
         }
       }
     } catch {
@@ -74,6 +77,7 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
       }
       if (typeof window !== 'undefined') {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+        localStorage.setItem(STORAGE_TS_KEY, String(Date.now()));
         window.dispatchEvent(
           new CustomEvent(UPDATE_EVENT_KEY, { detail: updated })
         );
@@ -100,8 +104,13 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
       // Fallback
     }
 
-    // Only fetch over network if not already cached locally
-    if (!hasCache) {
+    // Revalidate in background if missing or stale (>5 min)
+    let isStale = true;
+    try {
+      const ts = Number(localStorage.getItem(STORAGE_TS_KEY) || '0');
+      isStale = !hasCache || Date.now() - ts > BRANDING_REVALIDATE_MS;
+    } catch {}
+    if (isStale) {
       fetchBranding();
     }
 

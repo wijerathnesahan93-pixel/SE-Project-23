@@ -32,31 +32,32 @@ aiRouter.get('/conversations', async (req: Request, res: Response<APIResponse>, 
       return;
     }
 
-    const conversationsRes = await query(`
-      SELECT c.id, c.title, c.subject_id, c.created_at, c.updated_at,
-             s.name as subject_name, s.code as subject_code,
-             COUNT(m.id)::int as message_count,
-             (
-               SELECT content FROM ai_chat_messages 
-               WHERE conversation_id = c.id 
-               ORDER BY created_at DESC LIMIT 1
-             ) as last_message
-      FROM ai_chat_conversations c
-      LEFT JOIN subjects s ON s.id = c.subject_id
-      LEFT JOIN ai_chat_messages m ON m.conversation_id = c.id
-      WHERE c.student_id = $1
-      GROUP BY c.id, s.name, s.code
-      ORDER BY c.updated_at DESC
-    `, [studentId]);
-
-    // Also fetch enrolled subjects for filter dropdown
-    const subjectsRes = await query(`
-      SELECT DISTINCT s.id, s.name, s.code
-      FROM subject_enrollments se
-      JOIN subjects s ON se.subject_id = s.id
-      WHERE se.student_id = $1
-      ORDER BY s.name ASC
-    `, [studentId]);
+    const [conversationsRes, subjectsRes] = await Promise.all([
+      query(`
+        SELECT c.id, c.title, c.subject_id, c.created_at, c.updated_at,
+               s.name as subject_name, s.code as subject_code,
+               COUNT(m.id)::int as message_count,
+               (
+                 SELECT content FROM ai_chat_messages 
+                 WHERE conversation_id = c.id 
+                 ORDER BY created_at DESC LIMIT 1
+               ) as last_message
+        FROM ai_chat_conversations c
+        LEFT JOIN subjects s ON s.id = c.subject_id
+        LEFT JOIN ai_chat_messages m ON m.conversation_id = c.id
+        WHERE c.student_id = $1
+        GROUP BY c.id, s.name, s.code
+        ORDER BY c.updated_at DESC
+      `, [studentId]),
+      // Also fetch enrolled subjects for filter dropdown
+      query(`
+        SELECT DISTINCT s.id, s.name, s.code
+        FROM subject_enrollments se
+        JOIN subjects s ON se.subject_id = s.id
+        WHERE se.student_id = $1
+        ORDER BY s.name ASC
+      `, [studentId]),
+    ]);
 
     res.json({
       success: true,
@@ -183,46 +184,48 @@ aiRouter.post('/conversations/:id/messages', async (req: Request, res: Response<
     }
     const conversation = convRes.rows[0];
 
-    // 2. Fetch Student Academic Profile & Enrolled Context
-    const studentRes = await query(`
-      SELECT u.id, u.first_name, u.last_name,
-             COALESCE(ag.custom_name, 'Year 12-A (AL)') as class_name,
-             COALESCE(ag.cambridge_stage, 'ADVANCED') as cambridge_stage
-      FROM users u
-      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
-      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
-      WHERE u.id = $1 LIMIT 1
-    `, [studentId]);
+    // 2-4. Fetch Student Academic Profile, Enrolled Subjects, Weak Topics, and recent 8 messages concurrently
+    const [studentRes, enrolledSubjectsRes, weakTopicsRes, historyRes] = await Promise.all([
+      query(`
+        SELECT u.id, u.first_name, u.last_name,
+               COALESCE(ag.custom_name, 'Year 12-A (AL)') as class_name,
+               COALESCE(ag.cambridge_stage, 'ADVANCED') as cambridge_stage
+        FROM users u
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        WHERE u.id = $1 LIMIT 1
+      `, [studentId]),
+      query(`
+        SELECT s.id, s.name, s.code
+        FROM subject_enrollments se
+        JOIN subjects s ON se.subject_id = s.id
+        WHERE se.student_id = $1
+      `, [studentId]),
+      query(`
+        SELECT t.name as topic_name, AVG(s.final_percentage)::numeric(5,1) as avg_score
+        FROM submissions s
+        JOIN assignments a ON a.id = s.assignment_id
+        LEFT JOIN topics t ON t.id = a.topic_id
+        WHERE s.student_id = $1 AND s.status IN ('GRADED', 'SUBMITTED') AND t.name IS NOT NULL
+        GROUP BY t.name
+        HAVING AVG(s.final_percentage) < 50
+      `, [studentId]),
+      query(`
+        SELECT sender, content
+        FROM (
+          SELECT sender, content, created_at
+          FROM ai_chat_messages
+          WHERE conversation_id = $1
+          ORDER BY created_at DESC
+          LIMIT 8
+        ) recent
+        ORDER BY created_at ASC
+      `, [id]),
+    ]);
+
     const studentUser = studentRes.rows[0] || { first_name: 'Student', last_name: '', class_name: 'Year 12-A', cambridge_stage: 'ADVANCED' };
-
-    // 3. Fetch Enrolled Subjects & Weak Topics from Submissions & Quiz Results
-    const enrolledSubjectsRes = await query(`
-      SELECT s.id, s.name, s.code
-      FROM subject_enrollments se
-      JOIN subjects s ON se.subject_id = s.id
-      WHERE se.student_id = $1
-    `, [studentId]);
     const enrolledSubjects = enrolledSubjectsRes.rows;
-
-    // Detect weak topics (< 50% average)
-    const weakTopicsRes = await query(`
-      SELECT t.name as topic_name, AVG(s.final_percentage)::numeric(5,1) as avg_score
-      FROM submissions s
-      JOIN assignments a ON a.id = s.assignment_id
-      LEFT JOIN topics t ON t.id = a.topic_id
-      WHERE s.student_id = $1 AND s.status IN ('GRADED', 'SUBMITTED') AND t.name IS NOT NULL
-      GROUP BY t.name
-      HAVING AVG(s.final_percentage) < 50
-    `, [studentId]);
     const weakTopicNames = weakTopicsRes.rows.map((r: any) => `${r.topic_name} (${r.avg_score}%)`).join(', ');
-
-    // 4. Fetch recent conversation history (last 8 messages)
-    const historyRes = await query(`
-      SELECT sender, content
-      FROM ai_chat_messages
-      WHERE conversation_id = $1
-      ORDER BY created_at ASC
-    `, [id]);
 
     const history = historyRes.rows.map((m: any) => ({
       role: m.sender as 'student' | 'assistant',

@@ -28,6 +28,7 @@ export default function StudentLayout({
   // Determine if active MCQ exam mode
   const isExamLocked = pathname.includes('/mcq');
 
+  // Load student profile and initial pending assignment count once on mount
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
@@ -44,19 +45,30 @@ export default function StudentLayout({
       });
     }
 
-    setMobileOpen(false);
-
-    // Fetch assignments count for sidebar badge
     fetchAPI<any>('/student/assignments')
       .then((res) => {
-        if (res?.success && Array.isArray(res?.data)) {
-          const pending = res.data.filter(
-            (a: any) => a.status === 'Pending' || a.status === 'In Progress'
-          ).length;
-          setPendingCount(pending);
+        if (res?.success && res?.data) {
+          if (typeof res.data.counts?.pending === 'number') {
+            setPendingCount(res.data.counts.pending);
+          } else if (Array.isArray(res.data.assignments)) {
+            const pending = res.data.assignments.filter(
+              (a: any) => a.status === 'Pending' || a.status === 'In Progress' || a.status === 'NOT_STARTED'
+            ).length;
+            setPendingCount(pending);
+          } else if (Array.isArray(res.data)) {
+            const pending = res.data.filter(
+              (a: any) => a.status === 'Pending' || a.status === 'In Progress'
+            ).length;
+            setPendingCount(pending);
+          }
         }
       })
       .catch(() => {});
+  }, []);
+
+  // Close mobile drawer on route change without re-fetching API data
+  useEffect(() => {
+    setMobileOpen(false);
   }, [pathname]);
 
   const toggleMobileOpen = () => setMobileOpen((prev) => !prev);

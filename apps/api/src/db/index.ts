@@ -9,6 +9,7 @@ import pkg from 'pg';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import { ensurePerformanceIndexes } from './indexes';
 
 function findRootEnv(): string {
   let curr = __dirname;
@@ -129,10 +130,11 @@ export async function query<T extends pkg.QueryResultRow = any>(
 
 export async function warmUpDatabase(): Promise<void> {
   try {
-    console.log('[PostgreSQL Pool]: Pre-warming database connection to Supabase Mumbai...');
+    console.log('[PostgreSQL Pool]: Pre-warming database connection...');
     const start = Date.now();
     await query('SELECT 1');
-    console.log(`[PostgreSQL Pool]: Primary connection successfully pre-warmed in ${Date.now() - start}ms!`);
+    await ensurePerformanceIndexes(pool);
+    console.log(`[PostgreSQL Pool]: Primary connection & performance indexes verified in ${Date.now() - start}ms!`);
   } catch (err: any) {
     console.warn('[PostgreSQL Pool]: Warmup notice:', err?.message || err);
   }

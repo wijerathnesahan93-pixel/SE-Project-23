@@ -16,9 +16,25 @@ function getApiBaseUrl(): string {
 const apiCache = new Map<string, { data: APIResponse<any>; timestamp: number }>();
 const inFlightRequests = new Map<string, Promise<APIResponse<any>>>();
 
-// Cache TTL: 2 minutes for freshness, with stale-while-revalidate for instant hydration
+// Cache TTL: 2 minutes for freshness
 const CACHE_TTL_MS = 120000;
 const PERSISTENT_CACHE_PREFIX = 'lpf_api_cache_v1_';
+
+function getActiveUserScope(): string {
+  if (typeof window === 'undefined') return 'anon';
+  try {
+    const rawUser = localStorage.getItem('lpf_auth_user');
+    if (!rawUser) return 'anon';
+    const parsed = JSON.parse(rawUser);
+    return parsed?.id ? `${parsed.role || 'U'}_${parsed.id}` : 'anon';
+  } catch {
+    return 'anon';
+  }
+}
+
+function scopedKey(endpoint: string): string {
+  return `${getActiveUserScope()}::${endpoint}`;
+}
 
 // Track whether initial client hydration has completed.
 // During SSR (Node.js) AND during the initial client hydration pass, isClientHydrated is false.
@@ -83,8 +99,9 @@ export function getCachedApiResponse<T>(
   endpoint: string,
   options?: { allowLocalStorage?: boolean }
 ): APIResponse<T> | null {
+  const key = scopedKey(endpoint);
   // 1. Check fast in-memory RAM cache first
-  const item = apiCache.get(endpoint);
+  const item = apiCache.get(key);
   if (item && Date.now() - item.timestamp < CACHE_TTL_MS) {
     return item.data as APIResponse<T>;
   }
@@ -95,33 +112,34 @@ export function getCachedApiResponse<T>(
   const canReadStorage = typeof window !== 'undefined' && (isClientHydrated || options?.allowLocalStorage);
   if (canReadStorage) {
     try {
-      const raw = localStorage.getItem(`${PERSISTENT_CACHE_PREFIX}${endpoint}`);
+      const storageKey = `${PERSISTENT_CACHE_PREFIX}${key}`;
+      const raw = localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.data) {
-          // Re-populate in-memory RAM cache
-          apiCache.set(endpoint, { data: parsed.data, timestamp: parsed.timestamp || Date.now() });
+        const ts = typeof parsed?.timestamp === 'number' ? parsed.timestamp : 0;
+        if (parsed && parsed.data && Date.now() - ts < CACHE_TTL_MS) {
+          // Re-populate in-memory RAM cache only if within TTL
+          apiCache.set(key, { data: parsed.data, timestamp: ts });
           return parsed.data as APIResponse<T>;
+        } else {
+          localStorage.removeItem(storageKey);
         }
       }
     } catch {}
-  }
-
-  // 3. Fallback to stale RAM item if available (stale-while-revalidate)
-  if (item) {
-    return item.data as APIResponse<T>;
   }
 
   return null;
 }
 
 export function setCachedApiResponse<T>(endpoint: string, data: APIResponse<T>): void {
-  apiCache.set(endpoint, { data, timestamp: Date.now() });
+  const key = scopedKey(endpoint);
+  const now = Date.now();
+  apiCache.set(key, { data, timestamp: now });
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(
-        `${PERSISTENT_CACHE_PREFIX}${endpoint}`,
-        JSON.stringify({ data, timestamp: Date.now() })
+        `${PERSISTENT_CACHE_PREFIX}${key}`,
+        JSON.stringify({ data, timestamp: now })
       );
     } catch {}
   }
@@ -135,7 +153,7 @@ export async function fetchAPI<T>(
   const url = `${baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   const isGet = !options.method || options.method.toUpperCase() === 'GET';
-  const cacheKey = endpoint;
+  const cacheKey = scopedKey(endpoint);
 
   // Invalidate cache on mutations (POST, PUT, DELETE, PATCH)
   if (!isGet) {
@@ -145,6 +163,23 @@ export async function fetchAPI<T>(
     if (featurePrefix.includes('classes') || featurePrefix.includes('users')) {
       invalidateApiCache('admin/dashboard-overview');
       invalidateApiCache('admin/users-init-data');
+    }
+    if (endpoint.includes('academic-terms') || endpoint.includes('academic-years') || endpoint.includes('classes')) {
+      invalidateApiCache('auth/current-term');
+    }
+    if (endpoint.includes('submit') || endpoint.includes('grade') || endpoint.includes('marks') || endpoint.includes('assignments')) {
+      invalidateApiCache('student/dashboard-overview');
+      invalidateApiCache('student/performance');
+      invalidateApiCache('student/reports');
+      invalidateApiCache('teacher/dashboard');
+      invalidateApiCache('teacher/performance');
+      invalidateApiCache('parent/children');
+    }
+    if (endpoint.includes('attendance')) {
+      invalidateApiCache('admin/dashboard-overview');
+      invalidateApiCache('student/dashboard-overview');
+      invalidateApiCache('student/attendance');
+      invalidateApiCache('parent/children');
     }
   }
 
@@ -184,7 +219,7 @@ export async function fetchAPI<T>(
       const json: APIResponse<T> = await res.json();
       
       if (isGet && json.success) {
-        setCachedApiResponse(cacheKey, json);
+        setCachedApiResponse(endpoint, json);
       }
 
       return json;

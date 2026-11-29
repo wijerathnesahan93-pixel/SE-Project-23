@@ -42,18 +42,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   const { institute } = useInstitute();
   const router = useRouter();
 
-  // Background router pre-warming & idle API cache warmer:
-  // Pre-compiles Next.js routes and pre-fetches API data in the background so the first click is instant!
+  // Gentle idle API cache warmer (Link & hover handle route prefetching without mount-time bursts)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
-    const prefetchTimer = setTimeout(() => {
-      navItems.forEach((item) => {
-        try {
-          router.prefetch(item.href);
-        } catch {}
-      });
-    }, 400);
 
     const idleApiTimer = setTimeout(() => {
       const neededApis = ['/admin/users', '/admin/classes', '/admin/subjects'];
@@ -68,13 +59,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
             .catch(() => {});
         }
       });
-    }, 1200);
+    }, 1500);
 
     return () => {
-      clearTimeout(prefetchTimer);
       clearTimeout(idleApiTimer);
     };
-  }, [navItems, router]);
+  }, []);
   const getNavIcon = (iconName: string, isActive?: boolean) => {
     const iconProps = {
       size: 18,

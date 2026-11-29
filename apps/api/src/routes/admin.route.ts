@@ -3,8 +3,9 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { USER_ROLES } from '@lpf/shared';
 import { pool, query } from '../db/index';
-import { requireAuth, requireRole } from '../middleware/auth.middleware';
+import { requireAuth, requireRole, invalidateUserSessionsCache } from '../middleware/auth.middleware';
 import { checkTeacherSuitability } from '../lib/teacher-suitability';
+import { clearInstituteCache, clearCurrentTermCache } from './auth.route';
 
 export const adminRouter = Router();
 
@@ -716,8 +717,9 @@ adminRouter.patch('/users/:id/status', async (req: Request, res: Response, next:
 
     await query(`UPDATE users SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [newStatus, id]);
 
-    // If deactivating, revoke active sessions
+    // If deactivating, revoke active sessions in DB and memory cache immediately
     if (!newStatus) {
+      invalidateUserSessionsCache(String(id));
       await query(`UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1`, [id]);
     }
 
@@ -781,6 +783,7 @@ adminRouter.delete('/users/:id', async (req: Request, res: Response, next: NextF
       return;
     }
 
+    invalidateUserSessionsCache(String(id));
     await query(`DELETE FROM users WHERE id = $1`, [id]);
 
     res.json({
@@ -1282,37 +1285,38 @@ adminRouter.post('/enrollments/withdraw', async (req: Request, res: Response, ne
 // 5a. GET /api/v1/admin/academic-calendar
 adminRouter.get('/academic-calendar', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const yearsRes = await query(`
-      SELECT 
-        y.id,
-        y.year_name,
-        TO_CHAR(y.start_date, 'YYYY-MM-DD') as start_date,
-        TO_CHAR(y.end_date, 'YYYY-MM-DD') as end_date,
-        y.is_active,
-        y.created_at,
-        COUNT(t.id)::int as terms_count
-      FROM academic_years y
-      LEFT JOIN academic_terms t ON t.academic_year_id = y.id
-      GROUP BY y.id
-      ORDER BY y.created_at DESC;
-    `);
-
-    const termsRes = await query(`
-      SELECT 
-        t.id,
-        t.academic_year_id,
-        t.name,
-        TO_CHAR(t.start_date, 'YYYY-MM-DD') as start_date,
-        TO_CHAR(t.end_date, 'YYYY-MM-DD') as end_date,
-        t.status,
-        t.cycle_code,
-        t.date_note,
-        t.is_current_session,
-        y.year_name
-      FROM academic_terms t
-      JOIN academic_years y ON y.id = t.academic_year_id
-      ORDER BY t.start_date ASC;
-    `);
+    const [yearsRes, termsRes] = await Promise.all([
+      query(`
+        SELECT 
+          y.id,
+          y.year_name,
+          TO_CHAR(y.start_date, 'YYYY-MM-DD') as start_date,
+          TO_CHAR(y.end_date, 'YYYY-MM-DD') as end_date,
+          y.is_active,
+          y.created_at,
+          COUNT(t.id)::int as terms_count
+        FROM academic_years y
+        LEFT JOIN academic_terms t ON t.academic_year_id = y.id
+        GROUP BY y.id
+        ORDER BY y.created_at DESC;
+      `),
+      query(`
+        SELECT 
+          t.id,
+          t.academic_year_id,
+          t.name,
+          TO_CHAR(t.start_date, 'YYYY-MM-DD') as start_date,
+          TO_CHAR(t.end_date, 'YYYY-MM-DD') as end_date,
+          t.status,
+          t.cycle_code,
+          t.date_note,
+          t.is_current_session,
+          y.year_name
+        FROM academic_terms t
+        JOIN academic_years y ON y.id = t.academic_year_id
+        ORDER BY t.start_date ASC;
+      `),
+    ]);
 
     res.json({
       success: true,
@@ -1423,6 +1427,8 @@ adminRouter.post('/academic-years/:id/terms', async (req: Request, res: Response
       RETURNING *;
     `, [termId, academicYearId, name.trim(), startDate, endDate, cycleCode || null, dateNote || null]);
 
+    clearCurrentTermCache();
+
     res.status(201).json({
       success: true,
       message: 'Academic term created successfully.',
@@ -1437,8 +1443,11 @@ adminRouter.post('/academic-years/:id/terms', async (req: Request, res: Response
 adminRouter.patch('/academic-terms/:id/active', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
-    await query(`UPDATE academic_terms SET is_current_session = (id = $1);`, [id]);
-    await query(`UPDATE academic_terms SET status = 'in-progress' WHERE id = $1;`, [id]);
+    await query(
+      `UPDATE academic_terms SET is_current_session = (id = $1), status = CASE WHEN id = $1 THEN 'in-progress' ELSE status END;`,
+      [id]
+    );
+    clearCurrentTermCache();
 
     res.json({
       success: true,
@@ -2699,34 +2708,35 @@ adminRouter.delete('/classes/:id/subjects/:subjectId', async (req: Request, res:
 // ============================================================================
 adminRouter.get('/institute-profile', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const instRes = await query(`
-      SELECT 
-        i.id,
-        i.name,
-        i.logo_url,
-        i.primary_color,
-        i.address,
-        i.telephone,
-        i.hotline,
-        i.email,
-        i.website,
-        i.registration_number,
-        i.signatory_name,
-        i.signatory_title,
-        i.motto,
-        i.active_academic_year_id,
-        i.updated_at,
-        ay.year_name as active_year_name
-      FROM institute_settings i
-      LEFT JOIN academic_years ay ON ay.id = i.active_academic_year_id
-      LIMIT 1;
-    `);
-
-    const yearsRes = await query(`
-      SELECT id, year_name, is_active 
-      FROM academic_years 
-      ORDER BY created_at DESC;
-    `);
+    const [instRes, yearsRes] = await Promise.all([
+      query(`
+        SELECT 
+          i.id,
+          i.name,
+          i.logo_url,
+          i.primary_color,
+          i.address,
+          i.telephone,
+          i.hotline,
+          i.email,
+          i.website,
+          i.registration_number,
+          i.signatory_name,
+          i.signatory_title,
+          i.motto,
+          i.active_academic_year_id,
+          i.updated_at,
+          ay.year_name as active_year_name
+        FROM institute_settings i
+        LEFT JOIN academic_years ay ON ay.id = i.active_academic_year_id
+        LIMIT 1;
+      `),
+      query(`
+        SELECT id, year_name, is_active 
+        FROM academic_years 
+        ORDER BY created_at DESC;
+      `),
+    ]);
 
     const institute = instRes.rows[0] || {
       id: 'inst_lpf_01',
@@ -2852,6 +2862,8 @@ adminRouter.put('/institute-profile', async (req: Request, res: Response, next: 
       await query(`UPDATE academic_years SET is_active = (id = $1);`, [activeAcademicYearId]);
     }
 
+    clearInstituteCache();
+
     // Insert audit log
     await query(
       `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
@@ -2963,46 +2975,46 @@ adminRouter.get('/attendance/daily-logs', async (req: Request, res: Response, ne
 // Returns list of all academic classes with calculated attendance metrics
 adminRouter.get('/attendance/classes', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const q = await query(`
-      WITH group_students AS (
-        SELECT sga.academic_group_id, sga.student_id
-        FROM student_group_assignments sga
-        JOIN users u ON u.id = sga.student_id AND u.is_active = true
-        WHERE sga.is_active = true
-      ),
-      student_stats AS (
+    const [q, termsRes] = await Promise.all([
+      query(`
+        WITH group_students AS (
+          SELECT sga.academic_group_id, sga.student_id
+          FROM student_group_assignments sga
+          JOIN users u ON u.id = sga.student_id AND u.is_active = true
+          WHERE sga.is_active = true
+        ),
+        student_stats AS (
+          SELECT 
+            gs.academic_group_id,
+            gs.student_id,
+            COUNT(ar.id) FILTER (WHERE ar.status = 'PRESENT')::float / GREATEST(COUNT(ar.id), 1)::float as att_rate
+          FROM group_students gs
+          LEFT JOIN attendance_records ar ON ar.student_id = gs.student_id
+          GROUP BY gs.academic_group_id, gs.student_id
+        )
         SELECT 
-          gs.academic_group_id,
-          gs.student_id,
-          COUNT(ar.id) FILTER (WHERE ar.status = 'PRESENT')::float / GREATEST(COUNT(ar.id), 1)::float as att_rate
-        FROM group_students gs
-        LEFT JOIN attendance_records ar ON ar.student_id = gs.student_id
-        GROUP BY gs.academic_group_id, gs.student_id
-      )
-      SELECT 
-        g.id,
-        g.custom_name as name,
-        l.custom_name as level_name,
-        COUNT(DISTINCT gs.student_id)::int as student_count,
-        COALESCE(ROUND(AVG(ss.att_rate)::numeric * 100, 1), 0)::float as average_percentage,
-        COUNT(CASE WHEN ss.att_rate >= 0.8 THEN 1 END)::int as eligible_count,
-        COUNT(CASE WHEN ss.att_rate < 0.8 AND ss.student_id IS NOT NULL THEN 1 END)::int as at_risk_count,
-        COUNT(DISTINCT CASE WHEN ar_today.status = 'PRESENT' THEN ar_today.student_id END)::int as present_today_count
-      FROM academic_groups g
-      JOIN academic_levels l ON g.academic_level_id = l.id
-      LEFT JOIN group_students gs ON gs.academic_group_id = g.id
-      LEFT JOIN student_stats ss ON ss.academic_group_id = g.id AND ss.student_id = gs.student_id
-      LEFT JOIN attendance_records ar_today ON ar_today.student_id = gs.student_id AND ar_today.date = CURRENT_DATE
-      GROUP BY g.id, g.custom_name, l.custom_name
-      ORDER BY l.custom_name ASC, g.custom_name ASC;
-    `);
-
-    // Fetch active academic terms
-    const termsRes = await query(`
-      SELECT id, name, start_date, end_date 
-      FROM academic_terms 
-      ORDER BY start_date ASC;
-    `);
+          g.id,
+          g.custom_name as name,
+          l.custom_name as level_name,
+          COUNT(DISTINCT gs.student_id)::int as student_count,
+          COALESCE(ROUND(AVG(ss.att_rate)::numeric * 100, 1), 0)::float as average_percentage,
+          COUNT(CASE WHEN ss.att_rate >= 0.8 THEN 1 END)::int as eligible_count,
+          COUNT(CASE WHEN ss.att_rate < 0.8 AND ss.student_id IS NOT NULL THEN 1 END)::int as at_risk_count,
+          COUNT(DISTINCT CASE WHEN ar_today.status = 'PRESENT' THEN ar_today.student_id END)::int as present_today_count
+        FROM academic_groups g
+        JOIN academic_levels l ON g.academic_level_id = l.id
+        LEFT JOIN group_students gs ON gs.academic_group_id = g.id
+        LEFT JOIN student_stats ss ON ss.academic_group_id = g.id AND ss.student_id = gs.student_id
+        LEFT JOIN attendance_records ar_today ON ar_today.student_id = gs.student_id AND ar_today.date = CURRENT_DATE
+        GROUP BY g.id, g.custom_name, l.custom_name
+        ORDER BY l.custom_name ASC, g.custom_name ASC;
+      `),
+      query(`
+        SELECT id, name, start_date, end_date 
+        FROM academic_terms 
+        ORDER BY start_date ASC;
+      `),
+    ]);
 
     res.json({
       success: true,
@@ -3023,47 +3035,47 @@ adminRouter.get('/attendance/class/:classId', async (req: Request, res: Response
   try {
     const { classId } = req.params;
 
-    // Get Class details
-    const classRes = await query(`
-      SELECT g.id, g.custom_name as name, l.custom_name as level_name
-      FROM academic_groups g
-      JOIN academic_levels l ON g.academic_level_id = l.id
-      WHERE g.id = $1;
-    `, [classId]);
+    // Get Class details and Student Roster concurrently
+    const [classRes, rosterRes] = await Promise.all([
+      query(`
+        SELECT g.id, g.custom_name as name, l.custom_name as level_name
+        FROM academic_groups g
+        JOIN academic_levels l ON g.academic_level_id = l.id
+        WHERE g.id = $1;
+      `, [classId]),
+      query(`
+        SELECT 
+          u.id as student_id,
+          u.first_name,
+          u.last_name,
+          u.email,
+          COALESCE(rfid.rfid_card_uid, 'NO_CARD_MAPPED') as rfid_card_uid,
+          COUNT(ar.id)::int as total_days,
+          COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::int as attended_days,
+          COALESCE(
+            ROUND(
+              (COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::numeric / GREATEST(COUNT(ar.id), 1)::numeric) * 100, 
+              1
+            ),
+            0
+          )::float as percentage,
+          MAX(CASE WHEN ar.date = CURRENT_DATE THEN ar.status ELSE 'ABSENT' END) as today_status,
+          MAX(CASE WHEN ar.date = CURRENT_DATE AND ar.status = 'PRESENT' THEN ar.recorded_at ELSE NULL END) as today_recorded_at
+        FROM student_group_assignments sga
+        JOIN users u ON u.id = sga.student_id AND u.is_active = true
+        LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
+        LEFT JOIN attendance_records ar ON ar.student_id = u.id
+        WHERE sga.academic_group_id = $1 AND sga.is_active = true
+        GROUP BY u.id, u.first_name, u.last_name, u.email, rfid.rfid_card_uid
+        ORDER BY u.last_name ASC, u.first_name ASC;
+      `, [classId]),
+    ]);
 
     if (classRes.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Class not found' });
     }
 
     const classInfo = classRes.rows[0];
-
-    // Get Student Roster with attendance stats
-    const rosterRes = await query(`
-      SELECT 
-        u.id as student_id,
-        u.first_name,
-        u.last_name,
-        u.email,
-        COALESCE(rfid.rfid_card_uid, 'NO_CARD_MAPPED') as rfid_card_uid,
-        COUNT(ar.id)::int as total_days,
-        COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::int as attended_days,
-        COALESCE(
-          ROUND(
-            (COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::numeric / GREATEST(COUNT(ar.id), 1)::numeric) * 100, 
-            1
-          ),
-          0
-        )::float as percentage,
-        MAX(CASE WHEN ar.date = CURRENT_DATE THEN ar.status ELSE 'ABSENT' END) as today_status,
-        MAX(CASE WHEN ar.date = CURRENT_DATE AND ar.status = 'PRESENT' THEN ar.recorded_at ELSE NULL END) as today_recorded_at
-      FROM student_group_assignments sga
-      JOIN users u ON u.id = sga.student_id AND u.is_active = true
-      LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
-      LEFT JOIN attendance_records ar ON ar.student_id = u.id
-      WHERE sga.academic_group_id = $1 AND sga.is_active = true
-      GROUP BY u.id, u.first_name, u.last_name, u.email, rfid.rfid_card_uid
-      ORDER BY u.last_name ASC, u.first_name ASC;
-    `, [classId]);
 
     const students = rosterRes.rows.map((s) => ({
       ...s,
@@ -3105,33 +3117,34 @@ adminRouter.get('/attendance/student/:studentId/history', async (req: Request, r
   try {
     const { studentId } = req.params;
 
-    const userRes = await query(`
-      SELECT u.id, u.first_name, u.last_name, u.email,
-             rfid.rfid_card_uid
-      FROM users u
-      LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
-      WHERE u.id = $1;
-    `, [studentId]);
+    const [userRes, recordsRes] = await Promise.all([
+      query(`
+        SELECT u.id, u.first_name, u.last_name, u.email,
+               rfid.rfid_card_uid
+        FROM users u
+        LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
+        WHERE u.id = $1;
+      `, [studentId]),
+      query(`
+        SELECT 
+          ar.id,
+          ar.date,
+          ar.status,
+          ar.source,
+          ar.recorded_at,
+          ar.remarks
+        FROM attendance_records ar
+        WHERE ar.student_id = $1
+        ORDER BY ar.date DESC
+        LIMIT 60;
+      `, [studentId]),
+    ]);
 
     if (userRes.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
 
     const student = userRes.rows[0];
-
-    const recordsRes = await query(`
-      SELECT 
-        ar.id,
-        ar.date,
-        ar.status,
-        ar.source,
-        ar.recorded_at,
-        ar.remarks
-      FROM attendance_records ar
-      WHERE ar.student_id = $1
-      ORDER BY ar.date DESC
-      LIMIT 60;
-    `, [studentId]);
 
     const formattedRecords = recordsRes.rows.map((r) => {
       const d = new Date(r.date);

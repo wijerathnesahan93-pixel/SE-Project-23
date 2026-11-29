@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { ParentProvider, useParentContext } from '@/context/ParentContext';
-import { InstituteProvider } from '@/context/InstituteContext';
 import { ParentSidebar } from '@/components/parent/ParentSidebar';
 
 function ParentLayoutShell({ children }: { children: React.ReactNode }) {
@@ -27,10 +26,8 @@ function ParentLayoutShell({ children }: { children: React.ReactNode }) {
 
 export default function ParentLayout({ children }: { children: React.ReactNode }) {
   return (
-    <InstituteProvider>
-      <ParentProvider>
-        <ParentLayoutShell>{children}</ParentLayoutShell>
-      </ParentProvider>
-    </InstituteProvider>
+    <ParentProvider>
+      <ParentLayoutShell>{children}</ParentLayoutShell>
+    </ParentProvider>
   );
 }

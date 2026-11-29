@@ -111,12 +111,15 @@ function TeacherEssayMarkingContent() {
     const loadData = async () => {
       try {
         setLoading(true);
-        const asgRes = await fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`);
+        const [asgRes, subsRes] = await Promise.all([
+          fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`),
+          fetchAPI<any[]>(`/teacher/assignments/${assignmentId}/submissions`),
+        ]);
+
         if (asgRes.success && asgRes.data) {
           setAssignment(asgRes.data);
         }
 
-        const subsRes = await fetchAPI<any[]>(`/teacher/assignments/${assignmentId}/submissions`);
         if (subsRes.success && Array.isArray(subsRes.data)) {
           const maxVal = asgRes.data?.maxMark || 100;
           const mapped: SubmissionItem[] = subsRes.data.map((s) => {

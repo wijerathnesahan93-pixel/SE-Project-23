@@ -22,7 +22,8 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import { StudentHeader, StudentProfile, AiMessageRenderer } from '@/components/student';
+import { StudentHeader, StudentProfile } from '@/components/student';
+import { AiMessageRenderer } from '@/components/student/AiMessageRenderer';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
 
@@ -110,25 +111,27 @@ export default function StudentAiAssistantPage() {
   const loadInitialData = async () => {
     setLoadingConversations(true);
     try {
-      // 1. Fetch conversations & subjects
-      const convRes = await fetchAPI<any>('/student/ai/conversations');
+      // Fetch conversations & suggested prompts concurrently
+      const [convRes, promptRes] = await Promise.all([
+        fetchAPI<any>('/student/ai/conversations'),
+        fetchAPI<any>('/student/ai/suggested-prompts'),
+      ]);
+
+      if (promptRes.success && promptRes.data?.suggestions) {
+        setSuggestedPrompts(promptRes.data.suggestions);
+      }
+
       if (convRes.success && convRes.data) {
         const convList = convRes.data.conversations || [];
         setConversations(convList);
         setEnrolledSubjects(convRes.data.enrolledSubjects || []);
 
         if (convList.length > 0) {
-          selectConversation(convList[0].id);
+          await selectConversation(convList[0].id);
         } else {
           // Auto create first study session if none exists
-          handleCreateNewSession();
+          await handleCreateNewSession();
         }
-      }
-
-      // 2. Fetch suggested prompts based on weak topics
-      const promptRes = await fetchAPI<any>('/student/ai/suggested-prompts');
-      if (promptRes.success && promptRes.data?.suggestions) {
-        setSuggestedPrompts(promptRes.data.suggestions);
       }
     } catch (err) {
       console.error('Failed to load AI conversations:', err);

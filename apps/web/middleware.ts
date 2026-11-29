@@ -42,8 +42,8 @@ export function middleware(request: NextRequest) {
     }
   }
 
-  // 5. Redirect logged-in users away from /login
-  if (pathname === '/login' && token) {
+  // 5. Redirect logged-in users away from / and /login
+  if ((pathname === '/login' || pathname === '/') && token) {
     if (role === 'ADMIN') {
       return NextResponse.redirect(new URL('/admin', request.url));
     }
@@ -62,5 +62,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/teacher/:path*', '/student/:path*', '/parent/:path*', '/login'],
+  matcher: ['/', '/admin/:path*', '/teacher/:path*', '/student/:path*', '/parent/:path*', '/login'],
 };
