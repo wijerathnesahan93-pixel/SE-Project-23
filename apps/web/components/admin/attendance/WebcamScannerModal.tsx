@@ -42,6 +42,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
   const [isScanning, setIsScanning] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [activeTab, setActiveTab] = useState<'camera' | 'manual'>('camera');
+  const [cameraRetryTick, setCameraRetryTick] = useState(0);
 
   // Success scan state
   const [scannedStudent, setScannedStudent] = useState<{
@@ -181,28 +182,43 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
 
     const startCamera = async () => {
       try {
+        if (typeof window !== 'undefined' && !window.isSecureContext) {
+          setHasCamera(false);
+          setCameraError('Camera access requires HTTPS or http://localhost:3000. Please open the app via http://localhost:3000.');
+          return;
+        }
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           setHasCamera(false);
           setCameraError('Webcam API is not supported in this browser.');
           return;
         }
 
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
-        });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
+          });
+        } catch (constraintErr: any) {
+          // Fallback for desktop/laptop webcams that reject facingMode: 'environment'
+          if (constraintErr?.name === 'OverconstrainedError' || constraintErr?.name === 'NotFoundError') {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true });
+          } else {
+            throw constraintErr;
+          }
+        }
 
-        if (videoRef.current) {
+        if (videoRef.current && stream) {
           videoRef.current.srcObject = stream;
           videoRef.current.setAttribute('playsinline', 'true');
           await videoRef.current.play();
           setHasCamera(true);
+          setCameraError(null);
         }
       } catch (err: any) {
         console.warn('Webcam access error:', err);
         setHasCamera(false);
         setCameraError(
           err.name === 'NotAllowedError'
-            ? 'Camera permission denied. Please allow camera access in browser settings.'
+            ? 'Camera permission denied. Click "Allow Camera / Retry" below or enable camera access for this site in your browser address bar.'
             : 'No physical webcam detected or camera is currently in use by another app.'
         );
       }
@@ -215,7 +231,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
         stream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [isOpen, facingMode, activeTab]);
+  }, [isOpen, facingMode, activeTab, cameraRetryTick]);
 
   // Throttled frame analysis (~150ms interval) using jsQR to avoid 60fps main-thread CPU blocking
   useEffect(() => {
@@ -361,13 +377,27 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
                         {cameraError || 'Please allow webcam access or switch to Manual QR Entry tab.'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('manual')}
-                      className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:opacity-90"
-                    >
-                      Use Manual QR / Token
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHasCamera(true);
+                          setCameraError(null);
+                          setCameraRetryTick((n) => n + 1);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw size={13} />
+                        Allow Camera / Retry
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('manual')}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:opacity-90 cursor-pointer"
+                      >
+                        Use Manual QR / Token
+                      </button>
+                    </div>
                   </div>
                 )}
 
