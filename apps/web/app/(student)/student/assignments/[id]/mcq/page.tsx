@@ -148,6 +148,8 @@ function ActiveMCQAttemptContent() {
 
       if (res.success) {
         router.push(`/student/assignments/${assignmentId}/result`);
+      } else {
+        alert(res.error?.message || 'Failed to submit your assessment. Please try again.');
       }
     } catch (err) {
       console.error('Failed to submit MCQ assessment:', err);

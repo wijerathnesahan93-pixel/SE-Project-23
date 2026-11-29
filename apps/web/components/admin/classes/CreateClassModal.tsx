@@ -83,7 +83,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !classCode.trim()) {
       setError('Please provide both Class Cohort Name and Class Code.');
@@ -91,17 +91,24 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
     }
     setError('');
 
-    onSubmit({
-      name: name.trim(),
-      classCode: classCode.trim().toUpperCase(),
-      stream,
-      levelName: STAGE_LEVEL_NAMES[stage],
-      cambridgeStage: stage,
-      yearGroup,
-      selectedSubjectIds: [],
-    });
-
-    onClose();
+    try {
+      const result: any = await onSubmit({
+        name: name.trim(),
+        classCode: classCode.trim().toUpperCase(),
+        stream,
+        levelName: STAGE_LEVEL_NAMES[stage],
+        cambridgeStage: stage,
+        yearGroup,
+        selectedSubjectIds: [],
+      });
+      if (result === false) {
+        setError('Failed to save class cohort to database. Please try again.');
+        return;
+      }
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to create class cohort.');
+    }
   };
 
   return (

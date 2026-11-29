@@ -239,7 +239,7 @@ function TeacherEssayMarkingContent() {
     if (!activeSubmission) return;
     try {
       setSavingGrade(true);
-      await fetchAPI(`/teacher/assignments/${assignmentId}/grade`, {
+      const res = await fetchAPI(`/teacher/assignments/${assignmentId}/grade`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -248,6 +248,11 @@ function TeacherEssayMarkingContent() {
           feedback: feedbackText,
         }),
       });
+      if (!res.success) {
+        setToastMessage(res.error?.message || 'Failed to save grade to database.');
+        setTimeout(() => setToastMessage(null), 4000);
+        return;
+      }
 
       setSubmissions((prev) =>
         prev.map((s) =>

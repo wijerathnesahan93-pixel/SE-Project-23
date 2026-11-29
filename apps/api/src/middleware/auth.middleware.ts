@@ -208,13 +208,21 @@ export async function requireAuth(
     req.user = decoded;
     next();
   } catch (err: any) {
-    res.status(401).json({
-      success: false,
-      error: {
-        code: 'INVALID_TOKEN',
-        message: 'Authentication token is invalid or expired. Please sign in.',
-      },
-    });
+    if (
+      err?.name === 'JsonWebTokenError' ||
+      err?.name === 'TokenExpiredError' ||
+      err?.name === 'NotBeforeError'
+    ) {
+      res.status(401).json({
+        success: false,
+        error: {
+          code: 'INVALID_TOKEN',
+          message: 'Authentication token is invalid or expired. Please sign in.',
+        },
+      });
+      return;
+    }
+    next(err);
   }
 }
 

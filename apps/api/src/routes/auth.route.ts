@@ -153,9 +153,18 @@ authRouter.post('/login', loginRateLimiter, async (req: Request, res: Response<A
 // POST /api/v1/auth/logout (US-002: Terminates authenticated session and revokes token)
 authRouter.post('/logout', requireAuth, async (req: Request, res: Response<APIResponse>): Promise<void> => {
   try {
+    let token: string | undefined;
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
+      token = authHeader.split(' ')[1];
+    } else if (typeof req.query.token === 'string' && req.query.token.trim()) {
+      token = req.query.token.trim();
+    } else if (req.headers.cookie) {
+      const match = req.headers.cookie.match(/(?:^|;\s*)lpf_auth_token=([^;]+)/);
+      if (match) token = decodeURIComponent(match[1]);
+    }
+
+    if (token) {
       const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
       invalidateSessionCache(token);

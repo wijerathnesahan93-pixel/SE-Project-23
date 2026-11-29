@@ -382,17 +382,17 @@ parentRouter.get('/children/:studentId/subjects', async (req: Request, res: Resp
         ) as assessments_count
       FROM subjects s
       JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
-      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
+      LEFT JOIN student_group_assignments sga ON sga.student_id = $1 AND sga.is_active = true
+      LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga.academic_group_id IS NULL OR ta.academic_group_id = sga.academic_group_id)
       LEFT JOIN users t ON t.id = ta.teacher_id
       ORDER BY s.name ASC
     `, [studentId]);
 
     const subjects = subjectsRes.rows.map((row: any, idx: number) => {
-      const lastScorePct = row.last_score !== null ? Number(row.last_score) : 85.0;
-      const topicAvgPct = row.topic_avg_percentage !== null ? Number(row.topic_avg_percentage) : (idx === 0 ? 54 : idx === 1 ? 82 : 42);
+      const lastScorePct = row.last_score !== null ? Number(row.last_score) : 0;
+      const topicAvgPct = row.topic_avg_percentage !== null ? Number(row.topic_avg_percentage) : 0;
       const topicTierInfo = getDiagnosticTier(topicAvgPct);
 
-      // Short code avatar e.g. "CM", "ICT", "PHY"
       const nameParts = row.name.split(' ');
       const initials = nameParts.length >= 2 
         ? `${nameParts[0][0]}${nameParts[1][0]}`.toUpperCase()
@@ -410,7 +410,7 @@ parentRouter.get('/children/:studentId/subjects', async (req: Request, res: Resp
         instructorName: row.instructor_name,
         facultyId: row.faculty_id,
         instructorEmail: row.instructor_email,
-        recentTopic: row.recent_topic || (idx === 0 ? 'Differential Calculus and Functions' : idx === 1 ? 'Database Normalization (3NF)' : 'Rotational Motion and Inertia'),
+        recentTopic: row.recent_topic || 'No graded topic yet',
         lastScore: lastScorePct,
         lastScoreText: `${lastScorePct.toFixed(1)}%`,
         topicPerformance: {
@@ -898,11 +898,18 @@ parentRouter.post('/notifications/read', async (req: Request, res: Response<APIR
         WHERE user_id = $1
       `, [parentId]);
     } else if (notificationId) {
-      await query(`
+      const upd = await query(`
         UPDATE notification_recipients 
         SET is_read = true, read_at = NOW() 
         WHERE user_id = $1 AND notification_id = $2
       `, [parentId, notificationId]);
+      if (upd.rowCount === 0) {
+        res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Notification not found.' } });
+        return;
+      }
+    } else {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'notificationId or markAll is required.' } });
+      return;
     }
 
     res.json({

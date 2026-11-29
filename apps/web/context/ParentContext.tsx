@@ -112,12 +112,14 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
 
   const markNotificationAsRead = useCallback(async (id: string) => {
     try {
-      await apiRequest('/parent/notifications/read', {
+      const res = await apiRequest('/parent/notifications/read', {
         method: 'POST',
         body: JSON.stringify({ notificationId: id }),
       });
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-      setUnreadCount(prev => Math.max(0, prev - 1));
+      if (res.success) {
+        setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+        setUnreadCount(prev => Math.max(0, prev - 1));
+      }
     } catch (err) {
       console.error('[ParentContext] Error marking notification as read:', err);
     }
@@ -125,12 +127,14 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
 
   const markAllNotificationsAsRead = useCallback(async () => {
     try {
-      await apiRequest('/parent/notifications/read', {
+      const res = await apiRequest('/parent/notifications/read', {
         method: 'POST',
         body: JSON.stringify({ markAll: true }),
       });
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-      setUnreadCount(0);
+      if (res.success) {
+        setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+        setUnreadCount(0);
+      }
     } catch (err) {
       console.error('[ParentContext] Error marking all notifications as read:', err);
     }

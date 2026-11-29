@@ -77,7 +77,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firstName.trim() || !lastName.trim() || !email.trim()) {
       setError('Please fill in First Name, Last Name, and Email.');
@@ -105,7 +105,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       allocPrimary = 'System Administration';
     }
 
-    onCreate({
+    const ok: any = await Promise.resolve(onCreate({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim().toLowerCase(),
@@ -117,9 +117,11 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       classId,
       subjectId,
       linkedStudentId,
-    });
+    }));
 
-    // Reset and close
+    if (ok === false) return;
+
+    // Reset and close only after success
     setFirstName('');
     setLastName('');
     setEmail('');

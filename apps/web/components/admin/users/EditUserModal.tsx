@@ -45,7 +45,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
 
   const isSuperAdmin = user.role === 'ADMIN' && (user.id === 'usr_admin_01' || user.userCode.includes('ADM-0001'));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firstName.trim() || !lastName.trim() || !email.trim()) {
       setError('First name, last name, and email are required.');
@@ -60,7 +60,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       }
     }
 
-    onSave({
+    const ok: any = await Promise.resolve(onSave({
       ...user,
       firstName: firstName.trim(),
       lastName: lastName.trim(),
@@ -68,7 +68,8 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       role,
       specializationSubjectId: role === 'TEACHER' ? selectedSubjectId || null : null,
       allocationPrimary: allocPrimary,
-    });
+    }));
+    if (ok === false) return;
     onClose();
   };
 

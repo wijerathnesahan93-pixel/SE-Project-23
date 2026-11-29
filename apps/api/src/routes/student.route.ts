@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { Router, Request, Response, NextFunction } from 'express';
 import { USER_ROLES, APIResponse } from '@lpf/shared';
-import { query } from '../db';
+import { query, pool } from '../db';
 import { requireAuth, requireRole } from '../middleware/auth.middleware';
 
 function generateCourseworkFallbackPdf({ studentName, assignmentTitle, fileName }: { studentName: string; assignmentTitle: string; fileName: string }): Buffer {
@@ -462,32 +462,41 @@ studentRouter.post('/assignments/:id/mcq-submit', async (req: Request, res: Resp
     const tier = getDiagnosticTier(percentage);
     const feedbackNote = `Auto-marked assessment. Student scored ${earnedMarks}/${totalMarks} (${percentage.toFixed(1)}%). Topic '${assignment.topic_name}' evidence updated to ${tier.label}.`;
 
-    // Create submission record
     const subId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    await query(`
-      INSERT INTO submissions (
-        id, assignment_id, student_id, status, current_attempt_number,
-        final_score, final_percentage, final_feedback, graded_at, created_at, updated_at
-      )
-      VALUES ($1, $2, $3, 'GRADED', 1, $4, $5, $6, NOW(), NOW(), NOW())
-    `, [subId, id, targetStudentId, earnedMarks, percentage.toFixed(2), feedbackNote]);
-
-    // Bulk insert answers into mcq_submission_answers in a single batch query
     const validRecords = evaluationRecords.filter((r) => r.selectedOption !== 'NONE');
-    if (validRecords.length > 0) {
-      const values: any[] = [];
-      const valueClauses = validRecords.map((rec, i) => {
-        const offset = i * 5;
-        const ansId = `ans_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
-        values.push(ansId, subId, rec.questionId, rec.selectedOption, rec.isCorrect);
-        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
-      });
 
-      await query(
-        `INSERT INTO mcq_submission_answers (id, submission_id, question_id, selected_option, is_correct)
-         VALUES ${valueClauses.join(', ')}`,
-        values
-      );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`
+        INSERT INTO submissions (
+          id, assignment_id, student_id, status, current_attempt_number,
+          final_score, final_percentage, final_feedback, graded_at, created_at, updated_at
+        )
+        VALUES ($1, $2, $3, 'GRADED', 1, $4, $5, $6, NOW(), NOW(), NOW())
+      `, [subId, id, targetStudentId, earnedMarks, percentage.toFixed(2), feedbackNote]);
+
+      if (validRecords.length > 0) {
+        const values: any[] = [];
+        const valueClauses = validRecords.map((rec, i) => {
+          const offset = i * 5;
+          const ansId = `ans_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+          values.push(ansId, subId, rec.questionId, rec.selectedOption, rec.isCorrect);
+          return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
+        });
+
+        await client.query(
+          `INSERT INTO mcq_submission_answers (id, submission_id, question_id, selected_option, is_correct)
+           VALUES ${valueClauses.join(', ')}`,
+          values
+        );
+      }
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     res.json({
@@ -571,65 +580,65 @@ studentRouter.post('/assignments/:id/essay-submit', async (req: Request, res: Re
 
     const rawBase64 = String(base64Data || '').trim();
     if (rawBase64) {
-      try {
-        const uploadDir = getCourseworkUploadDir();
-        const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
-        await fs.promises.writeFile(path.join(uploadDir, cleanFileName), Buffer.from(cleanBase64, 'base64'));
-      } catch (writeErr) {
-        console.error('Failed to write submitted essay file to disk:', writeErr);
-      }
+      const uploadDir = getCourseworkUploadDir();
+      const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
+      await fs.promises.writeFile(path.join(uploadDir, cleanFileName), Buffer.from(cleanBase64, 'base64'));
     }
-
-    // Check if submission already exists for this assignment and student
-    const checkSub = await query(`
-      SELECT id, status, current_attempt_number 
-      FROM submissions 
-      WHERE (assignment_id = $1 OR assignment_id = $2) AND student_id = $3
-    `, [realAsgId, rawId, targetStudentId]);
 
     let subId = '';
     let attemptNum = 1;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
 
-    if (checkSub.rows.length > 0) {
-      subId = checkSub.rows[0].id;
+      const checkSub = await client.query(`
+        SELECT id, status, current_attempt_number 
+        FROM submissions 
+        WHERE (assignment_id = $1 OR assignment_id = $2) AND student_id = $3
+      `, [realAsgId, rawId, targetStudentId]);
 
-      // Calculate next attempt number dynamically from submission_versions
-      const maxAttRes = await query(`
-        SELECT COALESCE(MAX(attempt_number), 0) + 1 AS next_attempt 
-        FROM submission_versions 
-        WHERE submission_id = $1
-      `, [subId]);
+      if (checkSub.rows.length > 0) {
+        subId = checkSub.rows[0].id;
+        const maxAttRes = await client.query(`
+          SELECT COALESCE(MAX(attempt_number), 0) + 1 AS next_attempt 
+          FROM submission_versions 
+          WHERE submission_id = $1
+        `, [subId]);
 
-      attemptNum = parseInt(maxAttRes.rows[0]?.next_attempt, 10) || 2;
+        attemptNum = parseInt(maxAttRes.rows[0]?.next_attempt, 10) || 2;
+        await client.query(`
+          UPDATE submissions 
+          SET status = 'SUBMITTED', current_attempt_number = $2, final_score = NULL, final_percentage = NULL, updated_at = NOW() 
+          WHERE id = $1
+        `, [subId, attemptNum]);
+      } else {
+        subId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        attemptNum = 1;
+        await client.query(`
+          INSERT INTO submissions (id, assignment_id, student_id, status, current_attempt_number, created_at, updated_at)
+          VALUES ($1, $2, $3, 'SUBMITTED', 1, NOW(), NOW())
+        `, [subId, realAsgId, targetStudentId]);
+      }
 
-      // If resubmitting, update status back to SUBMITTED so teacher can evaluate the new revision
-      await query(`
-        UPDATE submissions 
-        SET status = 'SUBMITTED', current_attempt_number = $2, final_score = NULL, final_percentage = NULL, updated_at = NOW() 
-        WHERE id = $1
-      `, [subId, attemptNum]);
-    } else {
-      subId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      attemptNum = 1;
-      await query(`
-        INSERT INTO submissions (id, assignment_id, student_id, status, current_attempt_number, created_at, updated_at)
-        VALUES ($1, $2, $3, 'SUBMITTED', 1, NOW(), NOW())
-      `, [subId, realAsgId, targetStudentId]);
+      const verId = `ver_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      await client.query(`
+        INSERT INTO submission_versions (id, submission_id, attempt_number, submitted_at, note_text)
+        VALUES ($1, $2, $3, NOW(), $4)
+      `, [verId, subId, attemptNum, String(noteText || '').slice(0, 1000)]);
+
+      const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      await client.query(`
+        INSERT INTO submission_files (id, submission_version_id, file_name, file_url, file_size_bytes, mime_type, uploaded_at)
+        VALUES ($1, $2, $3, $4, $5, 'application/pdf', NOW())
+      `, [fileId, verId, cleanFileName, safeUrl, safeSize]);
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
-
-    // Create submission version with dynamically calculated attemptNum (prevents uq_submission_attempt violation)
-    const verId = `ver_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    await query(`
-      INSERT INTO submission_versions (id, submission_id, attempt_number, submitted_at, note_text)
-      VALUES ($1, $2, $3, NOW(), $4)
-    `, [verId, subId, attemptNum, String(noteText || '').slice(0, 1000)]);
-
-    // Create submission file record
-    const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    await query(`
-      INSERT INTO submission_files (id, submission_version_id, file_name, file_url, file_size_bytes, mime_type, uploaded_at)
-      VALUES ($1, $2, $3, $4, $5, 'application/pdf', NOW())
-    `, [fileId, verId, cleanFileName, safeUrl, safeSize]);
 
     res.json({
       success: true,

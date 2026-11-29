@@ -222,21 +222,21 @@ export default function ParentStudentLinkingPage() {
     };
 
     // Try backend call
-    try {
-      await fetchAPI('/admin/parent-student-links', {
-        method: 'POST',
-        body: JSON.stringify({
-          parentId: data.parentId,
-          parentName: data.parentName,
-          parentEmail: data.parentEmail,
-          parentPhone: data.parentPhone,
-          studentIds: data.studentIds,
-          academicGroup: data.academicGroup,
-          isVerified: data.isVerified,
-        }),
-      });
-    } catch {
-      // Handled via local state sync
+    const res = await fetchAPI('/admin/parent-student-links', {
+      method: 'POST',
+      body: JSON.stringify({
+        parentId: data.parentId,
+        parentName: data.parentName,
+        parentEmail: data.parentEmail,
+        parentPhone: data.parentPhone,
+        studentIds: data.studentIds,
+        academicGroup: data.academicGroup,
+        isVerified: data.isVerified,
+      }),
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to save parent-student link to database.', 'error');
+      return;
     }
 
     // Update local state and cache
@@ -267,12 +267,14 @@ export default function ParentStudentLinkingPage() {
     addStudentId?: string;
     addStudentIds?: string[];
   }) => {
-    try {
-      await fetchAPI(`/admin/parent-student-links/${updated.parentId}`, {
-        method: 'PUT',
-        body: JSON.stringify(updated),
-      });
-    } catch {}
+    const res = await fetchAPI(`/admin/parent-student-links/${updated.parentId}`, {
+      method: 'PUT',
+      body: JSON.stringify(updated),
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to update parent-student relationship.', 'error');
+      return;
+    }
 
     const newList = relationships.map((rel) => {
       if (rel.parentId !== updated.parentId) return rel;
@@ -332,11 +334,13 @@ export default function ParentStudentLinkingPage() {
   };
 
   const handleConfirmUnlink = async (rel: ParentStudentRelationship) => {
-    try {
-      await fetchAPI(`/admin/parent-student-links/${rel.parentId}`, {
-        method: 'DELETE',
-      });
-    } catch {}
+    const res = await fetchAPI(`/admin/parent-student-links/${rel.parentId}`, {
+      method: 'DELETE',
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to unlink parent and student.', 'error');
+      return;
+    }
 
     const updated = relationships.filter((r) => r.id !== rel.id && r.parentId !== rel.parentId);
     setRelationships(updated);

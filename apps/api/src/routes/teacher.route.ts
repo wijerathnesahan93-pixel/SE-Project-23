@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { USER_ROLES, APIResponse } from '@lpf/shared';
-import { query } from '../db/index';
+import { query, pool } from '../db/index';
 import { requireAuth, requireRole } from '../middleware/auth.middleware';
 
 export const teacherRouter = Router();
@@ -846,88 +846,103 @@ teacherRouter.post('/materials', async (req: Request, res: Response<APIResponse>
     const cleanTitle = title && String(title).trim() ? String(title).trim() : fallbackTitle;
     const cleanDesc = description ? String(description).trim() : '';
 
-    // 1. Find or create Topic
-    let topicId: string;
-    const existingTopic = await query(
-      "SELECT id FROM topics WHERE subject_id = $1 AND LOWER(name) = LOWER($2)",
-      [subjectId, cleanTopicName]
-    );
-
-    if (existingTopic.rows.length > 0) {
-      topicId = existingTopic.rows[0].id;
-    } else {
-      topicId = `top_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      await query(
-        "INSERT INTO topics (id, subject_id, name) VALUES ($1, $2, $3)",
-        [topicId, subjectId, cleanTopicName]
+    // Verify teacher assignment if not admin
+    if (req.user?.role !== USER_ROLES.ADMIN) {
+      const authCheck = await query(
+        `SELECT 1 FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2
+         ${academicGroupId ? 'AND academic_group_id = $3' : ''} LIMIT 1`,
+        academicGroupId ? [teacherId, subjectId, academicGroupId] : [teacherId, subjectId]
       );
+      if (authCheck.rows.length === 0) {
+        res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You are not assigned to this subject/class.' } });
+        return;
+      }
     }
 
-    // 2. Find or create Subtopic
-    let subtopicId: string;
-    const existingSubtopic = await query(
-      "SELECT id FROM subtopics WHERE topic_id = $1 AND LOWER(name) = LOWER($2)",
-      [topicId, cleanSubtopicName]
-    );
-
-    if (existingSubtopic.rows.length > 0) {
-      subtopicId = existingSubtopic.rows[0].id;
-    } else {
-      subtopicId = `subtop_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      await query(
-        "INSERT INTO subtopics (id, topic_id, name) VALUES ($1, $2, $3)",
-        [subtopicId, topicId, cleanSubtopicName]
-      );
-    }
-
-    // 3. Create Learning Material with class group isolation
     const materialId = `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    await query(
-      `INSERT INTO learning_materials (id, subtopic_id, title, description, created_by, academic_group_id)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [materialId, subtopicId, cleanTitle, cleanDesc, teacherId, academicGroupId || null]
-    );
-
-    // 4. Create Material Files if provided
     const createdFiles: any[] = [];
-    if (Array.isArray(files) && files.length > 0) {
-      for (const file of files) {
-        const fileId = `fil_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-        const rawFileName = String(file.fileName || 'Document.pdf');
-        const fileName = rawFileName.replace(/[^a-zA-Z0-9._\-]/g, '_');
-        const fileSizeBytes = Math.min(52428800, Math.max(1, Number(file.fileSizeBytes) || 1048576));
-        const mimeType = String(file.mimeType || 'application/pdf').replace(/[^a-zA-Z0-9\/\-+.]/g, '');
-        const rawUrl = String(file.fileUrl || '').trim();
-        const isSafe = !rawUrl || rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/uploads/');
-        const fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
-        const storageKey = `materials/${fileName}`;
+    let topicId = '';
+    let subtopicId = '';
 
-        // Save base64 payload to web public uploads folder if provided
-        const rawBase64 = String(file.base64Data || '').trim();
-        if (rawBase64) {
-          try {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const existingTopic = await client.query(
+        'SELECT id FROM topics WHERE subject_id = $1 AND LOWER(name) = LOWER($2)',
+        [subjectId, cleanTopicName]
+      );
+      if (existingTopic.rows.length > 0) {
+        topicId = existingTopic.rows[0].id;
+      } else {
+        topicId = `top_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+        await client.query(
+          'INSERT INTO topics (id, subject_id, name) VALUES ($1, $2, $3)',
+          [topicId, subjectId, cleanTopicName]
+        );
+      }
+
+      const existingSubtopic = await client.query(
+        'SELECT id FROM subtopics WHERE topic_id = $1 AND LOWER(name) = LOWER($2)',
+        [topicId, cleanSubtopicName]
+      );
+      if (existingSubtopic.rows.length > 0) {
+        subtopicId = existingSubtopic.rows[0].id;
+      } else {
+        subtopicId = `subtop_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+        await client.query(
+          'INSERT INTO subtopics (id, topic_id, name) VALUES ($1, $2, $3)',
+          [subtopicId, topicId, cleanSubtopicName]
+        );
+      }
+
+      await client.query(
+        `INSERT INTO learning_materials (id, subtopic_id, title, description, created_by, academic_group_id)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [materialId, subtopicId, cleanTitle, cleanDesc, teacherId, academicGroupId || null]
+      );
+
+      if (Array.isArray(files) && files.length > 0) {
+        for (const file of files) {
+          const fileId = `fil_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+          const rawFileName = String(file.fileName || 'Document.pdf');
+          const fileName = rawFileName.replace(/[^a-zA-Z0-9._\-]/g, '_');
+          const fileSizeBytes = Math.min(52428800, Math.max(1, Number(file.fileSizeBytes) || 1048576));
+          const mimeType = String(file.mimeType || 'application/pdf').replace(/[^a-zA-Z0-9\/\-+.]/g, '');
+          const rawUrl = String(file.fileUrl || '').trim();
+          const isSafe = !rawUrl || rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/uploads/');
+          const fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
+          const storageKey = `materials/${fileName}`;
+
+          const rawBase64 = String(file.base64Data || '').trim();
+          if (rawBase64) {
             const uploadDir = getUploadsDir();
             const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
             await fs.promises.writeFile(path.join(uploadDir, fileName), Buffer.from(cleanBase64, 'base64'));
-          } catch (writeErr) {
-            console.error('Failed to write uploaded file to disk:', writeErr);
           }
+
+          await client.query(
+            `INSERT INTO learning_material_files (id, material_id, file_name, file_url, file_size_bytes, mime_type, storage_key)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [fileId, materialId, fileName, fileUrl, fileSizeBytes, mimeType, storageKey]
+          );
+
+          createdFiles.push({
+            id: fileId,
+            fileName,
+            fileUrl,
+            fileSizeBytes,
+            mimeType,
+          });
         }
-
-        await query(
-          `INSERT INTO learning_material_files (id, material_id, file_name, file_url, file_size_bytes, mime_type, storage_key)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [fileId, materialId, fileName, fileUrl, fileSizeBytes, mimeType, storageKey]
-        );
-
-        createdFiles.push({
-          id: fileId,
-          fileName,
-          fileUrl,
-          fileSizeBytes,
-          mimeType,
-        });
       }
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     res.status(201).json({
@@ -1652,49 +1667,71 @@ teacherRouter.post('/assignments/:id/questions', async (req: Request, res: Respo
       return;
     }
 
-    // Get assignment topic
-    const asgRes = await query('SELECT topic_id FROM assignments WHERE id = $1', [id]);
-    const defaultTopicId = asgRes.rows[0]?.topic_id;
-
-    // Delete existing questions and replace with new set
-    await query('DELETE FROM mcq_questions WHERE assignment_id = $1', [id]);
-
-    for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
-      const qId = q.id || `mcq_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
-      const topicId = q.topicId || defaultTopicId;
-      const cleanOption = ['A', 'B', 'C', 'D'].includes(q.correctOption?.toUpperCase()) ? q.correctOption.toUpperCase() : 'A';
-      const cleanMarks = Number(q.allocatedMarks) > 0 ? Number(q.allocatedMarks) : 1.00;
-      const cleanTitle = q.title ? String(q.title).trim() : null;
-      const cleanImageUrl = q.imageUrl ? String(q.imageUrl).trim() : null;
-
-      await query(`
-        INSERT INTO mcq_questions (
-          id, assignment_id, topic_id, title, question_text,
-          option_a, option_b, option_c, option_d,
-          correct_option, allocated_marks, sort_order, solution_rationale, image_url
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-      `, [
-        qId,
-        id,
-        topicId,
-        cleanTitle,
-        q.questionText || `Question ${i + 1}`,
-        q.optionA || '',
-        q.optionB || '',
-        q.optionC || '',
-        q.optionD || '',
-        cleanOption,
-        cleanMarks,
-        i + 1,
-        q.solutionRationale || null,
-        cleanImageUrl,
-      ]);
+    const asgRes = await query('SELECT topic_id, created_by, subject_id, academic_group_id FROM assignments WHERE id = $1', [id]);
+    if (asgRes.rows.length === 0) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
+      return;
     }
+    const asgRow = asgRes.rows[0];
+    if (req.user?.role !== USER_ROLES.ADMIN && asgRow.created_by !== req.user?.id) {
+      const taCheck = await query(
+        'SELECT 1 FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 LIMIT 1',
+        [req.user?.id, asgRow.subject_id, asgRow.academic_group_id]
+      );
+      if (taCheck.rows.length === 0) {
+        res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not authorized to edit questions for this assignment.' } });
+        return;
+      }
+    }
+    const defaultTopicId = asgRow.topic_id;
 
-    // If publish requested, mark assignment published
-    if (isPublished) {
-      await query('UPDATE assignments SET is_published = true, published_at = CURRENT_TIMESTAMP WHERE id = $1', [id]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('DELETE FROM mcq_questions WHERE assignment_id = $1', [id]);
+
+      for (let i = 0; i < questions.length; i++) {
+        const q = questions[i];
+        const qId = q.id || `mcq_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+        const topicId = q.topicId || defaultTopicId;
+        const cleanOption = ['A', 'B', 'C', 'D'].includes(q.correctOption?.toUpperCase()) ? q.correctOption.toUpperCase() : 'A';
+        const cleanMarks = Number(q.allocatedMarks) > 0 ? Number(q.allocatedMarks) : 1.00;
+        const cleanTitle = q.title ? String(q.title).trim() : null;
+        const cleanImageUrl = q.imageUrl ? String(q.imageUrl).trim() : null;
+
+        await client.query(`
+          INSERT INTO mcq_questions (
+            id, assignment_id, topic_id, title, question_text,
+            option_a, option_b, option_c, option_d,
+            correct_option, allocated_marks, sort_order, solution_rationale, image_url
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        `, [
+          qId,
+          id,
+          topicId,
+          cleanTitle,
+          q.questionText || `Question ${i + 1}`,
+          q.optionA || '',
+          q.optionB || '',
+          q.optionC || '',
+          q.optionD || '',
+          cleanOption,
+          cleanMarks,
+          i + 1,
+          q.solutionRationale || null,
+          cleanImageUrl,
+        ]);
+      }
+
+      if (isPublished) {
+        await client.query('UPDATE assignments SET is_published = true, published_at = CURRENT_TIMESTAMP WHERE id = $1', [id]);
+      }
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     res.json({
@@ -1946,31 +1983,48 @@ teacherRouter.post('/assignments/:id/grade', async (req: Request, res: Response<
     const cleanMark = parseFloat(awardedMark);
     const percentage = Math.min(100, Math.max(0, (cleanMark / maxMark) * 100));
 
-    // Update submissions table
-    await query(`
-      UPDATE submissions
-      SET 
-        status = 'GRADED',
-        final_score = $1,
-        final_percentage = $2,
-        final_feedback = $3,
-        graded_by = $4,
-        graded_at = CURRENT_TIMESTAMP,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = $5
-    `, [cleanMark, percentage, feedback || '', teacherId, submissionId]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const subUpd = await client.query(`
+        UPDATE submissions
+        SET 
+          status = 'GRADED',
+          final_score = $1,
+          final_percentage = $2,
+          final_feedback = $3,
+          graded_by = $4,
+          graded_at = CURRENT_TIMESTAMP,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = $5 AND assignment_id = $6
+        RETURNING current_attempt_number
+      `, [cleanMark, percentage, feedback || '', teacherId, submissionId, assignmentId]);
 
-    // Update latest version
-    await query(`
-      UPDATE submission_versions
-      SET 
-        awarded_mark = $1,
-        percentage = $2,
-        teacher_feedback = $3,
-        graded_by = $4,
-        graded_at = CURRENT_TIMESTAMP
-      WHERE submission_id = $5
-    `, [cleanMark, percentage, feedback || '', teacherId, submissionId]);
+      if (subUpd.rowCount === 0) {
+        await client.query('ROLLBACK');
+        res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Submission not found for this assignment.' } });
+        return;
+      }
+
+      const attemptNum = subUpd.rows[0].current_attempt_number || 1;
+      await client.query(`
+        UPDATE submission_versions
+        SET 
+          awarded_mark = $1,
+          percentage = $2,
+          teacher_feedback = $3,
+          graded_by = $4,
+          graded_at = CURRENT_TIMESTAMP
+        WHERE submission_id = $5 AND attempt_number = $6
+      `, [cleanMark, percentage, feedback || '', teacherId, submissionId, attemptNum]);
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
+    }
 
     res.json({
       success: true,
@@ -2664,6 +2718,14 @@ teacherRouter.post('/marks/physical', async (req: Request, res: Response<APIResp
         studentId: String(m.studentId),
         rawMark,
       });
+    }
+
+    if (validEntries.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'No valid student marks (0-100) were provided.' },
+      });
+      return;
     }
 
     if (validEntries.length > 0) {

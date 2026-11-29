@@ -71,6 +71,11 @@ export default function AdminClassesPage() {
   const [editingStudent, setEditingStudent] = useState<EnrolledStudent | null>(null);
   const [isEditStudentOpen, setIsEditStudentOpen] = useState(false);
   const [unmappingStudent, setUnmappingStudent] = useState<EnrolledStudent | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const showFeedback = (message: string, type: 'success' | 'error' = 'success') => {
+    setFeedback({ type, message });
+    setTimeout(() => setFeedback(null), 5000);
+  };
   const [isUnmapStudentOpen, setIsUnmapStudentOpen] = useState(false);
   const [editingTerm, setEditingTerm] = useState<AcademicTermItem | null>(null);
   const [isEditTermOpen, setIsEditTermOpen] = useState(false);
@@ -220,77 +225,52 @@ export default function AdminClassesPage() {
 
   // Handler: Create New Cambridge Class Cohort
   const handleCreateClass = async (payload: CreateClassPayload) => {
-    const nextIndex = cohorts.length + 1;
-    const badgeColors: ClassCohort['badgeColor'][] = ['purple', 'amber', 'indigo', 'green', 'blue'];
-    const badgeText = `C${nextIndex}`;
-    const badgeColor = badgeColors[(nextIndex - 1) % badgeColors.length] ?? 'purple';
+    const res = await fetchAPI<any>('/admin/classes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
 
-    const tempId = `cls-${Date.now()}`;
-    const initialSubjects = (payload.selectedSubjectIds || [])
-      .map((sId) => {
-        const found = allCambridgeSubjects.find((s) => s.id === sId);
-        return found
-          ? {
-              id: found.id,
-              name: found.name,
-              code: found.code,
-              keyStage: found.keyStage,
-              examBoard: found.examBoard,
-              pathway: found.pathway,
-              teacherId: null,
-              teacherName: null,
-              teacherEmail: null,
-            }
-          : null;
-      })
-      .filter(Boolean) as ClassSubjectItem[];
+    if (!res.success || !res.data?.id) {
+      const msg = res.error?.message || 'Failed to create class cohort in PostgreSQL.';
+      showFeedback(msg, 'error');
+      throw new Error(msg);
+    }
 
+    const created = res.data;
     const newCohort: ClassCohort = {
-      id: tempId,
-      classCode: payload.classCode,
-      name: payload.name,
-      stream: payload.stream,
-      levelName: payload.levelName || 'Cambridge Upper Secondary / IGCSE (Years 10–11)',
-      cambridgeStage: payload.cambridgeStage || resolveCambridgeStage(null, payload.name, payload.classCode, payload.yearGroup),
-      yearGroup: payload.yearGroup || 'Year 10',
+      id: created.id,
+      classCode: created.classCode || payload.classCode,
+      name: created.name || payload.name,
+      stream: created.stream || payload.stream,
+      levelName: created.levelName || payload.levelName || 'Cambridge Upper Secondary / IGCSE (Years 10–11)',
+      cambridgeStage: created.cambridgeStage || payload.cambridgeStage || resolveCambridgeStage(null, payload.name, payload.classCode, payload.yearGroup),
+      yearGroup: created.yearGroup || payload.yearGroup || 'Year 10',
       enrolledCount: 0,
-      termsSummary: 'No Terms Yet',
-      badgeText,
-      badgeColor,
-      terms: [],
-      students: [],
-      subjects: initialSubjects,
+      termsSummary: created.termsSummary || 'No Terms Yet',
+      badgeText: created.badgeText || `C${cohorts.length + 1}`,
+      badgeColor: created.badgeColor || 'purple',
+      terms: created.terms || [],
+      students: created.students || [],
+      subjects: created.subjects || [],
     };
 
     const nextList = [...cohorts, newCohort];
     updateCohortsState(nextList);
-    setSelectedCohortId(tempId);
-
-    // Sync to PostgreSQL DB API in background
-    try {
-      const res = await fetchAPI<any>('/admin/classes', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      if (res.success && res.data?.id) {
-        const syncedList = nextList.map((c) =>
-          c.id === tempId ? {
-            ...c,
-            id: res.data.id,
-            subjects: res.data.subjects || c.subjects,
-            cambridgeStage: res.data.cambridgeStage || c.cambridgeStage,
-          } : c
-        );
-        updateCohortsState(syncedList);
-        setSelectedCohortId(res.data.id);
-      }
-    } catch (err) {
-      console.error('Failed to create class in DB API:', err);
-    }
+    setSelectedCohortId(created.id);
+    showFeedback(`Class cohort "${newCohort.name}" saved to database.`);
   };
 
   // Handler: Edit Class
   const handleEditClass = async (id: string, payload: CreateClassPayload) => {
+    const res = await fetchAPI(`/admin/classes/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to update class cohort in database.', 'error');
+      return;
+    }
+
     const nextList = cohorts.map((c) =>
       c.id === id
         ? {
@@ -305,33 +285,27 @@ export default function AdminClassesPage() {
         : c
     );
     updateCohortsState(nextList);
-
-    try {
-      await fetchAPI(`/admin/classes/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
-    } catch (err) {
-      console.error('Failed to update class cohort in DB API:', err);
-    }
     setEditingCohort(null);
+    showFeedback('Class cohort updated in database.');
   };
 
   // Handler: Delete Class
   const handleDeleteClass = async () => {
     if (!deletingCohort) return;
+    const res = await fetchAPI(`/admin/classes/${deletingCohort.id}`, {
+      method: 'DELETE',
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to delete class cohort.', 'error');
+      setDeletingCohort(null);
+      return;
+    }
+
     const nextList = cohorts.filter((c) => c.id !== deletingCohort.id);
     updateCohortsState(nextList);
     setSelectedCohortId(nextList[0]?.id || '');
-
-    try {
-      await fetchAPI(`/admin/classes/${deletingCohort.id}`, {
-        method: 'DELETE',
-      });
-    } catch (err) {
-      console.error('Failed to delete class cohort in DB API:', err);
-    }
     setDeletingCohort(null);
+    showFeedback('Class cohort deleted from database.');
   };
 
   // Handler: Add Academic Term
@@ -446,10 +420,18 @@ export default function AdminClassesPage() {
   // Handler: Enrol Student
   const handleEnrolStudent = async (payload: EnrolStudentPayload) => {
     if (!selectedCohort) return;
+    const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/enrol`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to enrol student in database.', 'error');
+      return;
+    }
+
     const colors: EnrolledStudent['avatarBg'][] = ['purple', 'indigo', 'pink', 'blue'];
-    const tempStudentId = `stu-${Date.now()}`;
     const newStudent: EnrolledStudent = {
-      id: tempStudentId,
+      id: res.data?.id || `stu-${Date.now()}`,
       userCode: payload.userCode,
       firstName: payload.firstName,
       lastName: payload.lastName,
@@ -467,32 +449,26 @@ export default function AdminClassesPage() {
         : c
     );
     updateCohortsState(nextList);
-
-    try {
-      const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/enrol`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      if (res.success && res.data?.id) {
-        const syncedList = cohorts.map((c) => {
-          if (c.id === selectedCohort.id) {
-            return {
-              ...c,
-              students: c.students.map((s) => (s.id === tempStudentId ? { ...s, id: res.data.id } : s)),
-            };
-          }
-          return c;
-        });
-        updateCohortsState(syncedList);
-      }
-    } catch (err) {
-      console.error('Failed to enrol student in DB API:', err);
-    }
+    showFeedback(`Enrolled ${payload.firstName} ${payload.lastName} in ${selectedCohort.name}.`);
   };
 
   // Handler: Update Student
-  const handleUpdateStudent = (updatedStudent: EnrolledStudent) => {
+  const handleUpdateStudent = async (updatedStudent: EnrolledStudent) => {
     if (!selectedCohort) return;
+    const res = await fetchAPI(`/admin/users/${updatedStudent.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        firstName: updatedStudent.firstName,
+        lastName: updatedStudent.lastName,
+        email: updatedStudent.email,
+        allocationSecondary: updatedStudent.rfidUid ? `RFID UID: ${updatedStudent.rfidUid}` : undefined,
+      }),
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to update student in database.', 'error');
+      return;
+    }
+
     const updatedStudents = selectedCohort.students.map((s) =>
       s.id === updatedStudent.id ? updatedStudent : s
     );
@@ -500,11 +476,21 @@ export default function AdminClassesPage() {
       c.id === selectedCohort.id ? { ...c, students: updatedStudents } : c
     );
     updateCohortsState(nextList);
+    showFeedback('Student details updated in database.');
   };
 
   // Handler: Unmap Student
   const handleConfirmUnmap = async () => {
     if (!selectedCohort || !unmappingStudent) return;
+    const res = await fetchAPI(`/admin/classes/${selectedCohort.id}/enrol/${unmappingStudent.id}`, {
+      method: 'DELETE',
+    });
+    if (!res.success) {
+      showFeedback(res.error?.message || 'Failed to remove student from class.', 'error');
+      setUnmappingStudent(null);
+      return;
+    }
+
     const updatedStudents = selectedCohort.students.filter((s) => s.id !== unmappingStudent.id);
     const nextList = cohorts.map((c) =>
       c.id === selectedCohort.id
@@ -512,15 +498,8 @@ export default function AdminClassesPage() {
         : c
     );
     updateCohortsState(nextList);
-
-    try {
-      await fetchAPI(`/admin/classes/${selectedCohort.id}/enrol/${unmappingStudent.id}`, {
-        method: 'DELETE',
-      });
-    } catch (err) {
-      console.error('Failed to unmap student in DB API:', err);
-    }
     setUnmappingStudent(null);
+    showFeedback('Student removed from class cohort.');
   };
 
   // ==========================================================================
@@ -657,6 +636,17 @@ export default function AdminClassesPage() {
         />
 
         <main className="flex-1 p-4 sm:p-7 max-w-7xl w-full mx-auto flex flex-col gap-6 min-w-0">
+          {feedback && (
+            <div
+              className={`rounded-xl px-4 py-3 text-sm font-medium border ${
+                feedback.type === 'error'
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              }`}
+            >
+              {feedback.message}
+            </div>
+          )}
           {/* Page Title & Create Class Action */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>

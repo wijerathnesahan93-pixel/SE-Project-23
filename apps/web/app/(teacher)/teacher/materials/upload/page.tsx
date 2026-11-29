@@ -103,6 +103,7 @@ function UploadMaterialsContent() {
           }
 
           if (res.data.topics && res.data.topics.length > 0) {
+            setRawTopics(res.data.topics);
             const topicNames = res.data.topics.map((t: any) => t.name);
             setExistingTopics(topicNames);
             if (!topicName && topicNames.length > 0) {

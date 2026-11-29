@@ -520,74 +520,85 @@ adminRouter.post('/users', async (req: Request, res: Response, next: NextFunctio
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-    // Insert user into PostgreSQL users table with subject specialization if teacher
-    await query(
-      `INSERT INTO users (id, email, password_hash, first_name, last_name, role, specialization_subject_id, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [userId, cleanEmail, passwordHash, String(firstName).trim(), String(lastName).trim(), role, (role === 'TEACHER' && subjectId) ? subjectId : null]
-    );
-
-    // Auto-generate or map unique Digital QR Token for Student
     let qrToken = '';
-    if (role === 'STUDENT') {
-      if (allocationSecondary) {
-        if (allocationSecondary.includes('Digital QR:')) {
-          qrToken = allocationSecondary.replace('Digital QR:', '').trim();
-        } else if (allocationSecondary.includes('RFID UID:')) {
-          qrToken = allocationSecondary.replace('RFID UID:', '').trim();
-        }
-      }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
 
-      if (!qrToken) {
-        const randNum = Math.floor(1000 + Math.random() * 9000);
-        const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
-        qrToken = `QR-2026-ST-${randNum}-${randSuffix}`;
-      }
-
-      await query(
-        `INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
-         VALUES ($1, $2, 'DIGITAL_QR', $3, TRUE)
-         ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id`,
-        [`map_${crypto.randomUUID().slice(0, 16)}`, userId, qrToken]
+      // Insert user into PostgreSQL users table with subject specialization if teacher
+      await client.query(
+        `INSERT INTO users (id, email, password_hash, first_name, last_name, role, specialization_subject_id, is_active, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        [userId, cleanEmail, passwordHash, String(firstName).trim(), String(lastName).trim(), role, (role === 'TEACHER' && subjectId) ? subjectId : null]
       );
+
+      // Auto-generate or map unique Digital QR Token for Student
+      if (role === 'STUDENT') {
+        if (allocationSecondary) {
+          if (allocationSecondary.includes('Digital QR:')) {
+            qrToken = allocationSecondary.replace('Digital QR:', '').trim();
+          } else if (allocationSecondary.includes('RFID UID:')) {
+            qrToken = allocationSecondary.replace('RFID UID:', '').trim();
+          }
+        }
+
+        if (!qrToken) {
+          const randNum = Math.floor(1000 + Math.random() * 9000);
+          const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+          qrToken = `QR-2026-ST-${randNum}-${randSuffix}`;
+        }
+
+        await client.query(
+          `INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
+           VALUES ($1, $2, 'DIGITAL_QR', $3, TRUE)
+           ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id`,
+          [`map_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, userId, qrToken]
+        );
+      }
+
+      // Dynamic auto-linking according to role selections
+      if (role === 'STUDENT' && classId) {
+        const yrRes = await client.query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+        const yearId = yrRes.rows[0]?.id || 'ay_2026';
+        await client.query(`
+          INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
+          VALUES ($1, $2, $3, $4, TRUE)
+          ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true;
+        `, [`sga_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, userId, classId, yearId]);
+
+        await client.query(`
+          INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+          SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
+          FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
+          ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
+        `, [userId, yearId, classId]);
+      } else if (role === 'PARENT' && linkedStudentId) {
+        await client.query(`
+          INSERT INTO parent_student_links (id, parent_id, student_id)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (parent_id, student_id) DO NOTHING;
+        `, [`psl_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, userId, linkedStudentId]);
+      }
+
+      // Insert audit log
+      await client.query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+         VALUES ($1, $2, 'USER_CREATED', 'users', $3, $4)`,
+        [
+          `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          req.user?.id || 'usr_admin_01',
+          userId,
+          JSON.stringify({ email: cleanEmail, role, name: `${firstName} ${lastName}` }),
+        ]
+      );
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
-
-    // Dynamic auto-linking according to role selections
-    if (role === 'STUDENT' && classId) {
-      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
-      const yearId = yrRes.rows[0]?.id || 'ay_2026';
-      await query(`
-        INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
-        VALUES ($1, $2, $3, $4, TRUE)
-        ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true;
-      `, [`sga_${Date.now()}`, userId, classId, yearId]);
-
-      // Auto-enroll newly created student into all subjects belonging to that class cohort in a single atomic SQL query
-      await query(`
-        INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-        SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
-        FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
-        ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
-      `, [userId, yearId, classId]);
-    } else if (role === 'PARENT' && linkedStudentId) {
-      await query(`
-        INSERT INTO parent_student_links (id, parent_id, student_id)
-        VALUES ($1, $2, $3)
-        ON CONFLICT (parent_id, student_id) DO NOTHING;
-      `, [`psl_${Date.now()}`, userId, linkedStudentId]);
-    }
-
-    // Insert audit log
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
-       VALUES ($1, $2, 'USER_CREATED', 'users', $3, $4)`,
-      [
-        `aud_${crypto.randomUUID().slice(0, 16)}`,
-        req.user?.id || 'usr_admin_01',
-        userId,
-        JSON.stringify({ email: cleanEmail, role, name: `${firstName} ${lastName}` }),
-      ]
-    );
 
     const rolePrefix = role === 'STUDENT' ? 'ST' : role === 'TEACHER' ? 'T' : role === 'PARENT' ? 'P' : 'ADM';
     const userCode = `LPF-${rolePrefix}-${userId.slice(-4)}`;
@@ -1365,8 +1376,23 @@ adminRouter.post('/academic-years', async (req: Request, res: Response, next: Ne
 adminRouter.patch('/academic-years/:id/active', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
-    await query(`UPDATE academic_years SET is_active = (id = $1);`, [id]);
-    await query(`UPDATE institute_settings SET active_academic_year_id = $1;`, [id]);
+    const exists = await query(`SELECT id FROM academic_years WHERE id = $1`, [id]);
+    if (exists.rowCount === 0) {
+      res.status(404).json({ success: false, error: { message: 'Academic year not found.' } });
+      return;
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE academic_years SET is_active = (id = $1);`, [id]);
+      await client.query(`UPDATE institute_settings SET active_academic_year_id = $1;`, [id]);
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
+    }
 
     res.json({
       success: true,
@@ -1443,6 +1469,11 @@ adminRouter.post('/academic-years/:id/terms', async (req: Request, res: Response
 adminRouter.patch('/academic-terms/:id/active', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
+    const exists = await query(`SELECT id FROM academic_terms WHERE id = $1`, [id]);
+    if (exists.rowCount === 0) {
+      res.status(404).json({ success: false, error: { message: 'Academic term not found.' } });
+      return;
+    }
     await query(
       `UPDATE academic_terms SET is_current_session = (id = $1), status = CASE WHEN id = $1 THEN 'in-progress' ELSE status END;`,
       [id]
@@ -1643,66 +1674,80 @@ adminRouter.post('/classes', async (req: Request, res: Response, next: NextFunct
     const cStream = stream || (cStage === 'PRIMARY' ? 'General Foundation' : cStage === 'LOWER_SECONDARY' ? 'General Bridging' : cStage === 'IGCSE' ? 'Cambridge ICE Curriculum' : 'STEM & Physical Sciences');
     const lvlName = levelName || (cStage === 'PRIMARY' ? 'Cambridge Primary (Years 1–6)' : cStage === 'LOWER_SECONDARY' ? 'Cambridge Lower Secondary (Years 7–9)' : cStage === 'IGCSE' ? 'Cambridge Upper Secondary / IGCSE (Years 10–11)' : 'Cambridge Advanced / Sixth Form (Years 12–13)');
 
-    let levelId = 'lvl_cam_advanced';
-    const lvlCheck = await query(`SELECT id FROM academic_levels WHERE custom_name = $1`, [lvlName]);
-    if (lvlCheck.rows.length > 0) {
-      levelId = lvlCheck.rows[0].id;
-    } else {
-      levelId = `lvl_${Date.now()}`;
-      await query(`INSERT INTO academic_levels (id, custom_name) VALUES ($1, $2)`, [levelId, lvlName]);
-    }
-
-    const groupId = `grp_${Date.now()}`;
+    const groupId = `grp_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const badgeColors = ['purple', 'amber', 'indigo', 'green', 'blue'];
-    const countRes = await query(`SELECT COUNT(*)::int as count FROM academic_groups`);
-    const nextIdx = (countRes.rows[0]?.count || 0) + 1;
-    const badgeColor = badgeColors[(nextIdx - 1) % badgeColors.length] || 'purple';
-
-    await query(`
-      INSERT INTO academic_groups (id, academic_level_id, custom_name, class_code, stream, badge_color, cambridge_stage, year_group)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-    `, [groupId, levelId, name, classCode.toUpperCase(), cStream, badgeColor, cStage, yGroup]);
-
-    // If initial subjects selected, map them to this group
     const initialSubjects: any[] = [];
-    if (Array.isArray(selectedSubjectIds) && selectedSubjectIds.length > 0) {
-      const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
-      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+    let nextIdx = 1;
+    let badgeColor = 'purple';
 
-      // Batch fetch subjects and batch insert teacher_assignments instead of loop
-      const sInfo = await query(
-        `SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = ANY($1)`,
-        [selectedSubjectIds]
-      );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
 
-      const assignValues: any[] = [];
-      const assignClauses = sInfo.rows.map((s, idx) => {
-        const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-        const offset = idx * 4;
-        assignValues.push(assignId, s.id, groupId, yearId);
-        initialSubjects.push({
-          id: s.id,
-          name: s.name,
-          code: s.code,
-          keyStage: s.key_stage,
-          examBoard: s.exam_board,
-          pathway: s.pathway,
-          assignmentId: assignId,
-          teacherId: null,
-          teacherName: null,
-          teacherEmail: null,
-        });
-        return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4})`;
-      });
-
-      if (assignClauses.length > 0) {
-        await query(
-          `INSERT INTO teacher_assignments (id, subject_id, academic_group_id, academic_year_id)
-           VALUES ${assignClauses.join(', ')}
-           ON CONFLICT DO NOTHING`,
-          assignValues
-        );
+      let levelId = 'lvl_cam_advanced';
+      const lvlCheck = await client.query(`SELECT id FROM academic_levels WHERE custom_name = $1`, [lvlName]);
+      if (lvlCheck.rows.length > 0) {
+        levelId = lvlCheck.rows[0].id;
+      } else {
+        levelId = `lvl_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await client.query(`INSERT INTO academic_levels (id, custom_name) VALUES ($1, $2)`, [levelId, lvlName]);
       }
+
+      const countRes = await client.query(`SELECT COUNT(*)::int as count FROM academic_groups`);
+      nextIdx = (countRes.rows[0]?.count || 0) + 1;
+      badgeColor = badgeColors[(nextIdx - 1) % badgeColors.length] || 'purple';
+
+      await client.query(`
+        INSERT INTO academic_groups (id, academic_level_id, custom_name, class_code, stream, badge_color, cambridge_stage, year_group)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `, [groupId, levelId, name.trim(), classCode.trim().toUpperCase(), cStream, badgeColor, cStage, yGroup]);
+
+      // If initial subjects selected, map them to this group
+      if (Array.isArray(selectedSubjectIds) && selectedSubjectIds.length > 0) {
+        const yrRes = await client.query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
+        const yearId = yrRes.rows[0]?.id || 'ay_2026';
+
+        const sInfo = await client.query(
+          `SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = ANY($1)`,
+          [selectedSubjectIds]
+        );
+
+        const assignValues: any[] = [];
+        const assignClauses = sInfo.rows.map((s, idx) => {
+          const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+          const offset = idx * 4;
+          assignValues.push(assignId, s.id, groupId, yearId);
+          initialSubjects.push({
+            id: s.id,
+            name: s.name,
+            code: s.code,
+            keyStage: s.key_stage,
+            examBoard: s.exam_board,
+            pathway: s.pathway,
+            assignmentId: assignId,
+            teacherId: null,
+            teacherName: null,
+            teacherEmail: null,
+          });
+          return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4})`;
+        });
+
+        if (assignClauses.length > 0) {
+          await client.query(
+            `INSERT INTO teacher_assignments (id, subject_id, academic_group_id, academic_year_id)
+             VALUES ${assignClauses.join(', ')}
+             ON CONFLICT DO NOTHING`,
+            assignValues
+          );
+        }
+      }
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     res.status(201).json({
@@ -1738,7 +1783,7 @@ adminRouter.put('/classes/:id', async (req: Request, res: Response, next: NextFu
     const { id } = req.params;
     const { name, classCode, stream, cambridgeStage, yearGroup } = req.body;
 
-    await query(`
+    const upd = await query(`
       UPDATE academic_groups 
       SET custom_name = COALESCE($1, custom_name),
           class_code = COALESCE($2, class_code),
@@ -1746,7 +1791,12 @@ adminRouter.put('/classes/:id', async (req: Request, res: Response, next: NextFu
           cambridge_stage = COALESCE($4, cambridge_stage),
           year_group = COALESCE($5, year_group)
       WHERE id = $6
-    `, [name, classCode ? classCode.toUpperCase() : null, stream, cambridgeStage || null, yearGroup || null, id]);
+    `, [name || null, classCode ? classCode.toUpperCase() : null, stream || null, cambridgeStage || null, yearGroup || null, id]);
+
+    if (upd.rowCount === 0) {
+      res.status(404).json({ success: false, error: { message: 'Class cohort not found.' } });
+      return;
+    }
 
     res.json({ success: true, message: 'Class cohort updated successfully.' });
   } catch (err) {
@@ -1761,7 +1811,11 @@ adminRouter.put('/classes/:id', async (req: Request, res: Response, next: NextFu
 adminRouter.delete('/classes/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
-    await query(`DELETE FROM academic_groups WHERE id = $1`, [id]);
+    const del = await query(`DELETE FROM academic_groups WHERE id = $1`, [id]);
+    if (del.rowCount === 0) {
+      res.status(404).json({ success: false, error: { message: 'Class cohort not found.' } });
+      return;
+    }
     res.json({ success: true, message: 'Class cohort deleted successfully.' });
   } catch (err) {
     next(err);
@@ -1895,64 +1949,83 @@ adminRouter.post('/classes/:id/enrol', async (req: Request, res: Response, next:
     const { id } = req.params;
     const { firstName, lastName, email, rfidUid } = req.body;
 
+    if (!email || !String(email).trim()) {
+      res.status(400).json({ success: false, error: { message: 'Student email is required.' } });
+      return;
+    }
+
     const cleanEmail = String(email).trim().toLowerCase();
-    let studentId = '';
-    const userCheck = await query(`SELECT id FROM users WHERE LOWER(email) = $1`, [cleanEmail]);
-    if (userCheck.rows.length > 0) {
-      studentId = userCheck.rows[0].id;
-    } else {
-      studentId = `usr_stu_${Date.now()}`;
-      const tempPassword = `LPF#${crypto.randomBytes(4).toString('hex')}!2026`;
-      const passwordHash = await bcrypt.hash(tempPassword, 10);
-      await query(`
-        INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
-        VALUES ($1, $2, $3, $4, $5, 'STUDENT', true)
-      `, [studentId, firstName, lastName, cleanEmail, passwordHash]);
-    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
 
-    // Auto-generate or assign unique Digital QR Token
-    let finalQr = rfidUid && rfidUid.trim() ? rfidUid.trim() : '';
-    if (!finalQr) {
-      const existingMap = await query(`SELECT rfid_card_uid FROM attendance_student_mappings WHERE student_id = $1`, [studentId]);
-      if (existingMap.rows.length > 0) {
-        finalQr = existingMap.rows[0].rfid_card_uid;
-      } else {
-        const randNum = Math.floor(1000 + Math.random() * 9000);
-        const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
-        finalQr = `QR-2026-ST-${randNum}-${randSuffix}`;
+      const grpExists = await client.query(`SELECT id FROM academic_groups WHERE id = $1`, [id]);
+      if (grpExists.rows.length === 0) {
+        await client.query('ROLLBACK');
+        res.status(404).json({ success: false, error: { message: 'Class cohort not found.' } });
+        return;
       }
-    }
 
-    await query(`
-      INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
-      VALUES ($1, $2, 'DIGITAL_QR', $3, true)
-      ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id
-    `, [`rfid_${Date.now()}`, studentId, finalQr]);
+      let studentId = '';
+      const userCheck = await client.query(`SELECT id FROM users WHERE LOWER(email) = $1`, [cleanEmail]);
+      if (userCheck.rows.length > 0) {
+        studentId = userCheck.rows[0].id;
+      } else {
+        if (!firstName || !lastName) {
+          await client.query('ROLLBACK');
+          res.status(400).json({ success: false, error: { message: 'First name and last name are required for a new student.' } });
+          return;
+        }
+        studentId = `usr_stu_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+        const tempPassword = `LPF#${crypto.randomBytes(4).toString('hex')}!2026`;
+        const passwordHash = await bcrypt.hash(tempPassword, 10);
+        await client.query(`
+          INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
+          VALUES ($1, $2, $3, $4, $5, 'STUDENT', true)
+        `, [studentId, String(firstName).trim(), String(lastName).trim(), cleanEmail, passwordHash]);
+      }
 
-    const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
-    const yearId = yrRes.rows[0]?.id || 'ay_2026';
-    const sgaId = `sga_${Date.now()}`;
+      let finalQr = rfidUid && String(rfidUid).trim() ? String(rfidUid).trim() : '';
+      if (!finalQr) {
+        const existingMap = await client.query(`SELECT rfid_card_uid FROM attendance_student_mappings WHERE student_id = $1`, [studentId]);
+        if (existingMap.rows.length > 0) {
+          finalQr = existingMap.rows[0].rfid_card_uid;
+        } else {
+          const randNum = Math.floor(1000 + Math.random() * 9000);
+          const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+          finalQr = `QR-2026-ST-${randNum}-${randSuffix}`;
+        }
+      }
 
-    await query(`
-      INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
-      VALUES ($1, $2, $3, $4, true)
-      ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true
-    `, [sgaId, studentId, id, yearId]);
+      await client.query(`
+        INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
+        VALUES ($1, $2, 'DIGITAL_QR', $3, true)
+        ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id
+      `, [`rfid_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, studentId, finalQr]);
 
-    // Auto-enroll new student into all subjects belonging to that class cohort
-    const cohortSubjects = await query(`
-      SELECT DISTINCT subject_id 
-      FROM teacher_assignments 
-      WHERE academic_group_id = $1
-    `, [id]);
+      const yrRes = await client.query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
+      const yearId = yrRes.rows[0]?.id || 'ay_2026';
+      const sgaId = `sga_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-    for (const cs of cohortSubjects.rows) {
-      const seId = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-      await query(`
+      await client.query(`
+        INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
+        VALUES ($1, $2, $3, $4, true)
+        ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true
+      `, [sgaId, studentId, id, yearId]);
+
+      await client.query(`
         INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-        VALUES ($1, $2, $3, $4)
+        SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
+        FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
         ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
-      `, [seId, studentId, cs.subject_id, yearId]);
+      `, [studentId, yearId, id]);
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     res.status(201).json({ success: true, message: 'Student enrolled successfully.' });
@@ -2537,29 +2610,49 @@ adminRouter.post('/classes/:id/subjects', async (req: Request, res: Response, ne
 
     const yrRes = await query(`SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`);
     const yearId = yrRes.rows[0]?.id || 'ay_2026';
-    const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-    await query(`
-      INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
-      VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (academic_group_id, subject_id, academic_year_id) 
-      DO UPDATE SET teacher_id = COALESCE(EXCLUDED.teacher_id, teacher_assignments.teacher_id);
-    `, [assignId, teacherId || null, subjectId, academic_group_id, yearId]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
 
-    // Auto-enroll all currently enrolled students of this class cohort into this subject
-    const enrolledStudents = await query(`
-      SELECT student_id 
-      FROM student_group_assignments 
-      WHERE academic_group_id = $1 AND is_active = true
-    `, [academic_group_id]);
+      const existingAssign = await client.query(
+        `SELECT id, teacher_id FROM teacher_assignments
+         WHERE academic_group_id = $1 AND subject_id = $2 AND academic_year_id = $3
+         ORDER BY created_at ASC LIMIT 1`,
+        [academic_group_id, subjectId, yearId]
+      );
 
-    for (const row of enrolledStudents.rows) {
-      const seId = `se_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-      await query(`
+      if (existingAssign.rows.length > 0) {
+        if (teacherId) {
+          await client.query(
+            `UPDATE teacher_assignments SET teacher_id = $1 WHERE id = $2`,
+            [teacherId, existingAssign.rows[0].id]
+          );
+        }
+      } else {
+        const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await client.query(
+          `INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [assignId, teacherId || null, subjectId, academic_group_id, yearId]
+        );
+      }
+
+      // Auto-enroll all currently enrolled students of this class cohort into this subject
+      await client.query(`
         INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-        VALUES ($1, $2, $3, $4)
+        SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || sga.student_id), 1, 16), sga.student_id, $2, $3
+        FROM student_group_assignments sga
+        WHERE sga.academic_group_id = $1 AND sga.is_active = true
         ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
-      `, [seId, row.student_id, subjectId, yearId]);
+      `, [academic_group_id, subjectId, yearId]);
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     const sInfo = await query(`
@@ -2819,62 +2912,75 @@ adminRouter.put('/institute-profile', async (req: Request, res: Response, next: 
       return;
     }
 
-    const checkRes = await query(`SELECT id FROM institute_settings LIMIT 1;`);
-    const instId = checkRes.rows[0]?.id || 'inst_lpf_01';
+    const client = await pool.connect();
+    let instId = 'inst_lpf_01';
+    try {
+      await client.query('BEGIN');
+      const checkRes = await client.query(`SELECT id FROM institute_settings LIMIT 1;`);
+      instId = checkRes.rows[0]?.id || 'inst_lpf_01';
 
-    await query(
-      `UPDATE institute_settings
-       SET name = $1,
-           logo_url = $2,
-           primary_color = $3,
-           address = $4,
-           telephone = $5,
-           hotline = $6,
-           email = $7,
-           website = $8,
-           registration_number = $9,
-           signatory_name = $10,
-           signatory_title = $11,
-           motto = $12,
-           active_academic_year_id = $13,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $14;`,
-      [
-        name.trim(),
-        logoUrl || null,
-        primaryColor ? primaryColor.trim() : '#7655C9',
-        address ? address.trim() : null,
-        telephone ? telephone.trim() : null,
-        hotline ? hotline.trim() : null,
-        email ? email.trim().toLowerCase() : null,
-        website ? website.trim() : null,
-        registrationNumber ? registrationNumber.trim() : null,
-        signatoryName ? signatoryName.trim() : null,
-        signatoryTitle ? signatoryTitle.trim() : null,
-        motto ? motto.trim() : null,
-        activeAcademicYearId || null,
-        instId,
-      ]
-    );
+      await client.query(
+        `INSERT INTO institute_settings (
+           id, name, logo_url, primary_color, address, telephone, hotline, email, website,
+           registration_number, signatory_name, signatory_title, motto, active_academic_year_id, updated_at
+         ) VALUES ($14, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_TIMESTAMP)
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           logo_url = EXCLUDED.logo_url,
+           primary_color = EXCLUDED.primary_color,
+           address = EXCLUDED.address,
+           telephone = EXCLUDED.telephone,
+           hotline = EXCLUDED.hotline,
+           email = EXCLUDED.email,
+           website = EXCLUDED.website,
+           registration_number = EXCLUDED.registration_number,
+           signatory_name = EXCLUDED.signatory_name,
+           signatory_title = EXCLUDED.signatory_title,
+           motto = EXCLUDED.motto,
+           active_academic_year_id = EXCLUDED.active_academic_year_id,
+           updated_at = CURRENT_TIMESTAMP;`,
+        [
+          name.trim(),
+          logoUrl || null,
+          primaryColor ? primaryColor.trim() : '#7655C9',
+          address ? address.trim() : null,
+          telephone ? telephone.trim() : null,
+          hotline ? hotline.trim() : null,
+          email ? email.trim().toLowerCase() : null,
+          website ? website.trim() : null,
+          registrationNumber ? registrationNumber.trim() : null,
+          signatoryName ? signatoryName.trim() : null,
+          signatoryTitle ? signatoryTitle.trim() : null,
+          motto ? motto.trim() : null,
+          activeAcademicYearId || null,
+          instId,
+        ]
+      );
 
-    // If active academic year was updated, align is_active flag in academic_years
-    if (activeAcademicYearId) {
-      await query(`UPDATE academic_years SET is_active = (id = $1);`, [activeAcademicYearId]);
+      if (activeAcademicYearId) {
+        await client.query(`UPDATE academic_years SET is_active = (id = $1);`, [activeAcademicYearId]);
+      }
+
+      await client.query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+         VALUES ($1, $2, 'INSTITUTE_PROFILE_UPDATED', 'institute_settings', $3, $4);`,
+        [
+          `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          req.user?.id || 'usr_admin_01',
+          instId,
+          JSON.stringify({ name, email, registrationNumber, activeAcademicYearId }),
+        ]
+      );
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     clearInstituteCache();
-
-    // Insert audit log
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
-       VALUES ($1, $2, 'INSTITUTE_PROFILE_UPDATED', 'institute_settings', $3, $4);`,
-      [
-        `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        req.user?.id || 'usr_admin_01',
-        instId,
-        JSON.stringify({ name, email, registrationNumber, activeAcademicYearId }),
-      ]
-    );
 
     res.json({
       success: true,

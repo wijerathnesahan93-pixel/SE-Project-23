@@ -155,14 +155,17 @@ export async function fetchAPI<T>(
   const isGet = !options.method || options.method.toUpperCase() === 'GET';
   const cacheKey = scopedKey(endpoint);
 
-  // Invalidate cache on mutations (POST, PUT, DELETE, PATCH)
-  if (!isGet) {
+  const invalidateMutationCaches = () => {
     const parts = endpoint.replace(/^\//, '').split('?')[0].split('/');
     const featurePrefix = parts.length > 1 ? `${parts[0]}/${parts[1]}` : parts[0] || '';
     invalidateApiCache(featurePrefix);
     if (featurePrefix.includes('classes') || featurePrefix.includes('users')) {
       invalidateApiCache('admin/dashboard-overview');
       invalidateApiCache('admin/users-init-data');
+    }
+    if (endpoint.includes('parent-student-links')) {
+      invalidateApiCache('parent/children');
+      invalidateApiCache('admin/dashboard-overview');
     }
     if (endpoint.includes('academic-terms') || endpoint.includes('academic-years') || endpoint.includes('classes')) {
       invalidateApiCache('auth/current-term');
@@ -181,7 +184,7 @@ export async function fetchAPI<T>(
       invalidateApiCache('student/attendance');
       invalidateApiCache('parent/children');
     }
-  }
+  };
 
   // Deduplicate in-flight GET requests
   if (isGet && inFlightRequests.has(cacheKey)) {
@@ -196,8 +199,9 @@ export async function fetchAPI<T>(
     }
   }
 
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...((options.headers as Record<string, string>) || {}),
   };
 
@@ -216,10 +220,26 @@ export async function fetchAPI<T>(
         headers,
         credentials: options.credentials || 'include',
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        const text = await res.text();
+        return {
+          success: false,
+          error: {
+            code: `HTTP_${res.status}`,
+            message: res.ok
+              ? 'Unexpected non-JSON response from server.'
+              : `Server error (${res.status}): ${text.slice(0, 120) || res.statusText}`,
+          },
+        };
+      }
+
       const json: APIResponse<T> = await res.json();
-      
+
       if (isGet && json.success) {
         setCachedApiResponse(endpoint, json);
+      } else if (!isGet && res.ok && json.success) {
+        invalidateMutationCaches();
       }
 
       return json;
