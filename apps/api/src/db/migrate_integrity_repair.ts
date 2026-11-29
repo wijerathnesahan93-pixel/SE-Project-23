@@ -190,6 +190,8 @@ async function runIntegrityRepairMigration() {
         ADD COLUMN IF NOT EXISTS exam_board VARCHAR(50) DEFAULT 'CAIE',
         ADD COLUMN IF NOT EXISTS key_stage VARCHAR(50),
         ADD COLUMN IF NOT EXISTS pathway VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS assessment_model VARCHAR(50) DEFAULT 'LINEAR',
+        ADD COLUMN IF NOT EXISTS grading_scale VARCHAR(50) DEFAULT 'A*_TO_G',
         ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
         ADD COLUMN IF NOT EXISTS cover_image_url TEXT,
         ADD COLUMN IF NOT EXISTS credit_hours INT DEFAULT 4;

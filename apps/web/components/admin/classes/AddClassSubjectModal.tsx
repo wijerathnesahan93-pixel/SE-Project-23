@@ -142,21 +142,30 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSubjectId) {
       setError('Please select a Cambridge subject from the list.');
       return;
     }
 
-    onSubmit({
-      subjectId: selectedSubjectId,
-      teacherId: selectedTeacherId || undefined,
-    });
-
-    setSelectedSubjectId('');
-    setSelectedTeacherId('');
-    onClose();
+    try {
+      const ok: any = await Promise.resolve(
+        onSubmit({
+          subjectId: selectedSubjectId,
+          teacherId: selectedTeacherId || undefined,
+        })
+      );
+      if (ok === false) {
+        setError('Failed to add subject to class. Please try again.');
+        return;
+      }
+      setSelectedSubjectId('');
+      setSelectedTeacherId('');
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to add subject to class.');
+    }
   };
 
   return (

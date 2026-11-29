@@ -539,9 +539,15 @@ export default function AdminClassesPage() {
         });
 
         updateCohortsState(updatedCohorts);
+        showFeedback(`Subject "${newSbj.name}" added to ${selectedCohort.name}.`);
+      } else {
+        const msg = res.error?.message || 'Failed to add subject to class.';
+        showFeedback(msg, 'error');
+        throw new Error(msg);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error adding subject to class:', err);
+      throw err;
     }
   };
 
