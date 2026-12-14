@@ -26,7 +26,7 @@ interface InstituteContextType {
 
 const STORAGE_KEY = 'lpf_institute_branding';
 const STORAGE_TS_KEY = 'lpf_institute_branding_ts';
-const BRANDING_REVALIDATE_MS = 5 * 60 * 1000;
+const BRANDING_REVALIDATE_MS = 30 * 1000;
 const UPDATE_EVENT_KEY = 'lpf:institute-updated';
 
 const DEFAULT_BRANDING: InstituteBranding = {
@@ -51,15 +51,17 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
   const fetchBranding = useCallback(async () => {
     try {
       setIsLoading(true);
-      const res = await fetchAPI<InstituteBranding>('/auth/institute');
+      const res = await fetchAPI<InstituteBranding>('/auth/institute', { cache: 'no-store' });
       if (res.success && res.data) {
         setInstitute(res.data);
         if (res.data.primaryColor) {
           applyThemeVariables(res.data.primaryColor);
         }
         if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(res.data));
-          localStorage.setItem(STORAGE_TS_KEY, String(Date.now()));
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(res.data));
+            localStorage.setItem(STORAGE_TS_KEY, String(Date.now()));
+          } catch {}
         }
       }
     } catch {
@@ -76,8 +78,10 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
         applyThemeVariables(updated.primaryColor);
       }
       if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-        localStorage.setItem(STORAGE_TS_KEY, String(Date.now()));
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+          localStorage.setItem(STORAGE_TS_KEY, String(Date.now()));
+        } catch {}
         window.dispatchEvent(
           new CustomEvent(UPDATE_EVENT_KEY, { detail: updated })
         );

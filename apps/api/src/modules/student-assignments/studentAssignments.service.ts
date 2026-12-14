@@ -1,0 +1,562 @@
+import { getDiagnosticTier } from '@lpf/shared';
+import {
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+} from '../../core/AppError';
+import { storageService } from '../../services/storage.service';
+import {
+  StudentAssignmentsRepository,
+  studentAssignmentsRepository,
+} from './studentAssignments.repository';
+
+/**
+ * Business Logic Layer for Student Assignments, Deterministic MCQ Auto-Marking,
+ * Essay Coursework Uploads, and Subject Learning Materials.
+ */
+export class StudentAssignmentsService {
+  constructor(private readonly repository: StudentAssignmentsRepository) {}
+
+  private async assertStudentEnrolled(
+    studentId: string,
+    subjectId: string,
+    errorMessage: string
+  ): Promise<void> {
+    const enrolled = await this.repository.isStudentEnrolledInSubject(studentId, subjectId);
+    if (!enrolled) {
+      throw new ForbiddenError(errorMessage);
+    }
+  }
+
+  async listAssignments(studentId: string) {
+    const groupIds = studentId
+      ? await this.repository.findStudentActiveGroupIds(studentId)
+      : [];
+    const rows = await this.repository.listPublishedAssignments(studentId, groupIds);
+    const now = new Date();
+
+    const assignments = rows.map((row: any) => {
+      const deadlineDate = new Date(row.deadline);
+      const isPastDeadline = deadlineDate < now;
+      const isSubmitted =
+        !!row.submission_id &&
+        (row.submission_status === 'SUBMITTED' || row.submission_status === 'GRADED');
+      const isGraded = row.submission_status === 'GRADED';
+
+      let status: 'Pending' | 'In Progress' | 'Submitted' | 'Evaluated' | 'Overdue' =
+        'Pending';
+      if (isGraded) status = 'Evaluated';
+      else if (isSubmitted) status = 'Submitted';
+      else if (isPastDeadline) status = 'Overdue';
+
+      const percentageVal =
+        row.final_percentage !== null ? parseFloat(row.final_percentage) : null;
+      const scoreVal = row.final_score !== null ? parseFloat(row.final_score) : null;
+      const maxMarkVal = parseFloat(row.max_mark) || 100;
+      const tierInfo =
+        percentageVal !== null ? getDiagnosticTier(percentageVal, 'long') : null;
+
+      return {
+        id: row.id,
+        title: row.title,
+        instructions: row.instructions,
+        assignmentType: row.assignment_type as 'MCQ' | 'ESSAY',
+        deadline: row.deadline,
+        maxMark: maxMarkVal,
+        status,
+        submissionStatus: row.submission_status || null,
+        subject: {
+          id: row.subject_id,
+          name: row.subject_name,
+          code: row.subject_code,
+        },
+        topic: {
+          id: row.topic_id,
+          name: row.topic_name,
+        },
+        academicGroup: {
+          id: row.academic_group_id,
+          name: row.academic_group_name,
+        },
+        teacher: {
+          name: `${row.teacher_first_name} ${row.teacher_last_name}`.trim(),
+        },
+        questionCount: row.question_count || 0,
+        submission: row.submission_id
+          ? {
+              id: row.submission_id,
+              status: row.submission_status,
+              score: scoreVal,
+              percentage: percentageVal,
+              maxMark: maxMarkVal,
+              diagnosticTier: tierInfo?.label || null,
+              tierColor: tierInfo?.color || 'amber',
+              feedback: row.final_feedback || null,
+              submittedAt: row.submitted_at,
+              correctAnswersCount: row.correct_answers_count || 0,
+              submittedFileName: row.submitted_file_name || null,
+              submissionNote: row.student_submission_note || null,
+            }
+          : null,
+      };
+    });
+
+    const counts = {
+      all: assignments.length,
+      pending: assignments.filter(
+        (a) =>
+          a.status === 'Pending' ||
+          (a.status as string) === 'In Progress' ||
+          a.status === 'Overdue'
+      ).length,
+      submitted: assignments.filter((a) => a.status === 'Submitted').length,
+      evaluated: assignments.filter((a) => a.status === 'Evaluated').length,
+    };
+
+    return { counts, assignments };
+  }
+
+  async getMcqAttemptDetails(assignmentId: string, studentId: string) {
+    const { assignment, existingSubmission, questions } =
+      await this.repository.fetchMcqAttemptData(assignmentId, studentId);
+
+    if (!assignment) {
+      throw new NotFoundError('MCQ assessment not found or not published');
+    }
+
+    return {
+      assignment: {
+        id: assignment.id,
+        title: assignment.title,
+        instructions: assignment.instructions,
+        deadline: assignment.deadline,
+        subject: {
+          id: assignment.subject_id,
+          name: assignment.subject_name,
+          code: assignment.subject_code,
+        },
+        topic: {
+          id: assignment.topic_id,
+          name: assignment.topic_name,
+        },
+        academicGroup: {
+          id: assignment.academic_group_id,
+          name: assignment.academic_group_name,
+        },
+      },
+      questions,
+      totalQuestions: questions.length,
+      isAlreadySubmitted: !!existingSubmission,
+      existingSubmission,
+    };
+  }
+
+  async submitMcq(
+    assignmentId: string,
+    studentId: string,
+    answers: Record<string, string> | undefined
+  ) {
+    if (!studentId) {
+      throw new BadRequestError('Student ID could not be identified', 'INVALID_INPUT');
+    }
+
+    const assignment = await this.repository.findPublishedMcqForSubmission(assignmentId);
+    if (!assignment) {
+      throw new NotFoundError('MCQ assessment not found');
+    }
+
+    if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
+      throw new BadRequestError(
+        'The submission deadline for this assessment has expired.',
+        'DEADLINE_EXPIRED'
+      );
+    }
+
+    const existing = await this.repository.findSubmissionByAssignmentAndStudent(
+      assignmentId,
+      studentId
+    );
+    if (existing) {
+      throw new BadRequestError(
+        'You have already submitted this assessment (one attempt permitted).',
+        'ALREADY_SUBMITTED'
+      );
+    }
+
+    const questions = await this.repository.getMcqAnswerKeys(assignmentId);
+    let totalMarks = 0;
+    let earnedMarks = 0;
+    let correctCount = 0;
+
+    const evaluationRecords: Array<{
+      questionId: string;
+      selectedOption: string;
+      isCorrect: boolean;
+    }> = [];
+
+    for (const q of questions) {
+      const qMark = parseFloat(q.allocated_marks) || 1.0;
+      totalMarks += qMark;
+
+      const selected = answers && answers[q.id] ? String(answers[q.id]).toUpperCase() : '';
+      const isCorrect = selected === q.correct_option;
+
+      if (isCorrect) {
+        earnedMarks += qMark;
+        correctCount += 1;
+      }
+
+      evaluationRecords.push({
+        questionId: q.id,
+        selectedOption: selected || 'NONE',
+        isCorrect,
+      });
+    }
+
+    const percentage = totalMarks > 0 ? (earnedMarks / totalMarks) * 100 : 0;
+    const tier = getDiagnosticTier(percentage, 'long');
+    const feedbackNote = `Auto-marked assessment. Student scored ${earnedMarks}/${totalMarks} (${percentage.toFixed(1)}%). Topic '${assignment.topic_name}' evidence updated to ${tier.label}.`;
+
+    const subId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const validRecords = evaluationRecords.filter((r) => r.selectedOption !== 'NONE');
+
+    await this.repository.persistMcqSubmissionTransaction({
+      subId,
+      assignmentId,
+      studentId,
+      earnedMarks,
+      percentageFormatted: percentage.toFixed(2),
+      feedbackNote,
+      validRecords,
+    });
+
+    return {
+      submissionId: subId,
+      score: earnedMarks,
+      totalMarks,
+      percentage: parseFloat(percentage.toFixed(1)),
+      correctCount,
+      totalQuestions: questions.length,
+      diagnosticTier: tier.label,
+      tierColor: tier.color,
+    };
+  }
+
+  async submitEssay(
+    rawId: string,
+    studentId: string,
+    body: {
+      fileName?: string;
+      fileUrl?: string;
+      fileSize?: number;
+      noteText?: string;
+      base64Data?: string;
+    }
+  ) {
+    if (!studentId || !body.fileName) {
+      throw new BadRequestError(
+        'Student ID and file name are required',
+        'INVALID_INPUT'
+      );
+    }
+
+    const normalizedId = String(rawId || '').replace(/^asq_/, 'asg_');
+    const assignment = await this.repository.findPublishedAssignmentByIds(
+      normalizedId,
+      rawId
+    );
+    if (!assignment) {
+      throw new NotFoundError('Assignment not found');
+    }
+
+    if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
+      throw new BadRequestError(
+        'The submission deadline for this assignment has expired.',
+        'DEADLINE_EXPIRED'
+      );
+    }
+
+    const rawUrl = String(body.fileUrl || '').trim();
+    const isSafeUrl =
+      !rawUrl ||
+      rawUrl.startsWith('https://') ||
+      rawUrl.startsWith('http://') ||
+      rawUrl.startsWith('/uploads/');
+    if (rawUrl && !isSafeUrl) {
+      throw new BadRequestError(
+        'Insecure file URL provided. Only HTTP(S) or local upload paths are permitted.',
+        'INVALID_FILE_URL'
+      );
+    }
+
+    const cleanFileName = storageService.sanitizeFileName(String(body.fileName));
+    const safeUrl = isSafeUrl && rawUrl ? rawUrl : `/uploads/coursework/${cleanFileName}`;
+    const safeSize = Number(body.fileSize) || 1048576;
+
+    const rawBase64 = String(body.base64Data || '').trim();
+    if (rawBase64) {
+      await storageService.saveBase64File('coursework', cleanFileName, rawBase64);
+    }
+
+    const { subId, attemptNum } = await this.repository.persistEssaySubmissionTransaction({
+      realAsgId: assignment.id,
+      rawId,
+      studentId,
+      cleanFileName,
+      safeUrl,
+      safeSize,
+      noteText: String(body.noteText || '').slice(0, 1000),
+    });
+
+    return {
+      submissionId: subId,
+      fileName: cleanFileName,
+      attemptNumber: attemptNum,
+      submittedAt: new Date().toISOString(),
+    };
+  }
+
+  async resolveCourseworkDownload(rawId: string, studentId: string) {
+    const normalizedId = String(rawId || '').replace(/^asq_/, 'asg_');
+    const info = await this.repository.getStudentSubmissionDownloadInfo(
+      rawId,
+      normalizedId,
+      studentId
+    );
+    if (!info) {
+      throw new NotFoundError('Submission not found');
+    }
+
+    const fileName =
+      info.file?.file_name ||
+      `${info.submission.first_name}_${info.submission.last_name}_Coursework.pdf`;
+    const cleanFileName = storageService.sanitizeFileName(fileName);
+    const existingPath = storageService.resolveExistingFilePath(
+      'coursework',
+      fileName,
+      info.file?.file_url
+    );
+
+    if (existingPath) {
+      return { type: 'file' as const, path: existingPath, fileName: cleanFileName };
+    }
+
+    const fallbackPdf = storageService.generateCourseworkFallbackPdf({
+      studentName: `${info.submission.first_name} ${info.submission.last_name}`.trim(),
+      assignmentTitle: info.submission.asg_title,
+      fileName: cleanFileName,
+    });
+
+    return {
+      type: 'buffer' as const,
+      buffer: fallbackPdf,
+      fileName: cleanFileName.endsWith('.pdf') ? cleanFileName : `${cleanFileName}.pdf`,
+    };
+  }
+
+  async getAssignmentResult(assignmentId: string, studentId: string) {
+    const data = await this.repository.fetchAssignmentResult(assignmentId, studentId);
+    if (!data) {
+      throw new NotFoundError('Assignment not found');
+    }
+
+    const { row, mcqRows } = data;
+    const percentage = row.final_percentage !== null ? parseFloat(row.final_percentage) : 0;
+    const tier = getDiagnosticTier(percentage, 'long');
+
+    const mcqBreakdown = mcqRows.map((q: any) => ({
+      id: q.id,
+      sortOrder: q.sort_order,
+      title: q.title || `Question ${q.sort_order}`,
+      questionText: q.question_text,
+      allocatedMarks: parseFloat(q.allocated_marks) || 1.0,
+      options: {
+        A: q.option_a,
+        B: q.option_b,
+        C: q.option_c,
+        D: q.option_d,
+      },
+      selectedOption: q.selected_option || 'NOT_ANSWERED',
+      correctOption: q.correct_option,
+      isCorrect: q.is_correct === true,
+      solutionRationale: q.solution_rationale || '',
+    }));
+
+    return {
+      assignment: {
+        id: row.id,
+        title: row.title,
+        instructions: row.instructions,
+        assignmentType: row.assignment_type,
+        maxMark: parseFloat(row.max_mark) || 100,
+        subject: { name: row.subject_name, code: row.subject_code },
+        topic: { name: row.topic_name },
+        teacher: { name: `${row.teacher_first_name} ${row.teacher_last_name}`.trim() },
+      },
+      submission: {
+        id: row.submission_id,
+        status: row.submission_status,
+        score: row.final_score !== null ? parseFloat(row.final_score) : null,
+        percentage,
+        diagnosticTier: tier.label,
+        tierColor: tier.color,
+        feedback: row.final_feedback,
+        submittedAt: row.submitted_at,
+        submittedFileName: row.submitted_file_name,
+        submissionNote: row.student_submission_note,
+      },
+      mcqBreakdown,
+    };
+  }
+
+  async getSubjectWeeks(subjectId: string, studentId: string) {
+    await this.assertStudentEnrolled(
+      studentId,
+      subjectId,
+      'You are not enrolled in this subject and cannot access its syllabus weeks.'
+    );
+
+    const weeks = await this.repository.findSubjectWeeks(subjectId);
+    return {
+      weeks: weeks.map((w: any) => ({
+        id: w.week_id,
+        weekNumber: w.week_number,
+        title: w.week_title,
+        startDate: w.start_date,
+        endDate: w.end_date,
+        topicsCount: w.topics_count,
+      })),
+    };
+  }
+
+  async getSubjectMaterials(subjectId: string, studentId: string, weekFilter: number | null) {
+    await this.assertStudentEnrolled(
+      studentId,
+      subjectId,
+      'You are not enrolled in this subject and cannot access its learning materials.'
+    );
+
+    const data = await this.repository.fetchSubjectMaterialsData(
+      subjectId,
+      studentId,
+      weekFilter
+    );
+    if (!data) {
+      throw new NotFoundError('Subject not found.');
+    }
+
+    const subtopicsByTopic = new Map<string, any[]>();
+    for (const st of data.subtopics) {
+      const list = subtopicsByTopic.get(st.topic_id) || [];
+      list.push(st);
+      subtopicsByTopic.set(st.topic_id, list);
+    }
+
+    const filesBySubtopic = new Map<string, any[]>();
+    for (const f of data.files) {
+      const list = filesBySubtopic.get(f.subtopic_id) || [];
+      list.push(f);
+      filesBySubtopic.set(f.subtopic_id, list);
+    }
+
+    const activeTaskByTopic = new Map<string, any>();
+    for (const a of data.activeTasks) {
+      if (!activeTaskByTopic.has(a.topic_id)) {
+        activeTaskByTopic.set(a.topic_id, a);
+      }
+    }
+
+    const formattedTopics = data.topics.map((t: any, idx: number) => {
+      const matchingTask = activeTaskByTopic.get(t.id);
+      const topicSubtopics = subtopicsByTopic.get(t.id) || [];
+      let totalFiles = 0;
+
+      const subtopics = topicSubtopics.map((st: any) => {
+        const stFiles = filesBySubtopic.get(st.id) || [];
+        totalFiles += stFiles.length;
+
+        return {
+          id: st.id,
+          name: st.name,
+          materials: stFiles.map((f: any) => {
+            const titleLower = (f.title || '').toLowerCase();
+            const mimeLower = (f.mime_type || '').toLowerCase();
+            const format =
+              mimeLower.includes('pdf') || titleLower.endsWith('.pdf')
+                ? 'PDF'
+                : mimeLower.includes('image') ||
+                    titleLower.match(/\.(png|jpe?g|webp|gif|svg)$/)
+                  ? 'PNG'
+                  : mimeLower.includes('presentation') ||
+                      titleLower.endsWith('.pptx') ||
+                      titleLower.endsWith('.ppt')
+                    ? 'PPTX'
+                    : 'DOCX';
+            const sizeMb = f.file_size_bytes
+              ? `${(f.file_size_bytes / (1024 * 1024)).toFixed(1)} MB`
+              : '1.5 MB';
+            const rawUrl = f.file_url || '';
+            const normalizedUrl =
+              rawUrl.startsWith('http') || rawUrl.startsWith('/')
+                ? rawUrl
+                : `/uploads/materials/${rawUrl}`;
+            return {
+              id: f.id,
+              title: f.title,
+              format,
+              uploadedBy: f.uploader_name || data.subject.teacher_name || 'Faculty Teacher',
+              addedDate: new Date(f.created_at).toLocaleDateString('en-GB', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              }),
+              fileSize: sizeMb,
+              fileUrl: normalizedUrl,
+            };
+          }),
+        };
+      });
+
+      return {
+        id: t.id,
+        topicNumber: t.week_number
+          ? `Week ${t.week_number}`
+          : `Topic ${String(idx + 1).padStart(2, '0')}`,
+        weekNumber: t.week_number || null,
+        academicWeekId: t.academic_week_id || null,
+        weekTitle: t.week_title || null,
+        title: t.name,
+        subtopicsCount: subtopics.length,
+        filesCount: totalFiles,
+        subtopics,
+        activeTask: matchingTask
+          ? {
+              id: matchingTask.id,
+              title: matchingTask.title,
+              assignmentType: matchingTask.assignment_type,
+              deadlineFormatted: `due ${new Date(matchingTask.deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`,
+              actionUrl:
+                matchingTask.assignment_type === 'MCQ'
+                  ? `/student/assignments/${matchingTask.id}/mcq`
+                  : `/student/assignments`,
+            }
+          : null,
+      };
+    });
+
+    return {
+      subject: {
+        id: data.subject.id,
+        name: data.subject.name,
+        code: data.subject.code,
+        description: data.subject.description,
+        assignedTeacher: data.subject.teacher_name || 'Unassigned',
+      },
+      topics: formattedTopics,
+    };
+  }
+}
+
+export const studentAssignmentsService = new StudentAssignmentsService(
+  studentAssignmentsRepository
+);

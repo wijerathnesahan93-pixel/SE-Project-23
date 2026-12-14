@@ -1,0 +1,50 @@
+import { Request, Response } from 'express';
+import { BaseController } from '../../core/BaseController';
+import { resolveTargetStudentId } from '../../core/studentContext';
+import {
+  StudentAnalyticsService,
+  studentAnalyticsService,
+} from './studentAnalytics.service';
+
+/**
+ * HTTP Transport Layer for Student Dashboard, Subjects, Attendance, Reports & Performance.
+ */
+export class StudentAnalyticsController extends BaseController {
+  constructor(private readonly service: StudentAnalyticsService) {
+    super();
+  }
+
+  public getDashboardOverview = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+      this.ok(res, await this.service.getDashboardOverview(studentId));
+    }
+  );
+
+  public getSubjects = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    this.ok(res, await this.service.getEnrolledSubjects(studentId));
+  });
+
+  public getAttendance = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    const year = parseInt(req.query.year as string, 10) || new Date().getFullYear();
+    const month = parseInt(req.query.month as string, 10) || new Date().getMonth() + 1;
+    this.ok(res, await this.service.getAttendance(studentId, year, month));
+  });
+
+  public getReports = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    const termId = req.query.termId ? String(req.query.termId) : undefined;
+    this.ok(res, await this.service.getReports(studentId, termId));
+  });
+
+  public getPerformance = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    this.ok(res, await this.service.getPerformance(studentId));
+  });
+}
+
+export const studentAnalyticsController = new StudentAnalyticsController(
+  studentAnalyticsService
+);

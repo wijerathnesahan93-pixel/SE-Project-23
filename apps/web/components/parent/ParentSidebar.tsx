@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -31,6 +31,11 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
   const { institute } = useInstitute();
   const router = useRouter();
   const currentUser = getStoredUser();
+  const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [institute.logoUrl]);
 
   const handleLogout = () => {
     clearAuthSession();
@@ -60,15 +65,13 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0] shrink-0">
           <Link href="/parent/dashboard" className="flex items-center gap-3 group min-w-0" suppressHydrationWarning>
-            {institute.logoUrl ? (
+            {institute.logoUrl && !logoLoadError ? (
               <div className="h-10 w-10 max-h-[40px] max-w-[40px] flex items-center justify-center shrink-0">
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Institute Logo'}
                   className="w-full h-full object-contain"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
+                  onError={() => setLogoLoadError(true)}
                 />
               </div>
             ) : (

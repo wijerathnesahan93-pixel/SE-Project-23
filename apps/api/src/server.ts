@@ -23,15 +23,23 @@ dotenv.config({ path: findRootEnv() });
 dotenv.config();
 
 import { healthRouter } from './routes/health.route';
-import { authRouter } from './routes/auth.route';
-import { adminRouter } from './routes/admin.route';
-import { teacherRouter } from './routes/teacher.route';
-import { studentRouter } from './routes/student.route';
-import { parentRouter } from './routes/parent.route';
-import { aiRouter } from './routes/ai.route';
+import { authModuleRouter } from './modules/auth/auth.routes';
+import { dashboardRouter } from './modules/dashboard/dashboard.routes';
+import { attendanceModuleRouter } from './modules/attendance/attendance.routes';
+import { instituteModuleRouter } from './modules/institute/institute.routes';
+import { usersModuleRouter } from './modules/users/users.routes';
+import { academicsModuleRouter } from './modules/academics/academics.routes';
+import { teacherMarksModuleRouter } from './modules/teacher-marks/teacherMarks.routes';
+import { teacherAssignmentsModuleRouter } from './modules/teacher-assignments/teacherAssignments.routes';
+import { teacherMaterialsModuleRouter } from './modules/teacher-materials/teacherMaterials.routes';
+import { studentAnalyticsModuleRouter } from './modules/student-analytics/studentAnalytics.routes';
+import { studentAssignmentsModuleRouter } from './modules/student-assignments/studentAssignments.routes';
+import { parentModuleRouter } from './modules/parent/parent.routes';
+import { aiModuleRouter } from './modules/ai/ai.routes';
 import { errorHandler } from './middleware/error.middleware';
 import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
 import { warmUpDatabase } from './db';
+import { storageService } from './services/storage.service';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -76,21 +84,28 @@ app.use(generalApiRateLimiter);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Serve static uploads
-const uploadsDir = path.resolve(__dirname, '../../web/public/uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
+// Serve static uploads from decoupled API storage (with legacy fallback for pre-existing seeded assets)
+app.use('/uploads', express.static(storageService.getRootDir()));
+const legacyUploadsDir = storageService.getLegacyWebUploadsDir();
+if (legacyUploadsDir) {
+  app.use('/uploads', express.static(legacyUploadsDir));
 }
-app.use('/uploads', express.static(uploadsDir));
 
 // Routes
 app.use(API_PREFIX, healthRouter);
-app.use(`${API_PREFIX}/auth`, authRouter);
-app.use(`${API_PREFIX}/admin`, adminRouter);
-app.use(`${API_PREFIX}/teacher`, teacherRouter);
-app.use(`${API_PREFIX}/student/ai`, aiRouter);
-app.use(`${API_PREFIX}/student`, studentRouter);
-app.use(`${API_PREFIX}/parent`, parentRouter);
+app.use(`${API_PREFIX}/auth`, authModuleRouter);
+app.use(`${API_PREFIX}/admin`, dashboardRouter);
+app.use(`${API_PREFIX}/admin`, attendanceModuleRouter);
+app.use(`${API_PREFIX}/admin`, instituteModuleRouter);
+app.use(`${API_PREFIX}/admin`, usersModuleRouter);
+app.use(`${API_PREFIX}/admin`, academicsModuleRouter);
+app.use(`${API_PREFIX}/teacher`, teacherMarksModuleRouter);
+app.use(`${API_PREFIX}/teacher`, teacherAssignmentsModuleRouter);
+app.use(`${API_PREFIX}/teacher`, teacherMaterialsModuleRouter);
+app.use(`${API_PREFIX}/student/ai`, aiModuleRouter);
+app.use(`${API_PREFIX}/student`, studentAnalyticsModuleRouter);
+app.use(`${API_PREFIX}/student`, studentAssignmentsModuleRouter);
+app.use(`${API_PREFIX}/parent`, parentModuleRouter);
 
 // Centralized Error Handling
 app.use(errorHandler);

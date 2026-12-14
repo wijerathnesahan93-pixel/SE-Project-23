@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getCachedApiResponse, setCachedApiResponse, fetchAPI } from '@/lib/api';
@@ -41,6 +41,11 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
 }) => {
   const { institute } = useInstitute();
   const router = useRouter();
+  const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [institute.logoUrl]);
 
   // Gentle idle API cache warmer (Link & hover handle route prefetching without mount-time bursts)
   useEffect(() => {
@@ -105,7 +110,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-4 sm:px-5 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-3 min-w-0" suppressHydrationWarning>
-            {institute.logoUrl ? (
+            {institute.logoUrl && !logoLoadError ? (
               <div className="h-12 w-12 max-h-[48px] max-w-[48px] flex items-center justify-center shrink-0">
                 <img
                   src={institute.logoUrl}
@@ -116,9 +121,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                     maxWidth: '48px',
                     filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.06))',
                   }}
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
+                  onError={() => setLogoLoadError(true)}
                 />
               </div>
             ) : (

@@ -19,7 +19,8 @@
     "build:web": "npm --workspace @lpf/web run build",
     "start:api": "npm --workspace @lpf/api run start",
     "start:web": "npm --workspace @lpf/web run start",
-    "typecheck": "npm run typecheck --workspaces"
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm --workspace @lpf/api run test"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

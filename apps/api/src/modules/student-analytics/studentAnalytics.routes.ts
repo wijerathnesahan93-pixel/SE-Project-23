@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import { USER_ROLES } from '@lpf/shared';
+import { requireAuth, requireRole } from '../../middleware/auth.middleware';
+import { studentAnalyticsController } from './studentAnalytics.controller';
+
+export const studentAnalyticsModuleRouter = Router();
+
+studentAnalyticsModuleRouter.use(
+  requireAuth,
+  requireRole([USER_ROLES.STUDENT, USER_ROLES.ADMIN])
+);
+
+studentAnalyticsModuleRouter.get(
+  '/dashboard-overview',
+  studentAnalyticsController.getDashboardOverview
+);
+studentAnalyticsModuleRouter.get(
+  ['/subjects', '/learning-materials'],
+  studentAnalyticsController.getSubjects
+);
+studentAnalyticsModuleRouter.get('/attendance', studentAnalyticsController.getAttendance);
+studentAnalyticsModuleRouter.get('/reports', studentAnalyticsController.getReports);
+studentAnalyticsModuleRouter.get(
+  ['/performance', '/results'],
+  studentAnalyticsController.getPerformance
+);

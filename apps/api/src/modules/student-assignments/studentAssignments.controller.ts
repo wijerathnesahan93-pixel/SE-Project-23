@@ -1,0 +1,93 @@
+import { Request, Response } from 'express';
+import { BaseController } from '../../core/BaseController';
+import { resolveTargetStudentId } from '../../core/studentContext';
+import {
+  StudentAssignmentsService,
+  studentAssignmentsService,
+} from './studentAssignments.service';
+
+/**
+ * HTTP Transport Layer for Student Assignments, Submissions, Results & Subject Materials.
+ */
+export class StudentAssignmentsController extends BaseController {
+  constructor(private readonly service: StudentAssignmentsService) {
+    super();
+  }
+
+  public listAssignments = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    this.ok(res, await this.service.listAssignments(studentId));
+  });
+
+  public getMcqAttempt = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    this.ok(res, await this.service.getMcqAttemptDetails(String(req.params.id), studentId));
+  });
+
+  public submitMcq = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const { studentId, answers } = req.body;
+    const targetStudentId = resolveTargetStudentId(req, studentId);
+    this.ok(res, await this.service.submitMcq(String(req.params.id), targetStudentId, answers));
+  });
+
+  public submitEssay = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const { studentId, fileName, fileUrl, fileSize, noteText, base64Data } = req.body;
+    const targetStudentId = resolveTargetStudentId(req, studentId);
+    this.ok(
+      res,
+      await this.service.submitEssay(String(req.params.id), targetStudentId, {
+        fileName,
+        fileUrl,
+        fileSize,
+        noteText,
+        base64Data,
+      })
+    );
+  });
+
+  public downloadCoursework = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+      const download = await this.service.resolveCourseworkDownload(
+        String(req.params.id),
+        studentId
+      );
+
+      if (download.type === 'file') {
+        res.download(download.path, download.fileName);
+        return;
+      }
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${download.fileName}"`);
+      res.send(download.buffer);
+    }
+  );
+
+  public getAssignmentResult = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+      this.ok(res, await this.service.getAssignmentResult(String(req.params.id), studentId));
+    }
+  );
+
+  public getSubjectWeeks = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    this.ok(res, await this.service.getSubjectWeeks(String(req.params.id), studentId));
+  });
+
+  public getSubjectMaterials = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+      const weekFilter = req.query.week ? parseInt(String(req.query.week), 10) : null;
+      this.ok(
+        res,
+        await this.service.getSubjectMaterials(String(req.params.id), studentId, weekFilter)
+      );
+    }
+  );
+}
+
+export const studentAssignmentsController = new StudentAssignmentsController(
+  studentAssignmentsService
+);

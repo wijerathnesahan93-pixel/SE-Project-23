@@ -170,6 +170,9 @@ export async function fetchAPI<T>(
     if (endpoint.includes('academic-terms') || endpoint.includes('academic-years') || endpoint.includes('classes')) {
       invalidateApiCache('auth/current-term');
     }
+    if (endpoint.includes('institute-profile')) {
+      invalidateApiCache('auth/institute');
+    }
     if (endpoint.includes('submit') || endpoint.includes('grade') || endpoint.includes('marks') || endpoint.includes('assignments')) {
       invalidateApiCache('student/dashboard-overview');
       invalidateApiCache('student/performance');

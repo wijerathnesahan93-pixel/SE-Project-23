@@ -1,0 +1,409 @@
+import crypto from 'node:crypto';
+import { pool, query } from '../../db/index';
+
+export class UsersRepository {
+  async fetchUsersInitData() {
+    const [usersResult, statsResult, cohortsResult, subjectsResult] = await Promise.all([
+      query(`
+        SELECT 
+          u.id, u.email, u.first_name, u.last_name, u.role, u.is_active, u.created_at,
+          u.specialization_subject_id,
+          rfid.rfid_card_uid, ag.custom_name as group_name, al.custom_name as level_name,
+          s_spec.name as specialization_name, s_spec.code as specialization_code,
+          (
+            SELECT STRING_AGG(DISTINCT s.name, ', ')
+            FROM teacher_assignments ta
+            JOIN subjects s ON s.id = ta.subject_id
+            WHERE ta.teacher_id = u.id
+          ) as teacher_subjects,
+          (
+            SELECT CONCAT(stu.first_name, ' ', stu.last_name)
+            FROM parent_student_links psl
+            JOIN users stu ON stu.id = psl.student_id
+            WHERE psl.parent_id = u.id
+            LIMIT 1
+          ) as linked_child_name
+        FROM users u
+        LEFT JOIN subjects s_spec ON s_spec.id = u.specialization_subject_id
+        LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        ORDER BY u.created_at DESC;
+      `),
+      query(`
+        SELECT role, is_active, count(*)::int as count
+        FROM users
+        GROUP BY role, is_active;
+      `),
+      query(`
+        SELECT 
+          g.id, g.custom_name as name,
+          COALESCE(g.class_code, 'LPF-CLS-' || SUBSTRING(g.id, 5, 2)) as class_code,
+          COALESCE(g.stream, 'General Primary') as stream,
+          COALESCE(l.custom_name, 'Cambridge International') as level_name,
+          COALESCE(g.cambridge_stage, 'ADVANCED') as cambridge_stage,
+          COALESCE(g.year_group, 'Year 12') as year_group,
+          COALESCE(g.badge_color, 'purple') as badge_color
+        FROM academic_groups g
+        LEFT JOIN academic_levels l ON l.id = g.academic_level_id
+        ORDER BY g.created_at ASC;
+      `),
+      query(`
+        SELECT s.id, s.name, s.code, s.key_stage, s.exam_board, s.pathway
+        FROM subjects s
+        ORDER BY s.name ASC;
+      `),
+    ]);
+
+    return {
+      users: usersResult.rows,
+      stats: statsResult.rows,
+      cohorts: cohortsResult.rows,
+      subjects: subjectsResult.rows,
+    };
+  }
+
+  async findUsers(filters: {
+    role?: string;
+    status?: string;
+    q?: string;
+    limit: number;
+    offset: number;
+  }) {
+    let sql = `
+      SELECT 
+        u.id, u.email, u.first_name, u.last_name, u.role, u.is_active, u.created_at,
+        rfid.rfid_card_uid, ag.custom_name as group_name, al.custom_name as level_name,
+        (
+          SELECT STRING_AGG(DISTINCT s.name, ', ')
+          FROM teacher_assignments ta
+          JOIN subjects s ON s.id = ta.subject_id
+          WHERE ta.teacher_id = u.id
+        ) as teacher_subjects,
+        (
+          SELECT CONCAT(stu.first_name, ' ', stu.last_name)
+          FROM parent_student_links psl
+          JOIN users stu ON stu.id = psl.student_id
+          WHERE psl.parent_id = u.id
+          LIMIT 1
+        ) as linked_child_name,
+        u.specialization_subject_id,
+        s_spec.name as specialization_name,
+        s_spec.code as specialization_code
+      FROM users u
+      LEFT JOIN subjects s_spec ON s_spec.id = u.specialization_subject_id
+      LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
+      LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+      LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+      LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+      WHERE 1=1
+    `;
+    const params: any[] = [];
+
+    if (filters.role && filters.role !== 'ALL') {
+      params.push(filters.role);
+      sql += ` AND u.role = $${params.length}`;
+    }
+
+    if (filters.status && filters.status !== 'ALL') {
+      params.push(filters.status === 'ACTIVE');
+      sql += ` AND u.is_active = $${params.length}`;
+    }
+
+    if (filters.q && filters.q.trim()) {
+      const term = `%${filters.q.trim().toLowerCase()}%`;
+      params.push(term);
+      const idx = params.length;
+      sql += ` AND (LOWER(u.first_name) LIKE $${idx} OR LOWER(u.last_name) LIKE $${idx} OR LOWER(u.email) LIKE $${idx} OR LOWER(COALESCE(rfid.rfid_card_uid, '')) LIKE $${idx})`;
+    }
+
+    params.push(filters.limit, filters.offset);
+    sql += ` ORDER BY u.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length};`;
+
+    const [result, statsQuery] = await Promise.all([
+      query(sql, params),
+      query(`SELECT role, is_active, count(*)::int as count FROM users GROUP BY role, is_active;`),
+    ]);
+
+    return {
+      users: result.rows,
+      stats: statsQuery.rows,
+    };
+  }
+
+  async findUserByEmail(cleanEmail: string) {
+    const res = await query(`SELECT id FROM users WHERE LOWER(email) = $1`, [cleanEmail]);
+    return res.rows[0] || null;
+  }
+
+  async findUserById(id: string) {
+    const res = await query(`SELECT id, email, role, is_active FROM users WHERE id = $1`, [id]);
+    return res.rows[0] || null;
+  }
+
+  async findEmailCollision(cleanEmail: string, excludeUserId: string) {
+    const res = await query(
+      `SELECT id FROM users WHERE LOWER(email) = $1 AND id != $2`,
+      [cleanEmail, excludeUserId]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async createUserTransaction(params: {
+    userId: string;
+    cleanEmail: string;
+    passwordHash: string;
+    firstName: string;
+    lastName: string;
+    role: string;
+    subjectId?: string;
+    qrToken: string;
+    classId?: string;
+    linkedStudentId?: string;
+    actorUserId: string;
+  }) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      await client.query(
+        `INSERT INTO users (id, email, password_hash, first_name, last_name, role, specialization_subject_id, is_active, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        [
+          params.userId,
+          params.cleanEmail,
+          params.passwordHash,
+          params.firstName,
+          params.lastName,
+          params.role,
+          params.role === 'TEACHER' && params.subjectId ? params.subjectId : null,
+        ]
+      );
+
+      if (params.role === 'STUDENT' && params.qrToken) {
+        await client.query(
+          `INSERT INTO attendance_student_mappings (id, student_id, provider, rfid_card_uid, is_active)
+           VALUES ($1, $2, 'DIGITAL_QR', $3, TRUE)
+           ON CONFLICT (rfid_card_uid) DO UPDATE SET student_id = EXCLUDED.student_id`,
+          [`map_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, params.userId, params.qrToken]
+        );
+      }
+
+      if (params.role === 'STUDENT' && params.classId) {
+        const yrRes = await client.query(
+          `SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`
+        );
+        const yearId = yrRes.rows[0]?.id || 'ay_2026';
+
+        await client.query(
+          `INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
+           VALUES ($1, $2, $3, $4, TRUE)
+           ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true;`,
+          [
+            `sga_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+            params.userId,
+            params.classId,
+            yearId,
+          ]
+        );
+
+        await client.query(
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
+           FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
+           ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
+          [params.userId, yearId, params.classId]
+        );
+      } else if (params.role === 'PARENT' && params.linkedStudentId) {
+        await client.query(
+          `INSERT INTO parent_student_links (id, parent_id, student_id)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (parent_id, student_id) DO NOTHING;`,
+          [
+            `psl_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+            params.userId,
+            params.linkedStudentId,
+          ]
+        );
+      }
+
+      await client.query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+         VALUES ($1, $2, 'USER_CREATED', 'users', $3, $4)`,
+        [
+          `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          params.actorUserId,
+          params.userId,
+          JSON.stringify({
+            email: params.cleanEmail,
+            role: params.role,
+            name: `${params.firstName} ${params.lastName}`,
+          }),
+        ]
+      );
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK');
+      throw txErr;
+    } finally {
+      client.release();
+    }
+  }
+
+  async updateUserWithAudit(params: {
+    id: string;
+    firstName?: string;
+    lastName?: string;
+    cleanEmail: string;
+    role?: string;
+    specializationSubjectId?: string | null;
+    actorUserId: string;
+  }) {
+    await query(
+      `UPDATE users 
+       SET first_name = COALESCE($1, first_name),
+           last_name = COALESCE($2, last_name),
+           email = $3,
+           role = COALESCE($4, role),
+           specialization_subject_id = COALESCE($5, specialization_subject_id),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $6`,
+      [
+        params.firstName,
+        params.lastName,
+        params.cleanEmail,
+        params.role,
+        params.specializationSubjectId || null,
+        params.id,
+      ]
+    );
+
+    await query(
+      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+       VALUES ($1, $2, 'USER_UPDATED', 'users', $3, $4)`,
+      [
+        `aud_${crypto.randomUUID().slice(0, 16)}`,
+        params.actorUserId,
+        params.id,
+        JSON.stringify({
+          email: params.cleanEmail,
+          role: params.role,
+          name: `${params.firstName} ${params.lastName}`,
+        }),
+      ]
+    );
+  }
+
+  async toggleUserStatusWithAudit(params: {
+    id: string;
+    email: string;
+    newStatus: boolean;
+    actorUserId: string;
+  }) {
+    await query(
+      `UPDATE users SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+      [params.newStatus, params.id]
+    );
+
+    if (!params.newStatus) {
+      await query(`UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1`, [params.id]);
+    }
+
+    await query(
+      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+       VALUES ($1, $2, $3, 'users', $4, $5)`,
+      [
+        `aud_${crypto.randomUUID().slice(0, 16)}`,
+        params.actorUserId,
+        params.newStatus ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
+        params.id,
+        JSON.stringify({ email: params.email, newStatus: params.newStatus }),
+      ]
+    );
+  }
+
+  async deleteUser(id: string) {
+    await query(`DELETE FROM users WHERE id = $1`, [id]);
+  }
+
+  async fetchParentStudentLinksData() {
+    const [linksRes, candidatesRes, groupsRes] = await Promise.all([
+      query(`
+        SELECT 
+          psl.id AS link_id, psl.created_at AS link_created_at,
+          p.id AS parent_id, p.first_name AS parent_first_name, p.last_name AS parent_last_name, p.email AS parent_email,
+          s.id AS student_id, s.first_name AS student_first_name, s.last_name AS student_last_name, s.email AS student_email,
+          ag.custom_name AS academic_group_name, al.custom_name AS academic_level_name
+        FROM parent_student_links psl
+        JOIN users p ON p.id = psl.parent_id
+        JOIN users s ON s.id = psl.student_id
+        LEFT JOIN student_group_assignments sga ON sga.student_id = s.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        ORDER BY psl.created_at DESC;
+      `),
+      query(`
+        SELECT u.id, u.first_name, u.last_name, u.email, u.role, ag.custom_name as academic_group
+        FROM users u
+        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        WHERE u.role IN ('PARENT', 'STUDENT') AND u.is_active = true
+        ORDER BY u.first_name ASC;
+      `),
+      query(`
+        SELECT id, custom_name as name, class_code 
+        FROM academic_groups 
+        ORDER BY custom_name ASC;
+      `),
+    ]);
+
+    return {
+      links: linksRes.rows,
+      candidates: candidatesRes.rows,
+      groups: groupsRes.rows,
+    };
+  }
+
+  async createManualParent(
+    parentId: string,
+    firstName: string,
+    lastName: string,
+    email: string,
+    passwordHash: string
+  ) {
+    await query(
+      `INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
+       VALUES ($1, $2, $3, $4, $5, 'PARENT', true)
+       ON CONFLICT (email) DO UPDATE SET is_active = true
+       RETURNING id;`,
+      [parentId, firstName, lastName, email, passwordHash]
+    );
+  }
+
+  async linkStudentsToParent(parentId: string, studentIds: string[]) {
+    for (const sId of studentIds) {
+      const linkId = `psl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      await query(
+        `INSERT INTO parent_student_links (id, parent_id, student_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (parent_id, student_id) DO NOTHING;`,
+        [linkId, parentId, sId]
+      );
+    }
+  }
+
+  async unlinkStudentFromParent(parentId: string, studentId: string) {
+    await query(
+      `DELETE FROM parent_student_links WHERE parent_id = $1 AND student_id = $2;`,
+      [parentId, studentId]
+    );
+  }
+
+  async unlinkAllFromParent(parentId: string) {
+    await query(`DELETE FROM parent_student_links WHERE parent_id = $1;`, [parentId]);
+  }
+}
+
+export const usersRepository = new UsersRepository();
