@@ -370,7 +370,13 @@ export default function ParentAttendancePage() {
           {/* Attendance Policy Rule Banner */}
           <div className="p-3.5 rounded-2xl bg-[#F4F0FF]/60 border border-[#E8DEF8] text-xs text-[#5D3EA8]">
             <p className="text-gray-600 text-[11px] leading-relaxed">
-              <strong>Attendance Policy Rule:</strong> Students must maintain minimum 80% attendance (32 of 40 days) to qualify for physical term examinations. {selectedChild?.firstName || 'Student'} is currently eligible at {summary?.attendancePercentage ?? 100}%.
+              <strong>Attendance Policy Rule:</strong> Students must maintain minimum 80% attendance (
+              {summary?.totalHeld
+                ? `${Math.ceil(summary.totalHeld * 0.8)} of ${summary.totalHeld} days`
+                : '80% of held days'}
+              ) to qualify for physical term examinations. {selectedChild?.firstName || 'Student'} is currently{' '}
+              {(summary?.attendancePercentage ?? 100) >= 80 ? 'eligible' : 'below threshold'} at{' '}
+              {summary?.attendancePercentage ?? 100}%.
             </p>
           </div>
         </div>

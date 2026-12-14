@@ -30,7 +30,8 @@ export class StudentAnalyticsController extends BaseController {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
     const year = parseInt(req.query.year as string, 10) || new Date().getFullYear();
     const month = parseInt(req.query.month as string, 10) || new Date().getMonth() + 1;
-    this.ok(res, await this.service.getAttendance(studentId, year, month));
+    const termId = req.query.termId ? String(req.query.termId) : undefined;
+    this.ok(res, await this.service.getAttendance(studentId, year, month, termId));
   });
 
   public getReports = this.handle(async (req: Request, res: Response): Promise<void> => {

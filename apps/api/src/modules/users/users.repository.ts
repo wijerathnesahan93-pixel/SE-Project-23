@@ -324,7 +324,17 @@ export class UsersRepository {
     );
   }
 
-  async deleteUser(id: string) {
+  async deleteUserWithAudit(id: string, email: string, actorUserId: string) {
+    await query(
+      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+       VALUES ($1, $2, 'USER_DELETED', 'users', $3, $4)`,
+      [
+        `aud_${crypto.randomUUID().slice(0, 16)}`,
+        actorUserId,
+        id,
+        JSON.stringify({ deletedEmail: email }),
+      ]
+    );
     await query(`DELETE FROM users WHERE id = $1`, [id]);
   }
 
@@ -372,14 +382,15 @@ export class UsersRepository {
     lastName: string,
     email: string,
     passwordHash: string
-  ) {
-    await query(
+  ): Promise<string> {
+    const res = await query(
       `INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
        VALUES ($1, $2, $3, $4, $5, 'PARENT', true)
        ON CONFLICT (email) DO UPDATE SET is_active = true
        RETURNING id;`,
       [parentId, firstName, lastName, email, passwordHash]
     );
+    return res.rows[0]?.id || parentId;
   }
 
   async linkStudentsToParent(parentId: string, studentIds: string[]) {

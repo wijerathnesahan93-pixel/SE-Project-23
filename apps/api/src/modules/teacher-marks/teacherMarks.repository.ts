@@ -46,20 +46,57 @@ export class TeacherMarksRepository {
   async getTopicPerformance(subjectId: string, targetGroupId: string | null) {
     const topicsRes = await query(
       `
+        WITH topic_evidence AS (
+          SELECT
+            COALESCE(mq.topic_id, a.topic_id) AS topic_id,
+            sub.student_id,
+            sub.id AS submission_id,
+            a.id AS assignment_id,
+            ROUND(
+              (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
+              / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
+              2
+            ) AS topic_pct
+          FROM submissions sub
+          JOIN assignments a ON a.id = sub.assignment_id
+          JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+          JOIN mcq_questions mq ON mq.id = msa.question_id
+          WHERE a.subject_id = $1
+            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+            AND sub.status = 'GRADED'
+            AND a.assignment_type = 'MCQ'
+          GROUP BY COALESCE(mq.topic_id, a.topic_id), sub.student_id, sub.id, a.id
+
+          UNION ALL
+
+          SELECT
+            a.topic_id,
+            sub.student_id,
+            sub.id AS submission_id,
+            a.id AS assignment_id,
+            sub.final_percentage AS topic_pct
+          FROM submissions sub
+          JOIN assignments a ON a.id = sub.assignment_id
+          WHERE a.subject_id = $1
+            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+            AND sub.status = 'GRADED'
+            AND (
+              a.assignment_type <> 'MCQ'
+              OR NOT EXISTS (
+                SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
+              )
+            )
+        )
         SELECT 
           t.id as topic_id, t.name as topic_name,
-          COALESCE(
-            ROUND((SUM(sub.final_score) / NULLIF(SUM(a.max_mark), 0)) * 100, 1),
-            ROUND(AVG(sub.final_percentage), 1),
-            0
-          )::numeric as avg_mastery,
-          COUNT(DISTINCT sub.student_id)::int as total_students,
-          COUNT(DISTINCT CASE WHEN sub.final_percentage < 50 THEN sub.student_id END)::int as weak_students_count,
-          COUNT(DISTINCT a.id)::int as assessments_count,
-          COUNT(sub.id)::int as graded_submissions_count
+          COALESCE(ROUND(AVG(te.topic_pct), 1), 0)::numeric as avg_mastery,
+          COUNT(DISTINCT te.student_id)::int as total_students,
+          COUNT(DISTINCT CASE WHEN te.topic_pct < 50 THEN te.student_id END)::int as weak_students_count,
+          COUNT(DISTINCT COALESCE(te.assignment_id, a.id))::int as assessments_count,
+          COUNT(te.submission_id)::int as graded_submissions_count
         FROM topics t
+        LEFT JOIN topic_evidence te ON te.topic_id = t.id
         LEFT JOIN assignments a ON a.topic_id = t.id AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-        LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.status = 'GRADED'
         WHERE t.subject_id = $1
         GROUP BY t.id, t.name
         ORDER BY avg_mastery ASC, t.name ASC
@@ -67,41 +104,88 @@ export class TeacherMarksRepository {
       [subjectId, targetGroupId]
     );
 
-    const weakTopicIds = topicsRes.rows
-      .filter((r) => Number(r.graded_submissions_count) > 0 && Number(r.weak_students_count) > 0)
+    const activeTopicIds = topicsRes.rows
+      .filter((r) => Number(r.graded_submissions_count) > 0)
       .map((r) => r.topic_id);
 
     const strugglingByTopic = new Map<string, any[]>();
-    if (weakTopicIds.length > 0) {
-      const strugglingRes = await query(
+    const studentsByTopic = new Map<string, any[]>();
+    if (activeTopicIds.length > 0) {
+      const studentsRes = await query(
         `
+          WITH topic_evidence AS (
+            SELECT
+              COALESCE(mq.topic_id, a.topic_id) AS topic_id,
+              sub.student_id,
+              sub.id AS submission_id,
+              a.title AS assignment_title,
+              ROUND(
+                (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
+                / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
+                2
+              ) AS topic_pct
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+            JOIN mcq_questions mq ON mq.id = msa.question_id
+            WHERE a.subject_id = $1
+              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+              AND sub.status = 'GRADED'
+              AND a.assignment_type = 'MCQ'
+            GROUP BY COALESCE(mq.topic_id, a.topic_id), sub.student_id, sub.id, a.title
+
+            UNION ALL
+
+            SELECT
+              a.topic_id,
+              sub.student_id,
+              sub.id AS submission_id,
+              a.title AS assignment_title,
+              sub.final_percentage AS topic_pct
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            WHERE a.subject_id = $1
+              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+              AND sub.status = 'GRADED'
+              AND (
+                a.assignment_type <> 'MCQ'
+                OR NOT EXISTS (
+                  SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
+                )
+              )
+          )
           SELECT 
-            a.topic_id, u.id,
+            te.topic_id, u.id,
             CONCAT(u.first_name, ' ', u.last_name) as name,
             u.email,
-            ROUND(AVG(sub.final_percentage), 1)::numeric as score,
-            COUNT(sub.id)::int as completed_tasks,
-            MAX(a.title) as last_assessment
-          FROM users u
-          JOIN submissions sub ON sub.student_id = u.id AND sub.status = 'GRADED'
-          JOIN assignments a ON a.id = sub.assignment_id AND a.topic_id = ANY($1) AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-          WHERE sub.final_percentage < 50
-          GROUP BY a.topic_id, u.id, u.first_name, u.last_name, u.email
-          ORDER BY a.topic_id, score ASC
+            ROUND(AVG(te.topic_pct), 1)::numeric as score,
+            COUNT(te.submission_id)::int as completed_tasks,
+            MAX(te.assignment_title) as last_assessment
+          FROM topic_evidence te
+          JOIN users u ON te.student_id = u.id
+          WHERE te.topic_id = ANY($3)
+          GROUP BY te.topic_id, u.id, u.first_name, u.last_name, u.email
+          ORDER BY te.topic_id, score ASC
         `,
-        [weakTopicIds, targetGroupId]
+        [subjectId, targetGroupId, activeTopicIds]
       );
 
-      for (const s of strugglingRes.rows) {
-        const arr = strugglingByTopic.get(s.topic_id) || [];
-        if (arr.length < 20) {
-          arr.push(s);
-          strugglingByTopic.set(s.topic_id, arr);
+      for (const s of studentsRes.rows) {
+        const allArr = studentsByTopic.get(s.topic_id) || [];
+        allArr.push(s);
+        studentsByTopic.set(s.topic_id, allArr);
+
+        if (Number(s.score) < 50) {
+          const weakArr = strugglingByTopic.get(s.topic_id) || [];
+          if (weakArr.length < 20) {
+            weakArr.push(s);
+            strugglingByTopic.set(s.topic_id, weakArr);
+          }
         }
       }
     }
 
-    return { topics: topicsRes.rows, strugglingByTopic };
+    return { topics: topicsRes.rows, strugglingByTopic, studentsByTopic };
   }
 
   async getMarksMeta(teacherId: string, isAdmin = false) {

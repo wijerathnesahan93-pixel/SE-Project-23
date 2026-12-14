@@ -51,6 +51,15 @@ export interface AuthorizedMaterialRow {
   description: string | null;
 }
 
+export interface RecentMistakeRow {
+  assignment_title: string;
+  question_text: string;
+  selected_option: string;
+  correct_option: string;
+  solution_rationale: string | null;
+  topic_name: string | null;
+}
+
 export interface WeakTopicRow {
   topic_name: string;
   avg_score?: string;
@@ -177,9 +186,16 @@ export class AiRepository {
     weakTopics: WeakTopicRow[];
     recentHistory: ChatMessageRow[];
     materials?: AuthorizedMaterialRow[];
+    recentMistakes?: RecentMistakeRow[];
   }> {
-    const [studentRes, enrolledSubjectsRes, weakTopicsRes, historyRes, materialsRes] =
-      await Promise.all([
+    const [
+      studentRes,
+      enrolledSubjectsRes,
+      weakTopicsRes,
+      historyRes,
+      materialsRes,
+      mistakesRes,
+    ] = await Promise.all([
         query(
           `
           SELECT u.id, u.first_name, u.last_name,
@@ -254,6 +270,28 @@ export class AiRepository {
         `,
           [studentId]
         ),
+        query(
+          `
+          SELECT
+            a.title AS assignment_title,
+            mq.question_text,
+            msa.selected_option,
+            mq.correct_option,
+            mq.solution_rationale,
+            t.name AS topic_name
+          FROM mcq_submission_answers msa
+          JOIN submissions sub ON sub.id = msa.submission_id
+          JOIN assignments a ON a.id = sub.assignment_id
+          JOIN mcq_questions mq ON mq.id = msa.question_id
+          LEFT JOIN topics t ON t.id = COALESCE(mq.topic_id, a.topic_id)
+          WHERE sub.student_id = $1
+            AND sub.status = 'GRADED'
+            AND msa.is_correct = FALSE
+          ORDER BY sub.graded_at DESC NULLS LAST, sub.created_at DESC
+          LIMIT 8
+        `,
+          [studentId]
+        ),
       ]);
 
     return {
@@ -262,6 +300,7 @@ export class AiRepository {
       weakTopics: weakTopicsRes.rows as WeakTopicRow[],
       recentHistory: historyRes.rows as ChatMessageRow[],
       materials: materialsRes.rows as AuthorizedMaterialRow[],
+      recentMistakes: mistakesRes.rows as RecentMistakeRow[],
     };
   }
 

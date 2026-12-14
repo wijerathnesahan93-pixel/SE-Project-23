@@ -39,6 +39,8 @@ export default function StudentAttendancePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [studentBadge, setStudentBadge] = useState<any>(null);
+  const [terms, setTerms] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedTermId, setSelectedTermId] = useState<string>('');
 
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
@@ -75,9 +77,10 @@ export default function StudentAttendancePage() {
     }
   }, []);
 
-  // Fetch real attendance records for selected month & year
+  // Fetch real attendance records for selected month, year & term
   useEffect(() => {
-    fetchAPI<any>(`/student/attendance?year=${currentYear}&month=${currentMonth + 1}`)
+    const termQs = selectedTermId ? `&termId=${encodeURIComponent(selectedTermId)}` : '';
+    fetchAPI<any>(`/student/attendance?year=${currentYear}&month=${currentMonth + 1}${termQs}`)
       .then((res) => {
         if (res?.success && res?.data) {
           const map: Record<number, string> = {};
@@ -85,6 +88,12 @@ export default function StudentAttendancePage() {
             if (r.day_number) map[r.day_number] = r.status;
           });
           setAttendanceRecords(map);
+          if (Array.isArray(res.data.terms)) {
+            setTerms(res.data.terms);
+          }
+          if (!selectedTermId && res.data.selectedTermId) {
+            setSelectedTermId(res.data.selectedTermId);
+          }
           if (res.data.studentBadge) {
             setStudentBadge({
               id: res.data.studentBadge.id,
@@ -109,7 +118,7 @@ export default function StudentAttendancePage() {
       .catch((err) => {
         console.error('Failed to load real attendance:', err);
       });
-  }, [currentYear, currentMonth]);
+  }, [currentYear, currentMonth, selectedTermId]);
 
   const prevMonth = () => {
     if (currentMonth === 0) {
@@ -205,14 +214,30 @@ export default function StudentAttendancePage() {
               View your monthly attendance calendar and simple day-by-day status.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsQrModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:bg-[#6344B5] transition-all shadow-xs cursor-pointer self-start sm:self-auto shrink-0"
-          >
-            <QrCode size={16} />
-            <span>View My Digital ID / Attendance QR</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {terms.length > 0 && (
+              <select
+                value={selectedTermId || 'ALL'}
+                onChange={(e) => setSelectedTermId(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-[#EAE7F0] bg-white text-xs font-bold text-[#1F2937] outline-none focus:border-[#7655C9]"
+              >
+                <option value="ALL">All Terms (Cumulative)</option>
+                {terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsQrModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:bg-[#6344B5] transition-all shadow-xs cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              <QrCode size={16} />
+              <span>View My Digital ID / Attendance QR</span>
+            </button>
+          </div>
         </div>
 
         {/* Main Attendance Calendar Card (Hero) */}

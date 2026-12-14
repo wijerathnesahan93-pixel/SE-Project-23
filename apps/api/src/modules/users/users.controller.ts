@@ -49,7 +49,10 @@ export class UsersController extends BaseController {
   });
 
   public deleteUser = this.handle(async (req: Request, res: Response): Promise<void> => {
-    const result = await this.service.deleteUser(String(req.params.id));
+    const result = await this.service.deleteUser(
+      String(req.params.id),
+      req.user?.id || 'usr_admin_01'
+    );
     res.status(200).json({ success: true, message: result.message });
   });
 

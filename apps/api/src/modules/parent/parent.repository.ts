@@ -186,18 +186,23 @@ export class ParentRepository {
   async fetchChildProgressData(studentId: string, subjectId?: string, type?: string) {
     let asgQuery = `
       SELECT 
-        sub.id as submission_id, sub.status, sub.final_score, sub.final_percentage,
+        COALESCE(sub.id, CONCAT('pending_', a.id)) as submission_id,
+        COALESCE(sub.status, CASE WHEN a.deadline < CURRENT_TIMESTAMP THEN 'OVERDUE' ELSE 'PENDING' END) as status,
+        sub.final_score, sub.final_percentage,
         sub.final_feedback, sub.graded_at, sub.created_at as submitted_at,
-        a.id as assignment_id, a.title, a.assignment_type, a.max_mark,
+        a.id as assignment_id, a.title, a.assignment_type, a.max_mark, a.deadline,
         s.id as subject_id, s.name as subject_name, t.name as topic_name,
         COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Faculty Evaluator') as teacher_name,
         CONCAT('LPF-T-', UPPER(SUBSTRING(COALESCE(tu.id, '0104'), GREATEST(1, LENGTH(COALESCE(tu.id, '0104')) - 3)))) as faculty_id
-      FROM submissions sub
-      JOIN assignments a ON a.id = sub.assignment_id
+      FROM assignments a
       JOIN subjects s ON s.id = a.subject_id
+      JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
+      LEFT JOIN student_group_assignments sga ON sga.student_id = $1 AND sga.academic_group_id = a.academic_group_id AND sga.is_active = true
+      LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
       LEFT JOIN topics t ON t.id = a.topic_id
-      LEFT JOIN users tu ON tu.id = sub.graded_by
-      WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+      LEFT JOIN users tu ON tu.id = COALESCE(sub.graded_by, a.created_by)
+      WHERE a.is_published = true
+        AND (sga.id IS NOT NULL OR sub.id IS NOT NULL)
     `;
     const params: any[] = [studentId];
 
@@ -211,7 +216,7 @@ export class ParentRepository {
       asgQuery += ` AND a.assignment_type = $${params.length}`;
     }
 
-    asgQuery += ` ORDER BY sub.graded_at DESC NULLS LAST, sub.created_at DESC`;
+    asgQuery += ` ORDER BY sub.graded_at DESC NULLS LAST, a.deadline DESC`;
 
     const [termsRes, subjectsRes, courseworkRes, examMarksRes, topicBreakdownRes] =
       await Promise.all([

@@ -159,25 +159,37 @@ export class StudentAnalyticsService {
     return { subjects };
   }
 
-  async getAttendance(studentId: string, year: number, month: number) {
-    const raw = await this.repository.fetchAttendanceData(studentId, year, month);
+  async getAttendance(studentId: string, year: number, month: number, termId?: string) {
+    const raw = await this.repository.fetchAttendanceData(studentId, year, month, termId);
     const summary = raw.summary || {
       present_count: 0,
       excused_count: 0,
       unexcused_count: 0,
+      absent_count: 0,
       total_records: 0,
     };
-    const totalDays = summary.total_records || 1;
-    const rate = Math.round(((summary.present_count + summary.excused_count) / totalDays) * 100);
+    const totalDays = summary.total_records || 0;
+    const rate =
+      totalDays > 0
+        ? Math.round(((summary.present_count + summary.excused_count) / totalDays) * 100)
+        : 100;
 
     return {
       year,
       month,
+      selectedTermId: raw.selectedTermId,
+      terms: (raw.terms || []).map((t: any) => ({
+        id: t.id,
+        name: t.name,
+        isCurrent: Boolean(t.is_current_session),
+      })),
       records: raw.records,
       summary: {
         presentCount: summary.present_count,
+        absentCount: summary.absent_count ?? summary.unexcused_count,
         excusedCount: summary.excused_count,
         unexcusedCount: summary.unexcused_count,
+        totalDays,
         attendanceRate: rate,
         statusLabel: rate >= 80 ? 'CAIE Qualified (>=80%)' : 'Attendance Advisory Required',
       },

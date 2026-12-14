@@ -56,10 +56,8 @@ export class TeacherMarksService {
     let allTopics: any[] = [];
 
     if (selectedSubject) {
-      const { topics, strugglingByTopic } = await this.repository.getTopicPerformance(
-        selectedSubject.id,
-        targetGroupId
-      );
+      const { topics, strugglingByTopic, studentsByTopic } =
+        await this.repository.getTopicPerformance(selectedSubject.id, targetGroupId);
 
       allTopics = topics.map((row: any) => {
         const hasSubmissions = Number(row.graded_submissions_count) > 0;
@@ -96,6 +94,27 @@ export class TeacherMarksService {
           completedTasks: Number(s.completed_tasks) || 1,
         }));
 
+        const rawAllStudents = studentsByTopic.get(row.topic_id) || [];
+        const studentPerformances = rawAllStudents.map((s: any, idx: number) => {
+          const score = Number(s.score) || 0;
+          const stuTier =
+            score < 50
+              ? 'Weak (< 50%)'
+              : score >= 75
+                ? 'Very Good (≥ 75%)'
+                : 'Good (50% – 74%)';
+          return {
+            id: s.id,
+            name: s.name,
+            studentId: `LPF-ST-${String(idx + 1).padStart(3, '0')}`,
+            email: s.email,
+            score,
+            status: stuTier,
+            lastAssessment: s.last_assessment || `${row.topic_name} Assessment`,
+            completedTasks: Number(s.completed_tasks) || 1,
+          };
+        });
+
         return {
           id: row.topic_id,
           name: row.topic_name,
@@ -108,6 +127,7 @@ export class TeacherMarksService {
           assessmentsCount: Number(row.assessments_count) || 0,
           hasSubmissions,
           strugglingStudents,
+          studentPerformances,
         };
       });
     }

@@ -265,6 +265,14 @@ export class UsersService {
       throw new NotFoundError('User account not found.', 'USER_NOT_FOUND');
     }
 
+    if (role) {
+      const normalizedRole = String(role).toUpperCase();
+      const validRoles = ['ADMIN', 'TEACHER', 'STUDENT', 'PARENT'];
+      if (!validRoles.includes(normalizedRole)) {
+        throw new BadRequestError('Invalid user role specified.', 'INVALID_ROLE');
+      }
+    }
+
     const cleanEmail = email ? String(email).trim().toLowerCase() : existing.email;
     if (cleanEmail !== existing.email) {
       const collides = await this.repository.findEmailCollision(cleanEmail, id);
@@ -276,12 +284,17 @@ export class UsersService {
       }
     }
 
+    const nextRole = role ? String(role).toUpperCase() : existing.role;
+    if (nextRole !== existing.role) {
+      invalidateUserSessionsCache(String(id));
+    }
+
     await this.repository.updateUserWithAudit({
       id,
       firstName,
       lastName,
       cleanEmail,
-      role,
+      role: nextRole,
       specializationSubjectId,
       actorUserId,
     });
@@ -291,10 +304,10 @@ export class UsersService {
       firstName,
       lastName,
       email: cleanEmail,
-      role: role || existing.role,
+      role: nextRole,
       allocationPrimary,
       allocationSecondary,
-      status: 'ACTIVE',
+      status: existing.is_active ? 'ACTIVE' : 'INACTIVE',
     };
   }
 
@@ -330,7 +343,7 @@ export class UsersService {
     };
   }
 
-  async deleteUser(id: string) {
+  async deleteUser(id: string, actorUserId = 'usr_admin_01') {
     if (id === 'usr_admin_01') {
       throw new ForbiddenError(
         'Primary System Administrator cannot be deleted.',
@@ -351,7 +364,7 @@ export class UsersService {
     }
 
     invalidateUserSessionsCache(String(id));
-    await this.repository.deleteUser(id);
+    await this.repository.deleteUserWithAudit(id, existing.email, actorUserId);
 
     return { message: 'User account permanently deleted from database.' };
   }
@@ -449,7 +462,13 @@ export class UsersService {
         parentEmail || `${fName.toLowerCase()}.${lName.toLowerCase() || 'parent'}@gmail.com`;
       const tempHash = await bcrypt.hash('Parent@LPF2026!', 10);
 
-      await this.repository.createManualParent(actualParentId, fName, lName, email, tempHash);
+      actualParentId = await this.repository.createManualParent(
+        actualParentId,
+        fName,
+        lName,
+        email,
+        tempHash
+      );
     }
 
     const studentsToLink: string[] = Array.isArray(studentIds)

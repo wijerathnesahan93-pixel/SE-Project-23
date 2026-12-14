@@ -73,7 +73,15 @@ export class ParentService {
         date: row.date,
         dateFormatted,
         session: 'Regular Morning Session',
-        checkInTime: row.status === 'PRESENT' ? '07:41 AM' : '--:--',
+        checkInTime:
+          row.status === 'PRESENT'
+            ? row.recorded_at
+              ? new Date(row.recorded_at).toLocaleTimeString('en-US', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'Recorded'
+            : '--:--',
         terminalLocation:
           row.remarks ||
           (row.status === 'PRESENT' ? 'Main Gate Turnstile 01' : defaultAbsentLocation),
@@ -119,7 +127,7 @@ export class ParentService {
       className: sUser.class_name,
       levelName: sUser.level_name,
       cambridgeStage: sUser.cambridge_stage,
-      rfidCardUid: sUser.rfid_card_uid || '8849-2041-A',
+      rfidCardUid: sUser.rfid_card_uid || 'NOT_MAPPED',
       isActive: !!sUser.is_active,
     };
 
@@ -237,7 +245,7 @@ export class ParentService {
           tierLabel: `${topicTierInfo.tier} (${topicAvgPct}%)`,
           color: topicTierInfo.color,
         },
-        assessmentsCount: Number(row.assessments_count) || 2,
+        assessmentsCount: Number(row.assessments_count) || 0,
       };
     });
 
@@ -258,8 +266,10 @@ export class ParentService {
     );
 
     const coursework = data.coursework.map((row: any) => {
-      const pct = Number(row.final_percentage) || 0;
-      const tierInfo = getDiagnosticTier(pct);
+      const isGraded = row.status === 'GRADED' && row.final_percentage !== null;
+      const pct = isGraded ? Number(row.final_percentage) || 0 : null;
+      const tierInfo = pct !== null ? getDiagnosticTier(pct) : null;
+      const awarded = isGraded && row.final_score !== null ? Number(row.final_score) : null;
 
       return {
         id: row.submission_id,
@@ -270,14 +280,23 @@ export class ParentService {
         topicName: row.topic_name || 'Curriculum Syllabus Unit',
         assignmentType: row.assignment_type,
         maxMark: Number(row.max_mark),
-        awardedScore: Number(row.final_score),
+        deadline: row.deadline || null,
+        awardedScore: awarded,
         percentage: pct,
-        scoreFormatted: `${Number(row.final_score).toFixed(0)} / ${Number(row.max_mark).toFixed(0)}`,
-        percentageFormatted: `${pct.toFixed(1)}%`,
-        diagnosticTier: tierInfo.label,
-        tierCategory: tierInfo.tier,
+        scoreFormatted:
+          awarded !== null ? `${awarded.toFixed(0)} / ${Number(row.max_mark).toFixed(0)}` : 'Pending',
+        percentageFormatted: pct !== null ? `${pct.toFixed(1)}%` : row.status,
+        diagnosticTier: tierInfo ? tierInfo.label : row.status,
+        tierCategory: tierInfo ? tierInfo.tier : 'Pending',
         teacherFeedback:
-          row.final_feedback || 'Submission successfully assessed against Cambridge rubric.',
+          row.final_feedback ||
+          (isGraded
+            ? 'Submission successfully assessed against Cambridge rubric.'
+            : row.status === 'SUBMITTED'
+              ? 'Submitted — awaiting teacher evaluation.'
+              : row.status === 'OVERDUE'
+                ? 'Submission deadline passed without submission.'
+                : 'Assignment pending submission.'),
         teacherName: row.teacher_name,
         facultyId: row.faculty_id,
         gradedAt: row.graded_at,

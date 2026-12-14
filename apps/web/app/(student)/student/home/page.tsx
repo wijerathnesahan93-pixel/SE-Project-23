@@ -112,6 +112,8 @@ export default function StudentHomePage() {
               email: d.studentProfile.email,
               initials: d.studentProfile.initials,
               studentCode: d.studentProfile.studentCode,
+              academicLevel: d.studentProfile.academicLevel,
+              academicGroup: d.studentProfile.academicGroup,
             });
           }
         }
@@ -141,6 +143,28 @@ export default function StudentHomePage() {
       />
 
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+        {(student.academicGroup || student.academicLevel) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 bg-white border border-[#EAE7F0] rounded-2xl shadow-2xs">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-bold text-[#1F2937]">{student.fullName}</span>
+              <span className="text-gray-300">•</span>
+              <span className="font-mono text-[#7655C9] font-semibold">{student.studentCode}</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              {student.academicLevel && (
+                <span className="px-2.5 py-1 rounded-full bg-[#F4F0FF] text-[#7655C9] font-bold">
+                  {student.academicLevel}
+                </span>
+              )}
+              {student.academicGroup && (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                  {student.academicGroup}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Main Clean Subjects Card Container - 1:1 Figma Design */}
         <div className="bg-white border border-[#EAE7F0] rounded-3xl p-6 sm:p-8 shadow-2xs">
           {isLoading ? (

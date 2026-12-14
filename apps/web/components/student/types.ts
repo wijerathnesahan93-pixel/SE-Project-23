@@ -7,6 +7,7 @@ export interface StudentProfile {
   initials: string;
   studentCode: string;
   academicGroup?: string;
+  academicLevel?: string;
   avatarBg?: string;
   avatarColor?: string;
 }

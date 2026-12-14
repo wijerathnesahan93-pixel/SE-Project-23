@@ -74,6 +74,25 @@ export class AuthRepository {
     );
   }
 
+  async logAuthAudit(params: {
+    userId: string;
+    action: 'LOGIN_SUCCESS' | 'LOGOUT';
+    ipAddress?: string;
+  }): Promise<void> {
+    try {
+      await query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, ip_address)
+         VALUES ($1, $2, $3, 'users', $2, $4)`,
+        [
+          `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          params.userId,
+          params.action,
+          params.ipAddress || null,
+        ]
+      );
+    } catch {}
+  }
+
   async findCurrentTermForStudent(studentId: string): Promise<CurrentTermRow | null> {
     const res = await query(
       `

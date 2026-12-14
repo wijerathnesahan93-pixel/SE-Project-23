@@ -80,14 +80,49 @@ export class StudentAnalyticsRepository {
       ),
       query(
         `
-          SELECT 
-            t.id as topic_id, t.name as topic_name, s.name as subject_name,
-            ROUND(AVG(sub.final_percentage))::int as avg_percentage
-          FROM submissions sub
-          JOIN assignments a ON a.id = sub.assignment_id
-          JOIN topics t ON t.id = a.topic_id
-          JOIN subjects s ON s.id = a.subject_id
-          WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+          WITH topic_evidence AS (
+            -- Per-question topic percentages for MCQ submissions (US-053)
+            SELECT
+              COALESCE(mq.topic_id, a.topic_id) AS topic_id,
+              a.subject_id,
+              sub.id AS submission_id,
+              ROUND(
+                (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
+                / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
+                2
+              ) AS topic_pct
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+            JOIN mcq_questions mq ON mq.id = msa.question_id
+            WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'MCQ'
+            GROUP BY COALESCE(mq.topic_id, a.topic_id), a.subject_id, sub.id
+
+            UNION ALL
+
+            -- Essay/File submissions & legacy MCQ submissions without answer rows
+            SELECT
+              a.topic_id,
+              a.subject_id,
+              sub.id AS submission_id,
+              sub.final_percentage AS topic_pct
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            WHERE sub.student_id = $1
+              AND sub.status = 'GRADED'
+              AND (
+                a.assignment_type <> 'MCQ'
+                OR NOT EXISTS (
+                  SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
+                )
+              )
+          )
+          SELECT
+            t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
+            ROUND(AVG(te.topic_pct))::int AS avg_percentage
+          FROM topic_evidence te
+          JOIN topics t ON t.id = te.topic_id
+          JOIN subjects s ON s.id = te.subject_id
           GROUP BY t.id, t.name, s.name
           ORDER BY avg_percentage ASC
         `,
@@ -135,7 +170,26 @@ export class StudentAnalyticsRepository {
     return subjRes.rows;
   }
 
-  async fetchAttendanceData(studentId: string, year: number, month: number) {
+  async fetchAttendanceData(studentId: string, year: number, month: number, termId?: string) {
+    const termsRes = await query(
+      `
+        SELECT at.id, at.name, at.start_date, at.end_date, at.is_current_session
+        FROM academic_terms at
+        WHERE at.academic_group_id IN (
+          SELECT sga.academic_group_id FROM student_group_assignments sga WHERE sga.student_id = $1 AND sga.is_active = true
+        ) OR at.academic_group_id IS NULL
+        ORDER BY at.is_current_session DESC, at.start_date DESC
+      `,
+      [studentId]
+    );
+    const terms = termsRes.rows;
+    const selectedTerm =
+      termId === 'ALL'
+        ? null
+        : terms.find((t: any) => t.id === termId) ||
+          terms.find((t: any) => t.is_current_session) ||
+          null;
+
     const [records, summaryRes, studentBadgeRes] = await Promise.all([
       query(
         `
@@ -154,12 +208,15 @@ export class StudentAnalyticsRepository {
           SELECT 
             COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
             COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
-            COUNT(*) FILTER (WHERE status = 'UNEXCUSED')::int as unexcused_count,
+            COUNT(*) FILTER (WHERE status = 'UNEXCUSED' OR status = 'ABSENT')::int as unexcused_count,
+            COUNT(*) FILTER (WHERE status = 'ABSENT')::int as absent_count,
             COUNT(*)::int as total_records
           FROM attendance_records
           WHERE student_id = $1
+            AND ($2::date IS NULL OR date >= $2::date)
+            AND ($3::date IS NULL OR date <= $3::date)
         `,
-        [studentId]
+        [studentId, selectedTerm?.start_date || null, selectedTerm?.end_date || null]
       ),
       query(
         `
@@ -184,6 +241,8 @@ export class StudentAnalyticsRepository {
       records: records.rows,
       summary: summaryRes.rows[0] || null,
       studentBadge: studentBadgeRes.rows[0] || null,
+      terms,
+      selectedTermId: selectedTerm ? selectedTerm.id : 'ALL',
     };
   }
 
@@ -362,15 +421,48 @@ export class StudentAnalyticsRepository {
       await Promise.all([
         query(
           `
-            SELECT 
-              t.id as topic_id, t.name as topic_name, s.name as subject_name,
-              ROUND(AVG(sub.final_percentage))::int as percentage,
-              COUNT(sub.id)::int as assessments_count
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            JOIN topics t ON t.id = a.topic_id
-            JOIN subjects s ON s.id = a.subject_id
-            WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+            WITH topic_evidence AS (
+              SELECT
+                COALESCE(mq.topic_id, a.topic_id) AS topic_id,
+                a.subject_id,
+                sub.id AS submission_id,
+                ROUND(
+                  (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
+                  / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
+                  2
+                ) AS topic_pct
+              FROM submissions sub
+              JOIN assignments a ON a.id = sub.assignment_id
+              JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+              JOIN mcq_questions mq ON mq.id = msa.question_id
+              WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'MCQ'
+              GROUP BY COALESCE(mq.topic_id, a.topic_id), a.subject_id, sub.id
+
+              UNION ALL
+
+              SELECT
+                a.topic_id,
+                a.subject_id,
+                sub.id AS submission_id,
+                sub.final_percentage AS topic_pct
+              FROM submissions sub
+              JOIN assignments a ON a.id = sub.assignment_id
+              WHERE sub.student_id = $1
+                AND sub.status = 'GRADED'
+                AND (
+                  a.assignment_type <> 'MCQ'
+                  OR NOT EXISTS (
+                    SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
+                  )
+                )
+            )
+            SELECT
+              t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
+              ROUND(AVG(te.topic_pct))::int AS percentage,
+              COUNT(DISTINCT te.submission_id)::int AS assessments_count
+            FROM topic_evidence te
+            JOIN topics t ON t.id = te.topic_id
+            JOIN subjects s ON s.id = te.subject_id
             GROUP BY t.id, t.name, s.name
             ORDER BY percentage ASC
           `,

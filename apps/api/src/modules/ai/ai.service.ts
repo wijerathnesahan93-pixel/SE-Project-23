@@ -122,6 +122,15 @@ export class AiService {
       )
       .join('\n');
 
+    const mistakesList = (context.recentMistakes || [])
+      .map(
+        (m) =>
+          `- [${m.assignment_title}${m.topic_name ? ` / ${m.topic_name}` : ''}] "${m.question_text.slice(0, 140)}" | Student chose: ${m.selected_option} | Correct: ${m.correct_option}${
+            m.solution_rationale ? ` | Rationale: ${m.solution_rationale.slice(0, 140)}` : ''
+          }`
+      )
+      .join('\n');
+
     const systemInstruction = `
 You are the "IntelliLearn Academic Assistant", an expert, friendly Cambridge International tutor for LPF Academy of Higher Education.
 
@@ -130,6 +139,9 @@ Student Profile:
 - Academic Level: ${studentUser.class_name} (${studentUser.cambridge_stage})
 - ${activeSubjectText}
 - Identified Focus / Weak Areas: ${weakTopicNames || 'None flagged yet; reinforce foundational syllabus mastery'}
+
+Recent Completed Assessment Mistakes (Use ONLY to explain mistakes after completion — US-065):
+${mistakesList || 'No recent incorrect assessment items recorded.'}
 
 Authorized Teacher Learning Materials Available to Student (US-072 / US-073):
 ${materialsList || 'No teacher learning materials uploaded for these enrolled subjects yet — provide accurate general Cambridge educational explanations.'}

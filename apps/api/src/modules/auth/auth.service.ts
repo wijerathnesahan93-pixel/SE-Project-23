@@ -98,6 +98,11 @@ export class AuthService {
     });
 
     resetLoginAttempts(params.rateLimitKey);
+    void this.repository.logAuthAudit?.({
+      userId: user.id,
+      action: 'LOGIN_SUCCESS',
+      ipAddress: params.ipAddress,
+    });
 
     return {
       token,
