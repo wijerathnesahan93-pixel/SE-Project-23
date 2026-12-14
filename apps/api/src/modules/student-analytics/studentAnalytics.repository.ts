@@ -232,8 +232,12 @@ export class StudentAnalyticsRepository {
     return savedReportRes.rows[0] || null;
   }
 
-  async fetchDynamicReportInputs(studentId: string, groupId: string | null) {
-    const [enrolledSubjRes, courseworkRes, attRes] = await Promise.all([
+  async fetchDynamicReportInputs(
+    studentId: string,
+    groupId: string | null,
+    termId: string | null = null
+  ) {
+    const [enrolledSubjRes, courseworkRes, physicalRes, attRes] = await Promise.all([
       query(
         `
           SELECT DISTINCT s.id, s.name, s.code, COALESCE(s.credit_hours, 4) as credit_hours,
@@ -253,10 +257,21 @@ export class StudentAnalyticsRepository {
                  COUNT(sub.id)::int as assessments_count
           FROM submissions sub
           JOIN assignments a ON a.id = sub.assignment_id
-          WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+          WHERE sub.student_id = $1
+            AND sub.status = 'GRADED'
+            AND ($2::varchar IS NULL OR a.academic_term_id = $2)
           GROUP BY a.subject_id
         `,
-        [studentId]
+        [studentId, termId]
+      ),
+      query(
+        `
+          SELECT pem.subject_id, pem.percentage::numeric as exam_percentage
+          FROM physical_exam_marks pem
+          WHERE pem.student_id = $1
+            AND ($2::varchar IS NULL OR pem.academic_term_id = $2)
+        `,
+        [studentId, termId]
       ),
       query(
         `
@@ -274,6 +289,7 @@ export class StudentAnalyticsRepository {
     return {
       enrolledSubjects: enrolledSubjRes.rows,
       coursework: courseworkRes.rows,
+      physicalExams: physicalRes.rows,
       attendance: attRes.rows[0] || null,
     };
   }

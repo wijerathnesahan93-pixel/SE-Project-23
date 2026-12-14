@@ -85,43 +85,53 @@ export class TeacherMaterialsController extends BaseController {
   });
 
   public createTopic = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.createTopic(req.body));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.createTopic(teacherId, req.user?.role, req.body));
   });
 
   public createSubtopic = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.createSubtopic(req.body));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.createSubtopic(teacherId, req.user?.role, req.body));
   });
 
   public updateTopic = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.updateTopic(String(req.params.id), req.body));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.updateTopic(String(req.params.id), teacherId, req.user?.role, req.body));
   });
 
   public assignTopicWeek = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.assignTopicWeek(String(req.params.id), req.body));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.assignTopicWeek(String(req.params.id), teacherId, req.user?.role, req.body));
   });
 
   public deleteTopic = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.deleteTopic(String(req.params.id)));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.deleteTopic(String(req.params.id), teacherId, req.user?.role));
   });
 
   public updateSubtopic = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.updateSubtopic(String(req.params.id), req.body));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.updateSubtopic(String(req.params.id), teacherId, req.user?.role, req.body));
   });
 
   public deleteSubtopic = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.deleteSubtopic(String(req.params.id)));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.deleteSubtopic(String(req.params.id), teacherId, req.user?.role));
   });
 
   public updateMaterial = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.updateMaterial(String(req.params.id), req.body));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.updateMaterial(String(req.params.id), teacherId, req.user?.role, req.body));
   });
 
   public deleteMaterial = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.deleteMaterial(String(req.params.id)));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.deleteMaterial(String(req.params.id), teacherId, req.user?.role));
   });
 
   public deleteMaterialFile = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.deleteMaterialFile(String(req.params.fileId)));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.deleteMaterialFile(String(req.params.fileId), teacherId, req.user?.role));
   });
 }
 

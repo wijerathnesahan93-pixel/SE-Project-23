@@ -135,7 +135,11 @@ export class TeacherAssignmentsService {
     return items;
   }
 
-  async createAssignment(teacherId: string, body: Record<string, any>) {
+  async createAssignment(
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
     const {
       title,
       subjectId,
@@ -155,6 +159,19 @@ export class TeacherAssignmentsService {
         'Title, subject, and target class are required.',
         'VALIDATION_ERROR'
       );
+    }
+
+    if (requesterRole !== USER_ROLES.ADMIN) {
+      const isAssigned = await this.repository.isTeacherAssignedTo(
+        teacherId,
+        subjectId,
+        academicGroupId
+      );
+      if (!isAssigned) {
+        throw new ForbiddenError(
+          'You are not assigned to teach this subject for the selected academic group.'
+        );
+      }
     }
 
     const termId = await this.repository.findCurrentTermIdForGroup(academicGroupId);
@@ -220,7 +237,19 @@ export class TeacherAssignmentsService {
     };
   }
 
-  async getAssignment(id: string) {
+  async getAssignment(id: string, teacherId: string, requesterRole: string | undefined) {
+    const asg = await this.repository.findAssignmentAuthMeta(id);
+    if (!asg) {
+      throw new NotFoundError('Assignment not found.');
+    }
+
+    await this.assertTeacherAuthorizedForAssignment(
+      asg,
+      teacherId,
+      requesterRole,
+      'You are not authorized to access this assignment.'
+    );
+
     const res = await this.repository.getAssignmentDetail(id);
     if (!res) {
       throw new NotFoundError('Assignment not found.');
@@ -297,7 +326,19 @@ export class TeacherAssignmentsService {
     return { message: 'Assignment deleted successfully.' };
   }
 
-  async getQuestions(assignmentId: string) {
+  async getQuestions(assignmentId: string, teacherId: string, requesterRole: string | undefined) {
+    const asg = await this.repository.findAssignmentAuthMeta(assignmentId);
+    if (!asg) {
+      throw new NotFoundError('Assignment not found.');
+    }
+
+    await this.assertTeacherAuthorizedForAssignment(
+      asg,
+      teacherId,
+      requesterRole,
+      'You are not authorized to access questions for this assignment.'
+    );
+
     const rows = await this.repository.getMcqQuestions(assignmentId);
     return rows.map((q: any) => ({
       id: q.id,
@@ -366,8 +407,22 @@ export class TeacherAssignmentsService {
 
   async getSubmissions(
     assignmentId: string,
+    teacherId: string,
+    requesterRole: string | undefined,
     filters: { search?: string; status?: string }
   ) {
+    const asg = await this.repository.findAssignmentAuthMeta(assignmentId);
+    if (!asg) {
+      throw new NotFoundError('Assignment not found.');
+    }
+
+    await this.assertTeacherAuthorizedForAssignment(
+      asg,
+      teacherId,
+      requesterRole,
+      'You are not authorized to view submissions for this assignment.'
+    );
+
     const { submissions, verBySub, filesByVer } =
       await this.repository.getSubmissionsWithFiles(assignmentId);
 
@@ -430,7 +485,24 @@ export class TeacherAssignmentsService {
     return items;
   }
 
-  async resolveSubmissionDownload(assignmentId: string, subId: string) {
+  async resolveSubmissionDownload(
+    assignmentId: string,
+    subId: string,
+    teacherId: string,
+    requesterRole: string | undefined
+  ) {
+    const asg = await this.repository.findAssignmentAuthMeta(assignmentId);
+    if (!asg) {
+      throw new NotFoundError('Assignment not found.');
+    }
+
+    await this.assertTeacherAuthorizedForAssignment(
+      asg,
+      teacherId,
+      requesterRole,
+      'You are not authorized to download submissions for this assignment.'
+    );
+
     const normalizedId = String(assignmentId || '').replace(/^asq_/, 'asg_');
     const info = await this.repository.getSubmissionDownloadInfo(subId);
 
@@ -534,14 +606,33 @@ export class TeacherAssignmentsService {
     };
   }
 
-  async getAnalytics(assignmentId: string) {
-    const { questions, submissions } = await this.repository.getMcqAnalyticsData(assignmentId);
+  async getAnalytics(assignmentId: string, teacherId: string, requesterRole: string | undefined) {
+    const asg = await this.repository.findAssignmentAuthMeta(assignmentId);
+    if (!asg) {
+      throw new NotFoundError('Assignment not found.');
+    }
+
+    await this.assertTeacherAuthorizedForAssignment(
+      asg,
+      teacherId,
+      requesterRole,
+      'You are not authorized to view analytics for this assignment.'
+    );
+
+    const { questions, submissions, answers } = await this.repository.getMcqAnalyticsData(assignmentId);
 
     const attempts = submissions.map((sub: any) => {
       const score = parseFloat(sub.final_score) || 0;
+      const totalQ = questions.length || 1;
       const percentage =
-        parseFloat(sub.final_percentage) || (score / (questions.length || 15)) * 100;
+        sub.final_percentage !== null && sub.final_percentage !== undefined
+          ? parseFloat(sub.final_percentage)
+          : (score / totalQ) * 100;
       const tierInfo = getDiagnosticTier(percentage);
+      const startMs = sub.created_at ? new Date(sub.created_at).getTime() : 0;
+      const endMs = sub.updated_at ? new Date(sub.updated_at).getTime() : startMs;
+      const durationMinutes =
+        startMs && endMs >= startMs ? Math.max(1, Math.round((endMs - startMs) / 60000)) : 1;
 
       return {
         id: sub.submission_id,
@@ -551,17 +642,23 @@ export class TeacherAssignmentsService {
           initials: `${sub.first_name[0] || 'S'}${sub.last_name[0] || 'T'}`.toUpperCase(),
           studentCode: `[LPF-ST-${sub.student_id.slice(-4).toUpperCase()}]`,
         },
-        submittedAt: sub.created_at,
-        durationMinutes: 20 + Math.floor(Math.random() * 12),
-        score: `${score} / ${questions.length || 15}`,
+        submittedAt: sub.updated_at || sub.created_at,
+        durationMinutes,
+        score: `${score} / ${questions.length || 0}`,
         percentage: parseFloat(percentage.toFixed(1)),
         diagnosticTier: tierInfo.label,
         tierColor: tierInfo.color,
       };
     });
 
-    const hasAttempts = attempts.length > 0;
-    const questionAnalytics = questions.map((q: any, idx: number) => {
+    const answersByQuestion = new Map<string, any[]>();
+    for (const ans of answers || []) {
+      const list = answersByQuestion.get(ans.mcq_question_id) || [];
+      list.push(ans);
+      answersByQuestion.set(ans.mcq_question_id, list);
+    }
+
+    const questionAnalytics = questions.map((q: any) => {
       const qTitle =
         q.title ||
         (q.question_text
@@ -570,7 +667,8 @@ export class TeacherAssignmentsService {
             : q.question_text
           : `Question ${q.sort_order}`);
 
-      if (!hasAttempts) {
+      const qAnswers = answersByQuestion.get(q.id) || [];
+      if (qAnswers.length === 0) {
         return {
           questionId: q.id,
           questionNumber: `Q${String(q.sort_order).padStart(2, '0')}`,
@@ -582,15 +680,29 @@ export class TeacherAssignmentsService {
         };
       }
 
-      const successRate = Math.min(95, Math.max(35, 40 + ((idx * 7) % 55)));
-      let statusComment = 'High mastery demonstrated';
+      const correctCount = qAnswers.filter((a: any) => a.is_correct).length;
+      const successRate = (correctCount / qAnswers.length) * 100;
+
+      const wrongCounts: Record<string, number> = {};
+      for (const a of qAnswers) {
+        if (!a.is_correct && a.selected_option) {
+          wrongCounts[a.selected_option] = (wrongCounts[a.selected_option] || 0) + 1;
+        }
+      }
+      const topWrong = Object.entries(wrongCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+      let statusComment = `High mastery (${correctCount}/${qAnswers.length} correct)`;
       let barColor = 'green';
 
-      if (successRate < 45) {
-        statusComment = 'Highest error rate • Most chose Option C';
+      if (successRate < 50) {
+        statusComment = topWrong
+          ? `Highest error rate • Most chose Option ${topWrong}`
+          : `Low mastery (${correctCount}/${qAnswers.length} correct)`;
         barColor = 'red';
-      } else if (successRate < 65) {
-        statusComment = 'Moderate error rate • Incorrect answers logged';
+      } else if (successRate < 75) {
+        statusComment = topWrong
+          ? `Moderate error rate • Common distractor: Option ${topWrong}`
+          : `Moderate mastery (${correctCount}/${qAnswers.length} correct)`;
         barColor = 'amber';
       }
 
@@ -598,7 +710,7 @@ export class TeacherAssignmentsService {
         questionId: q.id,
         questionNumber: `Q${String(q.sort_order).padStart(2, '0')}`,
         title: qTitle,
-        questionSnippet: `${q.question_text.slice(0, 40)}...`,
+        questionSnippet: q.question_text ? `${q.question_text.slice(0, 40)}...` : '',
         successRatePercentage: parseFloat(successRate.toFixed(1)),
         barColor,
         statusComment,

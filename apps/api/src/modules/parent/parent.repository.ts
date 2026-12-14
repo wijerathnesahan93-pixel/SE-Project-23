@@ -329,7 +329,7 @@ export class ParentRepository {
             at.name as term_name
           FROM term_reports tr
           JOIN academic_terms at ON at.id = tr.academic_term_id
-          WHERE tr.student_id = $1
+          WHERE tr.student_id = $1 AND tr.status = 'RELEASED'
           ORDER BY tr.released_at DESC NULLS LAST, tr.generated_at DESC
         `,
         [studentId]

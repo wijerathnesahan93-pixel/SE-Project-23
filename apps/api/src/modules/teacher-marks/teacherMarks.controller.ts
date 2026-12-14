@@ -17,18 +17,22 @@ export class TeacherMarksController extends BaseController {
       string,
       string | undefined
     >;
-    const data = await this.service.getPerformanceDiagnostics(teacherId, {
-      academicGroupId,
-      subjectId,
-      diagnosticStatus,
-      search,
-    });
+    const data = await this.service.getPerformanceDiagnostics(
+      teacherId,
+      req.user?.role,
+      {
+        academicGroupId,
+        subjectId,
+        diagnosticStatus,
+        search,
+      }
+    );
     this.ok(res, data);
   });
 
   public getMarksMeta = this.handle(async (req: Request, res: Response): Promise<void> => {
     const teacherId = await resolveTeacherId(req);
-    const data = await this.service.getMarksMeta(teacherId);
+    const data = await this.service.getMarksMeta(teacherId, req.user?.role);
     this.ok(res, data);
   });
 
@@ -38,20 +42,24 @@ export class TeacherMarksController extends BaseController {
       string,
       string | undefined
     >;
-    const data = await this.service.getPhysicalMarks(teacherId, {
-      yearId,
-      termId,
-      groupId,
-      subjectId,
-      status,
-      search,
-    });
+    const data = await this.service.getPhysicalMarks(
+      teacherId,
+      req.user?.role,
+      {
+        yearId,
+        termId,
+        groupId,
+        subjectId,
+        status,
+        search,
+      }
+    );
     this.ok(res, data);
   });
 
   public savePhysicalMarks = this.handle(async (req: Request, res: Response): Promise<void> => {
     const teacherId = await resolveTeacherId(req);
-    const data = await this.service.savePhysicalMarks(teacherId, req.body);
+    const data = await this.service.savePhysicalMarks(teacherId, req.user?.role, req.body);
     this.ok(res, data);
   });
 }

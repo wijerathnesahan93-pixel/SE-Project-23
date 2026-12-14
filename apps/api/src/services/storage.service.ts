@@ -1,7 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { BadRequestError } from '../core/AppError';
 
 export type StorageBucket = 'coursework' | 'materials' | 'subjects';
+
+const MAX_UPLOAD_BYTES = 52428800; // 50 MB
+
+const ALLOWED_EXTENSIONS_BY_BUCKET: Record<StorageBucket, Set<string>> = {
+  materials: new Set([
+    '.pdf',
+    '.doc',
+    '.docx',
+    '.ppt',
+    '.pptx',
+    '.xls',
+    '.xlsx',
+    '.txt',
+    '.csv',
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.webp',
+    '.gif',
+    '.zip',
+    '.mp4',
+    '.mp3',
+  ]),
+  coursework: new Set([
+    '.pdf',
+    '.doc',
+    '.docx',
+    '.txt',
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.zip',
+  ]),
+  subjects: new Set(['.png', '.jpg', '.jpeg', '.webp']),
+};
 
 /**
  * Decoupled Object/File Storage Service (GAP-01 Remediation).
@@ -39,6 +75,39 @@ export class StorageService {
   public sanitizeFileName(rawName: string): string {
     const base = path.basename(String(rawName || 'file'));
     return base.replace(/\.\.+/g, '_').replace(/[^a-zA-Z0-9._\-]/g, '_');
+  }
+
+  public validateUploadFile(params: {
+    bucket: StorageBucket;
+    fileName: string;
+    reportedSizeBytes?: number;
+    base64Data?: string;
+  }): { fileName: string; sizeBytes: number } {
+    const cleanName = this.sanitizeFileName(params.fileName);
+    const ext = path.extname(cleanName).toLowerCase();
+    const allowed = ALLOWED_EXTENSIONS_BY_BUCKET[params.bucket];
+
+    if (!ext || !allowed.has(ext)) {
+      throw new BadRequestError(
+        `File type '${ext || 'unknown'}' is not permitted for ${params.bucket}.`,
+        'INVALID_FILE_TYPE'
+      );
+    }
+
+    let decodedSize = Number(params.reportedSizeBytes) || 0;
+    if (params.base64Data) {
+      const cleanBase64 = params.base64Data.replace(/^data:[^;]+;base64,/, '');
+      decodedSize = Buffer.byteLength(cleanBase64, 'base64');
+    }
+
+    if (decodedSize > MAX_UPLOAD_BYTES) {
+      throw new BadRequestError(
+        'File size exceeds the maximum 50 MB limit.',
+        'FILE_TOO_LARGE'
+      );
+    }
+
+    return { fileName: cleanName, sizeBytes: Math.max(1, decodedSize || 1024) };
   }
 
   public async saveBase64File(

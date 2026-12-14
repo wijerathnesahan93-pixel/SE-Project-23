@@ -515,7 +515,7 @@ export class TeacherAssignmentsRepository {
   }
 
   async getMcqAnalyticsData(assignmentId: string) {
-    const [qRes, subsRes] = await Promise.all([
+    const [qRes, subsRes, ansRes] = await Promise.all([
       query(
         `
           SELECT id, title, question_text, sort_order, option_a, option_b, option_c, option_d, correct_option
@@ -528,17 +528,26 @@ export class TeacherAssignmentsRepository {
       query(
         `
           SELECT 
-            s.id as submission_id, s.final_score, s.final_percentage, s.created_at,
+            s.id as submission_id, s.final_score, s.final_percentage, s.created_at, s.updated_at,
             u.id as student_id, u.first_name, u.last_name
           FROM submissions s
           JOIN users u ON s.student_id = u.id
-          WHERE s.assignment_id = $1
+          WHERE s.assignment_id = $1 AND s.status = 'GRADED'
+        `,
+        [assignmentId]
+      ),
+      query(
+        `
+          SELECT msa.question_id as mcq_question_id, msa.selected_option, msa.is_correct
+          FROM mcq_submission_answers msa
+          JOIN submissions s ON msa.submission_id = s.id
+          WHERE s.assignment_id = $1 AND s.status = 'GRADED'
         `,
         [assignmentId]
       ),
     ]);
 
-    return { questions: qRes.rows, submissions: subsRes.rows };
+    return { questions: qRes.rows, submissions: subsRes.rows, answers: ansRes.rows };
   }
 }
 

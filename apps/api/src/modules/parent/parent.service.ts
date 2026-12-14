@@ -379,41 +379,21 @@ export class ParentService {
                 month: 'long',
                 year: 'numeric',
               })
-            : 'Pending Examination Period'),
+            : 'Pending Publication'),
         serialNumber:
           reportData.serialNumber ||
-          `LPF-TR-2026-T1-${String(row.id).slice(-4).toUpperCase()}`,
-        fileSize: '2.4 MB',
-        attendancePercentage: reportData.attendancePercentage || 94.2,
-        overallGrade: reportData.overallGrade || 'A',
-        overallPercentage: reportData.overallPercentage || 82.5,
-        standing: reportData.standing || 'First Class Honours (Distinction)',
-        subjects: reportData.subjects || [
-          { name: 'Combined Mathematics', mark: 52.0, grade: 'C' },
-          { name: 'Information Tech (ICT)', mark: 74.0, grade: 'A' },
-          { name: 'Physics', mark: 44.0, grade: 'S' },
-        ],
+          `LPF-TR-${new Date().getFullYear()}-${String(row.id).slice(-4).toUpperCase()}`,
+        pdfFileUrl: row.pdf_file_url || null,
+        fileSize: reportData.fileSize || null,
+        attendancePercentage:
+          reportData.attendancePercentage !== undefined ? reportData.attendancePercentage : null,
+        overallGrade: reportData.overallGrade || null,
+        overallPercentage:
+          reportData.overallPercentage !== undefined ? reportData.overallPercentage : null,
+        standing: reportData.standing || null,
+        subjects: Array.isArray(reportData.subjects) ? reportData.subjects : [],
       };
     });
-
-    if (reports.length === 1) {
-      reports.push({
-        id: 'tr_term_2_in_progress',
-        title: '2026 Academic Year — Term 2 Report',
-        termName: 'Term 2 (Lent)',
-        status: 'In Progress',
-        isCertified: false,
-        issueDate: 'Expected Official Publication: December 2026',
-        serialNumber: 'Pending Written Examinations',
-        fileSize: '--',
-        attendancePercentage: 92.5,
-        overallGrade: 'Provisional',
-        overallPercentage: 78.4,
-        standing: 'Coursework In-Progress',
-        subjects: [],
-        note: 'Physical written examination marks will be compiled once conducted in late November 2026.',
-      });
-    }
 
     return { student: studentInfo, reports };
   }

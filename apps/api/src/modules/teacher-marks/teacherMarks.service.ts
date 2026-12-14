@@ -1,4 +1,5 @@
-import { BadRequestError } from '../../core/AppError';
+import { USER_ROLES } from '@lpf/shared';
+import { BadRequestError, ForbiddenError } from '../../core/AppError';
 import {
   TeacherMarksRepository,
   teacherMarksRepository,
@@ -12,6 +13,7 @@ export class TeacherMarksService {
 
   async getPerformanceDiagnostics(
     teacherId: string,
+    requesterRole: string | undefined,
     filters: {
       academicGroupId?: string;
       subjectId?: string;
@@ -22,6 +24,25 @@ export class TeacherMarksService {
     const { subjectList, groupList } =
       await this.repository.getAssignedSubjectsAndGroups(teacherId);
 
+    if (
+      requesterRole !== USER_ROLES.ADMIN &&
+      filters.subjectId &&
+      subjectList.length > 0 &&
+      !subjectList.some((s) => s.id === filters.subjectId)
+    ) {
+      throw new ForbiddenError('You are not assigned to view diagnostics for this subject.');
+    }
+
+    if (
+      requesterRole !== USER_ROLES.ADMIN &&
+      filters.academicGroupId &&
+      filters.academicGroupId !== 'all' &&
+      groupList.length > 0 &&
+      !groupList.some((g) => g.id === filters.academicGroupId)
+    ) {
+      throw new ForbiddenError('You are not assigned to view diagnostics for this academic group.');
+    }
+
     const selectedGroup =
       filters.academicGroupId === 'all'
         ? null
@@ -30,11 +51,7 @@ export class TeacherMarksService {
           null;
     const selectedSubject =
       subjectList.find((s) => s.id === filters.subjectId) || subjectList[0] || null;
-    const targetGroupId = selectedGroup
-      ? selectedGroup.id
-      : filters.academicGroupId === 'all'
-        ? null
-        : filters.academicGroupId || null;
+    const targetGroupId = selectedGroup ? selectedGroup.id : null;
 
     let allTopics: any[] = [];
 
@@ -208,12 +225,13 @@ export class TeacherMarksService {
     };
   }
 
-  async getMarksMeta(teacherId: string) {
-    return this.repository.getMarksMeta(teacherId);
+  async getMarksMeta(teacherId: string, requesterRole?: string) {
+    return this.repository.getMarksMeta(teacherId, requesterRole === USER_ROLES.ADMIN);
   }
 
   async getPhysicalMarks(
     teacherId: string,
+    requesterRole: string | undefined,
     filters: {
       yearId?: string;
       termId?: string;
@@ -224,6 +242,22 @@ export class TeacherMarksService {
     }
   ) {
     const resolved = await this.repository.resolveDefaultFilters(teacherId, filters);
+    if (
+      requesterRole !== USER_ROLES.ADMIN &&
+      resolved.targetGroupId &&
+      resolved.targetSubjectId
+    ) {
+      const assigned = await this.repository.isTeacherAssignedTo(
+        teacherId,
+        resolved.targetSubjectId,
+        resolved.targetGroupId
+      );
+      if (!assigned) {
+        throw new ForbiddenError(
+          'You are not assigned to view physical examination marks for this subject and group.'
+        );
+      }
+    }
     if (!resolved.targetGroupId) {
       return {
         students: [],
@@ -334,7 +368,11 @@ export class TeacherMarksService {
     };
   }
 
-  async savePhysicalMarks(teacherId: string, body: Record<string, any>) {
+  async savePhysicalMarks(
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
     const { academicYearId, academicTermId, academicGroupId, subjectId, marks } = body;
 
     if (!academicYearId || !academicTermId || !academicGroupId || !subjectId) {
@@ -342,6 +380,19 @@ export class TeacherMarksService {
         'academicYearId, academicTermId, academicGroupId, and subjectId are required.',
         'MISSING_FIELDS'
       );
+    }
+
+    if (requesterRole !== USER_ROLES.ADMIN) {
+      const assigned = await this.repository.isTeacherAssignedTo(
+        teacherId,
+        subjectId,
+        academicGroupId
+      );
+      if (!assigned) {
+        throw new ForbiddenError(
+          'You are not assigned to enter physical examination marks for this subject and group.'
+        );
+      }
     }
 
     if (!Array.isArray(marks) || marks.length === 0) {

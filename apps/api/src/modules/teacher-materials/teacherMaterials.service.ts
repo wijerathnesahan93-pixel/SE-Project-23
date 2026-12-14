@@ -3,6 +3,7 @@ import {
   BadRequestError,
   ConflictError,
   ForbiddenError,
+  NotFoundError,
 } from '../../core/AppError';
 import { storageService } from '../../services/storage.service';
 import {
@@ -15,6 +16,21 @@ import {
  */
 export class TeacherMaterialsService {
   constructor(private readonly repository: TeacherMaterialsRepository) {}
+
+  private async assertTeacherSubjectAccess(
+    teacherId: string,
+    requesterRole: string | undefined,
+    subjectId: string,
+    errorMessage: string
+  ): Promise<void> {
+    if (requesterRole === USER_ROLES.ADMIN) {
+      return;
+    }
+    const isAssigned = await this.repository.isTeacherAssignedToSubject(teacherId, subjectId);
+    if (!isAssigned) {
+      throw new ForbiddenError(errorMessage);
+    }
+  }
 
   async getDashboard(
     teacherId: string,
@@ -466,11 +482,13 @@ export class TeacherMaterialsService {
 
     for (const file of files) {
       const fileId = `fil_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      const fileName = storageService.sanitizeFileName(String(file.fileName || 'Document.pdf'));
-      const fileSizeBytes = Math.min(
-        52428800,
-        Math.max(1, Number(file.fileSizeBytes) || 1048576)
-      );
+      const rawBase64 = String(file.base64Data || '').trim();
+      const { fileName, sizeBytes: fileSizeBytes } = storageService.validateUploadFile({
+        bucket: 'materials',
+        fileName: String(file.fileName || 'Document.pdf'),
+        reportedSizeBytes: Number(file.fileSizeBytes) || 1048576,
+        base64Data: rawBase64 || undefined,
+      });
       const mimeType = String(file.mimeType || 'application/pdf').replace(
         /[^a-zA-Z0-9\/\-+.]/g,
         ''
@@ -484,7 +502,6 @@ export class TeacherMaterialsService {
       const fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
       const storageKey = `materials/${fileName}`;
 
-      const rawBase64 = String(file.base64Data || '').trim();
       if (rawBase64) {
         await storageService.saveBase64File('materials', fileName, rawBase64);
       }
@@ -522,7 +539,11 @@ export class TeacherMaterialsService {
     };
   }
 
-  async createTopic(body: Record<string, any>) {
+  async createTopic(
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
     const { subjectId, name, weekNumber, academicWeekId } = body;
     if (!subjectId || !name || !String(name).trim()) {
       throw new BadRequestError(
@@ -530,6 +551,14 @@ export class TeacherMaterialsService {
         'VALIDATION_ERROR'
       );
     }
+
+    await this.assertTeacherSubjectAccess(
+      teacherId,
+      requesterRole,
+      subjectId,
+      'You are not assigned to teach this subject.'
+    );
+
     const cleanName = String(name).trim();
     const existing = await this.repository.findTopicByName(subjectId, cleanName);
     if (existing) {
@@ -550,7 +579,11 @@ export class TeacherMaterialsService {
     return { id, subjectId, name: cleanName, message: 'Topic created successfully.' };
   }
 
-  async createSubtopic(body: Record<string, any>) {
+  async createSubtopic(
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
     const { topicId, name } = body;
     if (!topicId || !name || !String(name).trim()) {
       throw new BadRequestError(
@@ -558,6 +591,18 @@ export class TeacherMaterialsService {
         'VALIDATION_ERROR'
       );
     }
+
+    const subjectId = await this.repository.findSubjectIdByTopicId(topicId);
+    if (!subjectId) {
+      throw new NotFoundError('Topic not found.');
+    }
+    await this.assertTeacherSubjectAccess(
+      teacherId,
+      requesterRole,
+      subjectId,
+      'You are not authorized to add subtopics to this subject.'
+    );
+
     const cleanName = String(name).trim();
     const existing = await this.repository.findSubtopicByName(topicId, cleanName);
     if (existing) {
@@ -572,11 +617,28 @@ export class TeacherMaterialsService {
     return { id, topicId, name: cleanName, message: 'Subtopic created successfully.' };
   }
 
-  async updateTopic(id: string, body: Record<string, any>) {
+  async updateTopic(
+    id: string,
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
     const { name, weekNumber, academicWeekId } = body;
     if (!name || !String(name).trim()) {
       throw new BadRequestError('Topic name is required.', 'VALIDATION_ERROR');
     }
+
+    const subjectId = await this.repository.findSubjectIdByTopicId(id);
+    if (!subjectId) {
+      throw new NotFoundError('Topic not found.');
+    }
+    await this.assertTeacherSubjectAccess(
+      teacherId,
+      requesterRole,
+      subjectId,
+      'You are not authorized to update this topic.'
+    );
+
     try {
       await this.repository.updateTopic(
         id,
@@ -596,7 +658,23 @@ export class TeacherMaterialsService {
     }
   }
 
-  async assignTopicWeek(id: string, body: Record<string, any>) {
+  async assignTopicWeek(
+    id: string,
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
+    const subjectId = await this.repository.findSubjectIdByTopicId(id);
+    if (!subjectId) {
+      throw new NotFoundError('Topic not found.');
+    }
+    await this.assertTeacherSubjectAccess(
+      teacherId,
+      requesterRole,
+      subjectId,
+      'You are not authorized to assign academic weeks for this topic.'
+    );
+
     const { weekNumber, academicWeekId } = body;
     await this.repository.assignTopicWeek(
       id,
@@ -606,30 +684,88 @@ export class TeacherMaterialsService {
     return { message: 'Topic academic week assigned successfully.' };
   }
 
-  async deleteTopic(id: string) {
+  async deleteTopic(id: string, teacherId: string, requesterRole: string | undefined) {
+    const subjectId = await this.repository.findSubjectIdByTopicId(id);
+    if (!subjectId) {
+      throw new NotFoundError('Topic not found.');
+    }
+    await this.assertTeacherSubjectAccess(
+      teacherId,
+      requesterRole,
+      subjectId,
+      'You are not authorized to delete this topic.'
+    );
+
     await this.repository.deleteTopic(id);
     return { message: 'Topic deleted successfully.' };
   }
 
-  async updateSubtopic(id: string, body: Record<string, any>) {
+  async updateSubtopic(
+    id: string,
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
     const { name } = body;
     if (!name || !String(name).trim()) {
       throw new BadRequestError('Subtopic name is required.', 'VALIDATION_ERROR');
     }
+
+    const subjectId = await this.repository.findSubjectIdBySubtopicId(id);
+    if (!subjectId) {
+      throw new NotFoundError('Subtopic not found.');
+    }
+    await this.assertTeacherSubjectAccess(
+      teacherId,
+      requesterRole,
+      subjectId,
+      'You are not authorized to update this subtopic.'
+    );
+
     await this.repository.updateSubtopic(id, String(name).trim());
     return { id, name: String(name).trim(), message: 'Subtopic updated successfully.' };
   }
 
-  async deleteSubtopic(id: string) {
+  async deleteSubtopic(id: string, teacherId: string, requesterRole: string | undefined) {
+    const subjectId = await this.repository.findSubjectIdBySubtopicId(id);
+    if (!subjectId) {
+      throw new NotFoundError('Subtopic not found.');
+    }
+    await this.assertTeacherSubjectAccess(
+      teacherId,
+      requesterRole,
+      subjectId,
+      'You are not authorized to delete this subtopic.'
+    );
+
     await this.repository.deleteSubtopic(id);
     return { message: 'Subtopic deleted successfully.' };
   }
 
-  async updateMaterial(id: string, body: Record<string, any>) {
+  async updateMaterial(
+    id: string,
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, any>
+  ) {
     const { title, description } = body;
     if (!title || !String(title).trim()) {
       throw new BadRequestError('Material title is required.', 'VALIDATION_ERROR');
     }
+
+    const meta = await this.repository.findMaterialAuthMeta(id);
+    if (!meta) {
+      throw new NotFoundError('Learning material not found.');
+    }
+    if (requesterRole !== USER_ROLES.ADMIN && meta.uploaded_by !== teacherId) {
+      await this.assertTeacherSubjectAccess(
+        teacherId,
+        requesterRole,
+        meta.subject_id,
+        'You are not authorized to modify this learning material.'
+      );
+    }
+
     await this.repository.updateMaterial(
       id,
       String(title).trim(),
@@ -643,12 +779,38 @@ export class TeacherMaterialsService {
     };
   }
 
-  async deleteMaterial(id: string) {
+  async deleteMaterial(id: string, teacherId: string, requesterRole: string | undefined) {
+    const meta = await this.repository.findMaterialAuthMeta(id);
+    if (!meta) {
+      throw new NotFoundError('Learning material not found.');
+    }
+    if (requesterRole !== USER_ROLES.ADMIN && meta.uploaded_by !== teacherId) {
+      await this.assertTeacherSubjectAccess(
+        teacherId,
+        requesterRole,
+        meta.subject_id,
+        'You are not authorized to delete this learning material.'
+      );
+    }
+
     await this.repository.deleteMaterial(id);
     return { message: 'Learning material deleted successfully.' };
   }
 
-  async deleteMaterialFile(fileId: string) {
+  async deleteMaterialFile(fileId: string, teacherId: string, requesterRole: string | undefined) {
+    const meta = await this.repository.findMaterialFileAuthMeta(fileId);
+    if (!meta) {
+      throw new NotFoundError('File not found.');
+    }
+    if (requesterRole !== USER_ROLES.ADMIN && meta.uploaded_by !== teacherId) {
+      await this.assertTeacherSubjectAccess(
+        teacherId,
+        requesterRole,
+        meta.subject_id,
+        'You are not authorized to delete this file.'
+      );
+    }
+
     await this.repository.deleteMaterialFile(fileId);
     return { message: 'File deleted successfully.' };
   }

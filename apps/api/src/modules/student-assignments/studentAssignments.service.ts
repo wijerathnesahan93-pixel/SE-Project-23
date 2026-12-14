@@ -32,6 +32,12 @@ export class StudentAssignmentsService {
     const groupIds = studentId
       ? await this.repository.findStudentActiveGroupIds(studentId)
       : [];
+    if (groupIds.length === 0) {
+      return {
+        counts: { all: 0, pending: 0, submitted: 0, evaluated: 0 },
+        assignments: [],
+      };
+    }
     const rows = await this.repository.listPublishedAssignments(studentId, groupIds);
     const now = new Date();
 
@@ -124,6 +130,23 @@ export class StudentAssignmentsService {
       throw new NotFoundError('MCQ assessment not found or not published');
     }
 
+    if (studentId) {
+      await this.assertStudentEnrolled(
+        studentId,
+        assignment.subject_id,
+        'You are not enrolled in this subject.'
+      );
+
+      const notSubmittedYet = !existingSubmission;
+      const notExpired = !assignment.deadline || new Date(assignment.deadline) >= new Date();
+      if (notSubmittedYet && notExpired) {
+        await this.repository.ensureInProgressMcqSubmission(assignmentId, studentId);
+      }
+    }
+
+    const isAlreadySubmitted =
+      !!existingSubmission && existingSubmission.status !== 'IN_PROGRESS';
+
     return {
       assignment: {
         id: assignment.id,
@@ -146,8 +169,8 @@ export class StudentAssignmentsService {
       },
       questions,
       totalQuestions: questions.length,
-      isAlreadySubmitted: !!existingSubmission,
-      existingSubmission,
+      isAlreadySubmitted,
+      existingSubmission: isAlreadySubmitted ? existingSubmission : null,
     };
   }
 
@@ -165,6 +188,14 @@ export class StudentAssignmentsService {
       throw new NotFoundError('MCQ assessment not found');
     }
 
+    if (assignment.subject_id) {
+      await this.assertStudentEnrolled(
+        studentId,
+        assignment.subject_id,
+        'You are not enrolled in this subject.'
+      );
+    }
+
     if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
       throw new BadRequestError(
         'The submission deadline for this assessment has expired.',
@@ -176,7 +207,7 @@ export class StudentAssignmentsService {
       assignmentId,
       studentId
     );
-    if (existing) {
+    if (existing && existing.status !== 'IN_PROGRESS') {
       throw new BadRequestError(
         'You have already submitted this assessment (one attempt permitted).',
         'ALREADY_SUBMITTED'
@@ -276,6 +307,13 @@ export class StudentAssignmentsService {
       );
     }
 
+    const { fileName: safeFileName, sizeBytes: safeSize } = storageService.validateUploadFile({
+      bucket: 'coursework',
+      fileName: body.fileName,
+      reportedSizeBytes: body.fileSize,
+      base64Data: body.base64Data,
+    });
+
     const rawUrl = String(body.fileUrl || '').trim();
     const isSafeUrl =
       !rawUrl ||
@@ -289,9 +327,8 @@ export class StudentAssignmentsService {
       );
     }
 
-    const cleanFileName = storageService.sanitizeFileName(String(body.fileName));
+    const cleanFileName = safeFileName;
     const safeUrl = isSafeUrl && rawUrl ? rawUrl : `/uploads/coursework/${cleanFileName}`;
-    const safeSize = Number(body.fileSize) || 1048576;
 
     const rawBase64 = String(body.base64Data || '').trim();
     if (rawBase64) {

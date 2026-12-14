@@ -404,6 +404,47 @@ export class TeacherMaterialsRepository {
     );
   }
 
+  async findSubjectIdByTopicId(topicId: string): Promise<string | null> {
+    const res = await query('SELECT subject_id FROM topics WHERE id = $1 LIMIT 1', [topicId]);
+    return res.rows[0]?.subject_id || null;
+  }
+
+  async findSubjectIdBySubtopicId(subtopicId: string): Promise<string | null> {
+    const res = await query(
+      `SELECT t.subject_id
+       FROM subtopics st
+       JOIN topics t ON st.topic_id = t.id
+       WHERE st.id = $1
+       LIMIT 1`,
+      [subtopicId]
+    );
+    return res.rows[0]?.subject_id || null;
+  }
+
+  async findMaterialAuthMeta(
+    materialId: string
+  ): Promise<{ subject_id: string; uploaded_by: string } | null> {
+    const res = await query(
+      'SELECT subject_id, uploaded_by FROM learning_materials WHERE id = $1 LIMIT 1',
+      [materialId]
+    );
+    return res.rows[0] || null;
+  }
+
+  async findMaterialFileAuthMeta(
+    fileId: string
+  ): Promise<{ subject_id: string; uploaded_by: string } | null> {
+    const res = await query(
+      `SELECT lm.subject_id, lm.uploaded_by
+       FROM learning_material_files lmf
+       JOIN learning_materials lm ON lmf.learning_material_id = lm.id
+       WHERE lmf.id = $1
+       LIMIT 1`,
+      [fileId]
+    );
+    return res.rows[0] || null;
+  }
+
   async deleteMaterial(id: string) {
     await query('DELETE FROM learning_materials WHERE id = $1', [id]);
   }

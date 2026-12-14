@@ -52,16 +52,15 @@ export class StudentAssignmentsRepository {
       JOIN users u ON a.created_by = u.id
       LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
       WHERE a.is_published = true
+        AND a.academic_group_id = ANY($2)
+        AND EXISTS (
+          SELECT 1 FROM subject_enrollments se
+          WHERE se.student_id = $1 AND se.subject_id = a.subject_id AND se.status = 'ACTIVE'
+        )
+      ORDER BY a.deadline ASC
     `;
 
-    const params: any[] = [studentId || null];
-    if (groupIds.length > 0) {
-      sql += ` AND a.academic_group_id = ANY($2)`;
-      params.push(groupIds);
-    }
-    sql += ` ORDER BY a.deadline ASC`;
-
-    const res = await query(sql, params);
+    const res = await query(sql, [studentId || null, groupIds]);
     return res.rows;
   }
 
@@ -111,7 +110,7 @@ export class StudentAssignmentsRepository {
   async findPublishedMcqForSubmission(assignmentId: string) {
     const res = await query(
       `
-        SELECT a.id, a.title, a.max_mark, a.deadline, t.name as topic_name
+        SELECT a.id, a.subject_id, a.title, a.max_mark, a.deadline, t.name as topic_name
         FROM assignments a
         JOIN topics t ON a.topic_id = t.id
         WHERE a.id = $1 AND a.is_published = true AND a.assignment_type = 'MCQ'
@@ -123,10 +122,24 @@ export class StudentAssignmentsRepository {
 
   async findSubmissionByAssignmentAndStudent(assignmentId: string, studentId: string) {
     const res = await query(
-      `SELECT id FROM submissions WHERE assignment_id = $1 AND student_id = $2`,
+      `SELECT id, status FROM submissions WHERE assignment_id = $1 AND student_id = $2`,
       [assignmentId, studentId]
     );
     return res.rows[0] || null;
+  }
+
+  async ensureInProgressMcqSubmission(assignmentId: string, studentId: string) {
+    const subId = `sub_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    await query(
+      `
+        INSERT INTO submissions (
+          id, assignment_id, student_id, status, current_attempt_number, created_at, updated_at
+        )
+        VALUES ($1, $2, $3, 'IN_PROGRESS', 1, NOW(), NOW())
+        ON CONFLICT (assignment_id, student_id) DO NOTHING
+      `,
+      [subId, assignmentId, studentId]
+    );
   }
 
   async getMcqAnswerKeys(assignmentId: string) {
@@ -154,13 +167,22 @@ export class StudentAssignmentsRepository {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
+      const upsertRes = await client.query(
         `
           INSERT INTO submissions (
             id, assignment_id, student_id, status, current_attempt_number,
             final_score, final_percentage, final_feedback, graded_at, created_at, updated_at
           )
           VALUES ($1, $2, $3, 'GRADED', 1, $4, $5, $6, NOW(), NOW(), NOW())
+          ON CONFLICT (assignment_id, student_id)
+          DO UPDATE SET
+            status = 'GRADED',
+            final_score = EXCLUDED.final_score,
+            final_percentage = EXCLUDED.final_percentage,
+            final_feedback = EXCLUDED.final_feedback,
+            graded_at = NOW(),
+            updated_at = NOW()
+          RETURNING id
         `,
         [
           params.subId,
@@ -171,13 +193,17 @@ export class StudentAssignmentsRepository {
           params.feedbackNote,
         ]
       );
+      const effectiveSubId = upsertRes.rows[0]?.id || params.subId;
 
       if (params.validRecords.length > 0) {
+        await client.query(`DELETE FROM mcq_submission_answers WHERE submission_id = $1`, [
+          effectiveSubId,
+        ]);
         const values: any[] = [];
         const valueClauses = params.validRecords.map((rec, i) => {
           const offset = i * 5;
           const ansId = `ans_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
-          values.push(ansId, params.subId, rec.questionId, rec.selectedOption, rec.isCorrect);
+          values.push(ansId, effectiveSubId, rec.questionId, rec.selectedOption, rec.isCorrect);
           return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
         });
 

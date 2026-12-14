@@ -25,23 +25,22 @@ export class TeacherMarksRepository {
       ),
     ]);
 
-    let subjectList = assignedSubjectsRes.rows;
-    let groupList = assignedGroupsRes.rows;
+    return {
+      subjectList: assignedSubjectsRes.rows,
+      groupList: assignedGroupsRes.rows,
+    };
+  }
 
-    if (subjectList.length === 0 || groupList.length === 0) {
-      const [allSubjectsRes, allGroupsRes] = await Promise.all([
-        subjectList.length === 0
-          ? query(`SELECT id, name, code, pathway FROM subjects ORDER BY name ASC LIMIT 30`)
-          : Promise.resolve({ rows: subjectList }),
-        groupList.length === 0
-          ? query(`SELECT id, custom_name as name FROM academic_groups ORDER BY custom_name ASC`)
-          : Promise.resolve({ rows: groupList }),
-      ]);
-      subjectList = allSubjectsRes.rows;
-      groupList = allGroupsRes.rows;
-    }
-
-    return { subjectList, groupList };
+  async isTeacherAssignedTo(
+    teacherId: string,
+    subjectId: string,
+    academicGroupId: string
+  ): Promise<boolean> {
+    const res = await query(
+      `SELECT id FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 LIMIT 1`,
+      [teacherId, subjectId, academicGroupId]
+    );
+    return res.rows.length > 0;
   }
 
   async getTopicPerformance(subjectId: string, targetGroupId: string | null) {
@@ -105,28 +104,32 @@ export class TeacherMarksRepository {
     return { topics: topicsRes.rows, strugglingByTopic };
   }
 
-  async getMarksMeta(teacherId: string) {
+  async getMarksMeta(teacherId: string, isAdmin = false) {
     const [yearsRes, termsRes, groupsRes, subjectsRes] = await Promise.all([
       query(`SELECT id, year_name as name, is_active FROM academic_years ORDER BY year_name DESC`),
       query(`SELECT id, academic_year_id, name FROM academic_terms ORDER BY start_date ASC`),
-      query(
-        `
-          SELECT DISTINCT g.id, g.custom_name as name
-          FROM academic_groups g
-          LEFT JOIN teacher_assignments ta ON ta.academic_group_id = g.id AND ta.teacher_id = $1
-          ORDER BY g.custom_name ASC
-        `,
-        [teacherId]
-      ),
-      query(
-        `
-          SELECT DISTINCT s.id, s.name, s.code
-          FROM subjects s
-          LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id = $1
-          ORDER BY s.name ASC
-        `,
-        [teacherId]
-      ),
+      isAdmin
+        ? query(`SELECT id, custom_name as name FROM academic_groups ORDER BY custom_name ASC`)
+        : query(
+            `
+              SELECT DISTINCT g.id, g.custom_name as name
+              FROM academic_groups g
+              JOIN teacher_assignments ta ON ta.academic_group_id = g.id AND ta.teacher_id = $1
+              ORDER BY g.custom_name ASC
+            `,
+            [teacherId]
+          ),
+      isAdmin
+        ? query(`SELECT id, name, code FROM subjects ORDER BY name ASC`)
+        : query(
+            `
+              SELECT DISTINCT s.id, s.name, s.code
+              FROM subjects s
+              JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id = $1
+              ORDER BY s.name ASC
+            `,
+            [teacherId]
+          ),
     ]);
 
     return {

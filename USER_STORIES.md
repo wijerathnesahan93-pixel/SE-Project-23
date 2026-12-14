@@ -96,8 +96,10 @@
 - **US-073:** As the System, I want the AI Learning Assistant to provide a general educational explanation when relevant teacher learning materials are unavailable so that students can still receive academic support.
 - **US-074:** As the System, I want to protect AI provider credentials and enforce backend-level model configuration, rate limits, usage controls, and prompt-injection defenses so that AI services remain secure without an Administrator AI configuration page.
 
-## 12. Attendance and RFID Integration
-- **US-075:** As the System, I want to receive and store attendance records from the existing commercial RFID attendance system through its supported API or webhook interface so that academy attendance can be displayed in LPF IntelliLearn without developing RFID hardware.
+## 12. Attendance and QR Scanner Integration (Replaces RFID)
+> **Approved Scope Note:** All commercial RFID-related requirements (`US-075`) are replaced by the in-app **QR Code Webcam Scanner & Student Digital ID QR** implementation. Do not implement RFID hardware/webhook endpoints.
+
+- **US-075 (Fulfilled via QR Scanner):** As the System, I want to capture and store attendance records via Student Digital ID QR Code scanning (replacing commercial RFID hardware/webhooks) so that academy attendance is recorded and displayed in LPF IntelliLearn.
 - **US-076:** As a Student, I want to view my present days, absent days, total attendance days, attendance percentage, and term attendance summary so that I can monitor my attendance.
 - **US-077:** As a Teacher, I want to view authorized student attendance information and term attendance summaries for my assigned Academic Levels/Groups so that I can monitor attendance in my academic groups.
 - **US-078:** As an Administrator, I want to view authorized student attendance data and attendance reports across the academy so that attendance can be supervised centrally.

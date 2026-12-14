@@ -31,7 +31,7 @@ export class TeacherAssignmentsController extends BaseController {
 
   public createAssignment = this.handle(async (req: Request, res: Response): Promise<void> => {
     const teacherId = await resolveTeacherId(req);
-    const data = await this.service.createAssignment(teacherId, req.body);
+    const data = await this.service.createAssignment(teacherId, req.user?.role, req.body);
     this.created(res, data);
   });
 
@@ -41,7 +41,8 @@ export class TeacherAssignmentsController extends BaseController {
   });
 
   public getAssignment = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.getAssignment(String(req.params.id)));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.getAssignment(String(req.params.id), teacherId, req.user?.role));
   });
 
   public updateAssignment = this.handle(async (req: Request, res: Response): Promise<void> => {
@@ -66,13 +67,15 @@ export class TeacherAssignmentsController extends BaseController {
   });
 
   public getQuestions = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.getQuestions(String(req.params.id)));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.getQuestions(String(req.params.id), teacherId, req.user?.role));
   });
 
   public saveQuestions = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
     const data = await this.service.saveQuestions(
       String(req.params.id),
-      req.user?.id || '',
+      teacherId,
       req.user?.role,
       req.body
     );
@@ -80,15 +83,24 @@ export class TeacherAssignmentsController extends BaseController {
   });
 
   public getSubmissions = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
     const { search, status } = req.query as Record<string, string | undefined>;
-    const items = await this.service.getSubmissions(String(req.params.id), { search, status });
+    const items = await this.service.getSubmissions(
+      String(req.params.id),
+      teacherId,
+      req.user?.role,
+      { search, status }
+    );
     this.ok(res, items);
   });
 
   public downloadSubmission = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
     const download = await this.service.resolveSubmissionDownload(
       String(req.params.id),
-      String(req.params.subId)
+      String(req.params.subId),
+      teacherId,
+      req.user?.role
     );
 
     if (download.type === 'file') {
@@ -113,7 +125,8 @@ export class TeacherAssignmentsController extends BaseController {
   });
 
   public getAnalytics = this.handle(async (req: Request, res: Response): Promise<void> => {
-    this.ok(res, await this.service.getAnalytics(String(req.params.id)));
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.getAnalytics(String(req.params.id), teacherId, req.user?.role));
   });
 }
 

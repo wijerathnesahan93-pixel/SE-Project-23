@@ -37,9 +37,11 @@ import { studentAssignmentsModuleRouter } from './modules/student-assignments/st
 import { parentModuleRouter } from './modules/parent/parent.routes';
 import { aiModuleRouter } from './modules/ai/ai.routes';
 import { errorHandler } from './middleware/error.middleware';
+import { requireAuth } from './middleware/auth.middleware';
 import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
-import { warmUpDatabase } from './db';
+import { query, warmUpDatabase } from './db';
 import { storageService } from './services/storage.service';
+import { USER_ROLES } from '@lpf/shared';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -84,11 +86,141 @@ app.use(generalApiRateLimiter);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Serve static uploads from decoupled API storage (with legacy fallback for pre-existing seeded assets)
-app.use('/uploads', express.static(storageService.getRootDir()));
+// Subject cover images remain accessible for UI cards; materials & coursework require authentication + authorization
+const uploadsAuthGuard: express.RequestHandler = async (req, res, next) => {
+  const cleanPath = req.path.replace(/^\/+/, '');
+  if (cleanPath.startsWith('subjects/')) {
+    next();
+    return;
+  }
+
+  // Require valid authenticated session for materials, coursework, or unknown buckets
+  await new Promise<void>((resolve, reject) => {
+    requireAuth(req, res, (err?: any) => (err ? reject(err) : resolve()));
+  }).catch(() => undefined);
+
+  if (!req.user) {
+    return;
+  }
+
+  const role = req.user.role;
+  const userId = req.user.id;
+
+  if (role === USER_ROLES.ADMIN) {
+    next();
+    return;
+  }
+
+  try {
+    if (cleanPath.startsWith('materials/')) {
+      if (role === USER_ROLES.TEACHER) {
+        next();
+        return;
+      }
+      if (role === USER_ROLES.STUDENT) {
+        const fileUrl = `/uploads/${cleanPath}`;
+        const storageKey = cleanPath;
+        const accessRes = await query(
+          `SELECT 1
+           FROM learning_material_files lmf
+           JOIN learning_materials lm ON lmf.learning_material_id = lm.id
+           JOIN subject_enrollments se ON se.subject_id = lm.subject_id
+           WHERE (lmf.file_url = $1 OR lmf.storage_key = $2)
+             AND se.student_id = $3
+             AND se.status = 'ACTIVE'
+           LIMIT 1`,
+          [fileUrl, storageKey, userId]
+        );
+        if (accessRes.rows.length > 0) {
+          next();
+          return;
+        }
+      }
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You are not authorized to access this learning material.' },
+      });
+      return;
+    }
+
+    if (cleanPath.startsWith('coursework/')) {
+      const fileUrl = `/uploads/${cleanPath}`;
+      const fileName = path.basename(cleanPath);
+      if (role === USER_ROLES.TEACHER) {
+        const teacherRes = await query(
+          `SELECT 1
+           FROM submission_files sf
+           JOIN submission_versions sv ON sf.submission_version_id = sv.id
+           JOIN submissions sub ON sv.submission_id = sub.id
+           JOIN assignments a ON sub.assignment_id = a.id
+           LEFT JOIN teacher_assignments ta
+             ON ta.subject_id = a.subject_id
+            AND ta.academic_group_id = a.academic_group_id
+            AND ta.teacher_id = $3
+           WHERE (sf.file_url = $1 OR sf.file_name = $2)
+             AND (a.created_by = $3 OR ta.id IS NOT NULL)
+           LIMIT 1`,
+          [fileUrl, fileName, userId]
+        );
+        if (teacherRes.rows.length > 0) {
+          next();
+          return;
+        }
+      } else if (role === USER_ROLES.STUDENT) {
+        const stuRes = await query(
+          `SELECT 1
+           FROM submission_files sf
+           JOIN submission_versions sv ON sf.submission_version_id = sv.id
+           JOIN submissions sub ON sv.submission_id = sub.id
+           WHERE (sf.file_url = $1 OR sf.file_name = $2)
+             AND sub.student_id = $3
+           LIMIT 1`,
+          [fileUrl, fileName, userId]
+        );
+        if (stuRes.rows.length > 0) {
+          next();
+          return;
+        }
+      } else if (role === USER_ROLES.PARENT) {
+        const parentRes = await query(
+          `SELECT 1
+           FROM submission_files sf
+           JOIN submission_versions sv ON sf.submission_version_id = sv.id
+           JOIN submissions sub ON sv.submission_id = sub.id
+           JOIN parent_student_links psl ON psl.student_id = sub.student_id
+           WHERE (sf.file_url = $1 OR sf.file_name = $2)
+             AND psl.parent_id = $3
+           LIMIT 1`,
+          [fileUrl, fileName, userId]
+        );
+        if (parentRes.rows.length > 0) {
+          next();
+          return;
+        }
+      }
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You are not authorized to access this coursework file.' },
+      });
+      return;
+    }
+
+    res.status(403).json({
+      success: false,
+      error: { code: 'FORBIDDEN', message: 'Access to this storage path is restricted.' },
+    });
+  } catch {
+    res.status(500).json({
+      success: false,
+      error: { code: 'SERVER_ERROR', message: 'Failed to verify file authorization.' },
+    });
+  }
+};
+
+app.use('/uploads', uploadsAuthGuard, express.static(storageService.getRootDir()));
 const legacyUploadsDir = storageService.getLegacyWebUploadsDir();
 if (legacyUploadsDir) {
-  app.use('/uploads', express.static(legacyUploadsDir));
+  app.use('/uploads', uploadsAuthGuard, express.static(legacyUploadsDir));
 }
 
 // Routes

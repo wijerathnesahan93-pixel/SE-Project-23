@@ -244,7 +244,8 @@ export class StudentAnalyticsService {
 
     const inputs = await this.repository.fetchDynamicReportInputs(
       studentId,
-      stUser.group_id || null
+      stUser.group_id || null,
+      selectedTerm?.id || null
     );
 
     const courseworkMap = new Map<string, number>();
@@ -252,36 +253,35 @@ export class StudentAnalyticsService {
       courseworkMap.set(r.subject_id, Number(r.avg_percentage) || 0);
     });
 
+    const physicalExamMap = new Map<string, number>();
+    (inputs.physicalExams || []).forEach((r: any) => {
+      if (r.exam_percentage !== null && r.exam_percentage !== undefined) {
+        physicalExamMap.set(r.subject_id, Math.round(Number(r.exam_percentage)));
+      }
+    });
+
     const attData = inputs.attendance || { present_count: 0, excused_count: 0, total_records: 0 };
-    const attTotal = attData.total_records || 1;
-    const attRate = Math.min(
-      100,
-      Math.round(((attData.present_count + attData.excused_count) / attTotal) * 100)
-    );
+    const attTotal = attData.total_records || 0;
+    const attRate =
+      attTotal > 0
+        ? Math.min(100, Math.round(((attData.present_count + attData.excused_count) / attTotal) * 100))
+        : 0;
 
     let totalScoreSum = 0;
     let totalCredits = 0;
     let totalGradePoints = 0;
 
-    const subjectList =
-      inputs.enrolledSubjects.length > 0
-        ? inputs.enrolledSubjects
-        : [
-            {
-              id: 'sbj_caie_9618',
-              name: 'Cambridge International AS & A Level Computer Science',
-              code: '9618',
-              credit_hours: 4,
-              teacher_name: 'Thejaka Senevirathne',
-            },
-          ];
+    const subjectList = inputs.enrolledSubjects;
 
     const subjectsBreakdown = subjectList.map((s: any) => {
       const cr = Number(s.credit_hours) || 4;
-      const realCoursework = courseworkMap.has(s.id) ? courseworkMap.get(s.id)! : 85;
-      const courseworkMark = Math.min(100, Math.max(30, realCoursework));
-      const examMark = Math.min(100, Math.max(35, Math.round(courseworkMark * 0.96)));
-      const compositeTotal = Math.round(courseworkMark * 0.4 + examMark * 0.6);
+      const courseworkMark = courseworkMap.has(s.id) ? courseworkMap.get(s.id)! : 0;
+      const hasExam = physicalExamMap.has(s.id);
+      const examMark = hasExam ? physicalExamMap.get(s.id)! : null;
+      const compositeTotal =
+        examMark !== null
+          ? Math.round(courseworkMark * 0.4 + examMark * 0.6)
+          : courseworkMark;
 
       let grade = 'U';
       let gradePoints = 0.0;
