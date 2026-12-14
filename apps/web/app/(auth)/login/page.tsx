@@ -641,11 +641,7 @@ export default function LoginPage() {
               {/* Forget Password */}
               <div style={{ marginBottom: 'clamp(14px, 2.2vh, 20px)' }}>
                 <Link
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    alert('Password recovery link has been requested. Contact Administrator.');
-                  }}
+                  href="/forgot-password"
                   style={{
                     fontSize: '13px',
                     fontWeight: 500,

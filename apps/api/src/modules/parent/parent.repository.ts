@@ -342,6 +342,19 @@ export class ParentRepository {
     };
   }
 
+  async findReleasedReportById(studentId: string, reportId: string) {
+    const res = await query(
+      `
+        SELECT tr.id, tr.academic_term_id, tr.status
+        FROM term_reports tr
+        WHERE tr.id = $1 AND tr.student_id = $2 AND tr.status = 'RELEASED'
+        LIMIT 1
+      `,
+      [reportId, studentId]
+    );
+    return res.rows[0] || null;
+  }
+
   async findNotifications(parentId: string) {
     const notifRes = await query(
       `

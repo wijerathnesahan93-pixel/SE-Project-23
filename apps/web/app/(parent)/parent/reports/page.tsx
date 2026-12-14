@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { ParentHeader } from '@/components/parent/ParentHeader';
-import { apiRequest } from '@/lib/api';
+import { apiRequest, downloadBinaryAPI } from '@/lib/api';
 
 export default function ParentReportsPage() {
   const { selectedChild, selectedChildId } = useParentContext();
@@ -70,8 +70,14 @@ export default function ParentReportsPage() {
     }
   };
 
-  const handleDownload = () => {
-    if (typeof window !== 'undefined') {
+  const handleDownload = async (reportId?: string) => {
+    const targetId = reportId || selectedReport?.id;
+    if (!selectedChildId || !targetId) return;
+    const ok = await downloadBinaryAPI(
+      `/parent/children/${encodeURIComponent(selectedChildId)}/reports/${encodeURIComponent(targetId)}/pdf`,
+      'LPF_Child_Term_Report.pdf'
+    );
+    if (!ok && typeof window !== 'undefined') {
       setPreviewModalOpen(true);
     }
   };
@@ -216,7 +222,8 @@ export default function ParentReportsPage() {
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setPreviewModalOpen(true);
+                                  setSelectedReportId(report.id);
+                                  handleDownload(report.id);
                                 }}
                                 className="px-3.5 py-1.5 rounded-xl bg-[#7655C9] text-white font-bold text-xs hover:bg-[#6344B5] transition-colors cursor-pointer"
                               >
@@ -302,11 +309,11 @@ export default function ParentReportsPage() {
               <div className="space-y-2 pt-2">
                 <button
                   disabled={!selectedReport?.isCertified}
-                  onClick={() => setPreviewModalOpen(true)}
+                  onClick={() => handleDownload(selectedReport?.id)}
                   className="w-full py-2.5 px-4 rounded-xl bg-[#7655C9] hover:bg-[#6344B5] disabled:bg-gray-200 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
                 >
                   <Download size={14} />
-                  <span>Download Certified PDF (2.4 MB)</span>
+                  <span>Download Certified PDF</span>
                 </button>
                 <button
                   onClick={() => setPreviewModalOpen(true)}

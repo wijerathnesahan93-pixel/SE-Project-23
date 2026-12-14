@@ -212,7 +212,7 @@ export class TeacherAssignmentsRepository {
 
   async findAssignmentAuthMeta(id: string) {
     const res = await query(
-      'SELECT id, topic_id, max_mark, created_by, subject_id, academic_group_id FROM assignments WHERE id = $1',
+      'SELECT id, title, topic_id, max_mark, created_by, subject_id, academic_group_id FROM assignments WHERE id = $1',
       [id]
     );
     return res.rows[0] || null;
@@ -445,7 +445,7 @@ export class TeacherAssignmentsRepository {
 
   async findSubmissionForAssignment(submissionId: string, assignmentId: string) {
     const res = await query(
-      'SELECT id, assignment_id FROM submissions WHERE id = $1 AND assignment_id = $2',
+      'SELECT id, assignment_id, student_id FROM submissions WHERE id = $1 AND assignment_id = $2',
       [submissionId, assignmentId]
     );
     return res.rows[0] || null;

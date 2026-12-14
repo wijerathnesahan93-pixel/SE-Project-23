@@ -44,6 +44,19 @@ export class ParentController extends BaseController {
     this.ok(res, data);
   });
 
+  public downloadChildReportPdf = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const { buffer, fileName } = await this.service.downloadChildReportPdf(
+        req.user!.id,
+        String(req.params.studentId),
+        String(req.params.reportId)
+      );
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.send(buffer);
+    }
+  );
+
   public getNotifications = this.handle(async (req: Request, res: Response): Promise<void> => {
     const data = await this.service.getNotifications(req.user!.id);
     this.ok(res, data);

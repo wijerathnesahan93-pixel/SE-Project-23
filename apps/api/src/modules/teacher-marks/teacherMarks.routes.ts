@@ -11,3 +11,4 @@ teacherMarksModuleRouter.get('/performance', teacherMarksController.getPerforman
 teacherMarksModuleRouter.get('/marks/meta', teacherMarksController.getMarksMeta);
 teacherMarksModuleRouter.get('/marks/physical', teacherMarksController.getPhysicalMarks);
 teacherMarksModuleRouter.post('/marks/physical', teacherMarksController.savePhysicalMarks);
+teacherMarksModuleRouter.get('/attendance', teacherMarksController.getAttendance);

@@ -19,7 +19,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
-import { fetchAPI } from '@/lib/api';
+import { downloadBinaryAPI, fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
 
 interface SubjectReport {
@@ -144,9 +144,13 @@ export default function StudentReportsPage() {
     }
   };
 
-  const handleDownload = () => {
-    // Generate a printable download view
-    if (typeof window !== 'undefined') {
+  const handleDownload = async () => {
+    const query = selectedTermId ? `?termId=${encodeURIComponent(selectedTermId)}` : '';
+    const ok = await downloadBinaryAPI(
+      `/student/reports/pdf${query}`,
+      'LPF_Official_Term_Report.pdf'
+    );
+    if (!ok && typeof window !== 'undefined') {
       window.print();
     }
   };

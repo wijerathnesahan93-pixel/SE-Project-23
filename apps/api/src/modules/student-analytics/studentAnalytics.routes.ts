@@ -20,6 +20,12 @@ studentAnalyticsModuleRouter.get(
 );
 studentAnalyticsModuleRouter.get('/attendance', studentAnalyticsController.getAttendance);
 studentAnalyticsModuleRouter.get('/reports', studentAnalyticsController.getReports);
+studentAnalyticsModuleRouter.get('/reports/pdf', studentAnalyticsController.downloadReportPdf);
+studentAnalyticsModuleRouter.post(
+  '/reports/release',
+  requireRole([USER_ROLES.ADMIN]),
+  studentAnalyticsController.releaseTermReports
+);
 studentAnalyticsModuleRouter.get(
   ['/performance', '/results'],
   studentAnalyticsController.getPerformance

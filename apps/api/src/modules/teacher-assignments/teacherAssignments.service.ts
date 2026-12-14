@@ -7,6 +7,10 @@ import {
 } from '../../core/AppError';
 import { storageService } from '../../services/storage.service';
 import {
+  NotificationsService,
+  notificationsService,
+} from '../notifications/notifications.service';
+import {
   TeacherAssignmentsRepository,
   teacherAssignmentsRepository,
 } from './teacherAssignments.repository';
@@ -15,7 +19,10 @@ import {
  * Business Logic Layer for Teacher Assignments, MCQ Builder, Essay Grading, and Analytics.
  */
 export class TeacherAssignmentsService {
-  constructor(private readonly repository: TeacherAssignmentsRepository) {}
+  constructor(
+    private readonly repository: TeacherAssignmentsRepository,
+    private readonly notifier?: NotificationsService
+  ) {}
 
   private async assertTeacherAuthorizedForAssignment(
     asg: { created_by: string; subject_id: string; academic_group_id: string },
@@ -213,6 +220,15 @@ export class TeacherAssignmentsService {
       questionPaperUrl: questionPaperFile?.fileUrl || null,
       questionPaperSize: questionPaperFile?.fileSizeBytes || null,
     });
+
+    if (cleanPublished) {
+      void this.notifier?.notifyAssignmentPublished({
+        teacherId,
+        subjectId,
+        academicGroupId,
+        title: String(title).trim(),
+      });
+    }
 
     return {
       id: assignmentId,
@@ -598,6 +614,15 @@ export class TeacherAssignmentsService {
       throw new NotFoundError('Submission not found for this assignment.');
     }
 
+    if (sub.student_id) {
+      void this.notifier?.notifyResultAvailable({
+        actorId: teacherId,
+        studentId: sub.student_id,
+        title: asg.title || 'Coursework Assessment',
+        percentage,
+      });
+    }
+
     return {
       submissionId,
       awardedMark: cleanMark,
@@ -726,5 +751,6 @@ export class TeacherAssignmentsService {
 }
 
 export const teacherAssignmentsService = new TeacherAssignmentsService(
-  teacherAssignmentsRepository
+  teacherAssignmentsRepository,
+  notificationsService
 );

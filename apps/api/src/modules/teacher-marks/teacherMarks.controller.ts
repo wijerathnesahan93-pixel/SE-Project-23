@@ -62,6 +62,17 @@ export class TeacherMarksController extends BaseController {
     const data = await this.service.savePhysicalMarks(teacherId, req.user?.role, req.body);
     this.ok(res, data);
   });
+
+  public getAttendance = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
+    const { groupId, termId, search } = req.query as Record<string, string | undefined>;
+    const data = await this.service.getAttendance(teacherId, req.user?.role, {
+      groupId,
+      termId,
+      search,
+    });
+    this.ok(res, data);
+  });
 }
 
 export const teacherMarksController = new TeacherMarksController(teacherMarksService);

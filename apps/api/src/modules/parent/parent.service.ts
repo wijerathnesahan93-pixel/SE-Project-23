@@ -4,6 +4,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from '../../core/AppError';
+import { studentAnalyticsService } from '../student-analytics/studentAnalytics.service';
 import { ParentRepository, parentRepository } from './parent.repository';
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -396,6 +397,15 @@ export class ParentService {
     });
 
     return { student: studentInfo, reports };
+  }
+
+  async downloadChildReportPdf(parentId: string, studentId: string, reportId: string) {
+    await this.assertParentChildAccess(parentId, studentId);
+    const row = await this.repository.findReleasedReportById(studentId, reportId);
+    if (!row) {
+      throw new NotFoundError('Released term academic report not found.');
+    }
+    return studentAnalyticsService.generateReportPdf(studentId, row.academic_term_id);
   }
 
   async getNotifications(parentId: string) {

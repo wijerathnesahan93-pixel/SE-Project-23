@@ -268,3 +268,35 @@ export async function fetchAPI<T>(
 
 export const apiRequest = fetchAPI;
 
+export async function downloadBinaryAPI(
+  endpoint: string,
+  fallbackFileName: string
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  const headers: Record<string, string> = {};
+  const token = localStorage.getItem('lpf_auth_token');
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(url, { headers, credentials: 'include' });
+  if (!res.ok) return false;
+
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const fileName = match?.[1] || fallbackFileName;
+
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(objUrl);
+  return true;
+}
+

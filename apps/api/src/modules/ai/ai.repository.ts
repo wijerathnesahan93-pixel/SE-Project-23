@@ -43,6 +43,14 @@ export interface StudentAcademicProfileRow {
   cambridge_stage: string;
 }
 
+export interface AuthorizedMaterialRow {
+  subject_name: string;
+  topic_name: string;
+  subtopic_name: string;
+  material_title: string;
+  description: string | null;
+}
+
 export interface WeakTopicRow {
   topic_name: string;
   avg_score?: string;
@@ -168,10 +176,12 @@ export class AiRepository {
     enrolledSubjects: EnrolledSubjectRow[];
     weakTopics: WeakTopicRow[];
     recentHistory: ChatMessageRow[];
+    materials?: AuthorizedMaterialRow[];
   }> {
-    const [studentRes, enrolledSubjectsRes, weakTopicsRes, historyRes] = await Promise.all([
-      query(
-        `
+    const [studentRes, enrolledSubjectsRes, weakTopicsRes, historyRes, materialsRes] =
+      await Promise.all([
+        query(
+          `
           SELECT u.id, u.first_name, u.last_name,
                  COALESCE(ag.custom_name, 'Year 12-A (AL)') as class_name,
                  COALESCE(ag.cambridge_stage, 'ADVANCED') as cambridge_stage
@@ -180,19 +190,19 @@ export class AiRepository {
           LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
           WHERE u.id = $1 LIMIT 1
         `,
-        [studentId]
-      ),
-      query(
-        `
+          [studentId]
+        ),
+        query(
+          `
           SELECT s.id, s.name, s.code
           FROM subject_enrollments se
           JOIN subjects s ON se.subject_id = s.id
-          WHERE se.student_id = $1
+          WHERE se.student_id = $1 AND se.status = 'ACTIVE'
         `,
-        [studentId]
-      ),
-      query(
-        `
+          [studentId]
+        ),
+        query(
+          `
           SELECT t.name as topic_name, AVG(s.final_percentage)::numeric(5,1) as avg_score
           FROM submissions s
           JOIN assignments a ON a.id = s.assignment_id
@@ -201,10 +211,10 @@ export class AiRepository {
           GROUP BY t.name
           HAVING AVG(s.final_percentage) < 50
         `,
-        [studentId]
-      ),
-      query(
-        `
+          [studentId]
+        ),
+        query(
+          `
           SELECT sender, content
           FROM (
             SELECT sender, content, created_at
@@ -215,15 +225,43 @@ export class AiRepository {
           ) recent
           ORDER BY created_at ASC
         `,
-        [conversationId]
-      ),
-    ]);
+          [conversationId]
+        ),
+        query(
+          `
+          SELECT
+            s.name AS subject_name,
+            t.name AS topic_name,
+            st.name AS subtopic_name,
+            lm.title AS material_title,
+            lm.description
+          FROM learning_materials lm
+          JOIN subjects s ON s.id = lm.subject_id
+          JOIN topics t ON t.id = lm.topic_id
+          JOIN subtopics st ON st.id = lm.subtopic_id
+          JOIN subject_enrollments se
+            ON se.subject_id = lm.subject_id
+           AND se.student_id = $1
+           AND se.status = 'ACTIVE'
+          WHERE lm.academic_group_id IS NULL
+             OR lm.academic_group_id IN (
+               SELECT academic_group_id
+               FROM student_group_assignments
+               WHERE student_id = $1 AND is_active = true
+             )
+          ORDER BY lm.created_at DESC
+          LIMIT 25
+        `,
+          [studentId]
+        ),
+      ]);
 
     return {
       student: (studentRes.rows[0] as StudentAcademicProfileRow) || null,
       enrolledSubjects: enrolledSubjectsRes.rows as EnrolledSubjectRow[],
       weakTopics: weakTopicsRes.rows as WeakTopicRow[],
       recentHistory: historyRes.rows as ChatMessageRow[],
+      materials: materialsRes.rows as AuthorizedMaterialRow[],
     };
   }
 

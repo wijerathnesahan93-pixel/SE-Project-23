@@ -10,6 +10,7 @@ import {
   ClipboardList,
   BarChart3,
   CheckSquare,
+  Calendar,
   GraduationCap,
   LogOut,
   X,
@@ -63,6 +64,11 @@ const TEACHER_NAV_ITEMS: TeacherNavItem[] = [
     label: 'Physical Exam Marks',
     href: '/teacher/marks',
     icon: CheckSquare,
+  },
+  {
+    label: 'Class Attendance',
+    href: '/teacher/attendance',
+    icon: Calendar,
   },
 ];
 

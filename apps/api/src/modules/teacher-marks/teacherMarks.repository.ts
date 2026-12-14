@@ -292,6 +292,84 @@ export class TeacherMarksRepository {
       ]
     );
   }
+
+  async fetchTeacherAttendanceData(params: {
+    teacherId: string;
+    isAdmin: boolean;
+    groupId?: string;
+    termId?: string;
+  }) {
+    const [groupsRes, termsRes] = await Promise.all([
+      params.isAdmin
+        ? query(`SELECT id, custom_name AS name FROM academic_groups ORDER BY custom_name ASC`)
+        : query(
+            `SELECT DISTINCT g.id, g.custom_name AS name
+             FROM academic_groups g
+             JOIN teacher_assignments ta ON ta.academic_group_id = g.id
+             WHERE ta.teacher_id = $1
+             ORDER BY g.custom_name ASC`,
+            [params.teacherId]
+          ),
+      query(
+        `SELECT id, name, start_date, end_date, is_current_session
+         FROM academic_terms
+         ORDER BY is_current_session DESC, start_date DESC`
+      ),
+    ]);
+
+    const groups = groupsRes.rows;
+    const terms = termsRes.rows;
+    const selectedGroup =
+      groups.find((g: any) => g.id === params.groupId) ||
+      (params.groupId ? null : groups[0]) ||
+      null;
+    const selectedTerm =
+      terms.find((t: any) => t.id === params.termId) ||
+      terms.find((t: any) => t.is_current_session) ||
+      terms[0] ||
+      null;
+
+    if (!selectedGroup) {
+      return { groups, terms, selectedGroup: null, selectedTerm, roster: [] };
+    }
+
+    const rosterRes = await query(
+      `
+        SELECT
+          u.id AS student_id,
+          u.first_name,
+          u.last_name,
+          u.email,
+          COUNT(ar.id) FILTER (WHERE ar.status = 'PRESENT')::int AS present_days,
+          COUNT(ar.id) FILTER (WHERE ar.status = 'ABSENT')::int AS absent_days,
+          COUNT(ar.id) FILTER (WHERE ar.status = 'EXCUSED')::int AS excused_days,
+          COUNT(ar.id)::int AS total_days,
+          MAX(ar.date) AS last_date
+        FROM student_group_assignments sga
+        JOIN users u ON u.id = sga.student_id AND u.is_active = TRUE
+        LEFT JOIN attendance_records ar
+          ON ar.student_id = u.id
+         AND ($2::date IS NULL OR ar.date >= $2::date)
+         AND ($3::date IS NULL OR ar.date <= $3::date)
+        WHERE sga.academic_group_id = $1 AND sga.is_active = TRUE
+        GROUP BY u.id, u.first_name, u.last_name, u.email
+        ORDER BY u.first_name ASC, u.last_name ASC
+      `,
+      [
+        selectedGroup.id,
+        selectedTerm?.start_date || null,
+        selectedTerm?.end_date || null,
+      ]
+    );
+
+    return {
+      groups,
+      terms,
+      selectedGroup,
+      selectedTerm,
+      roster: rosterRes.rows,
+    };
+  }
 }
 
 export const teacherMarksRepository = new TeacherMarksRepository();

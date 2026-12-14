@@ -36,6 +36,7 @@ import { studentAnalyticsModuleRouter } from './modules/student-analytics/studen
 import { studentAssignmentsModuleRouter } from './modules/student-assignments/studentAssignments.routes';
 import { parentModuleRouter } from './modules/parent/parent.routes';
 import { aiModuleRouter } from './modules/ai/ai.routes';
+import { notificationsModuleRouter } from './modules/notifications/notifications.routes';
 import { errorHandler } from './middleware/error.middleware';
 import { requireAuth } from './middleware/auth.middleware';
 import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
@@ -238,6 +239,7 @@ app.use(`${API_PREFIX}/student/ai`, aiModuleRouter);
 app.use(`${API_PREFIX}/student`, studentAnalyticsModuleRouter);
 app.use(`${API_PREFIX}/student`, studentAssignmentsModuleRouter);
 app.use(`${API_PREFIX}/parent`, parentModuleRouter);
+app.use(`${API_PREFIX}/notifications`, notificationsModuleRouter);
 
 // Centralized Error Handling
 app.use(errorHandler);

@@ -6,6 +6,10 @@ import {
 } from '../../core/AppError';
 import { storageService } from '../../services/storage.service';
 import {
+  NotificationsService,
+  notificationsService,
+} from '../notifications/notifications.service';
+import {
   StudentAssignmentsRepository,
   studentAssignmentsRepository,
 } from './studentAssignments.repository';
@@ -15,7 +19,10 @@ import {
  * Essay Coursework Uploads, and Subject Learning Materials.
  */
 export class StudentAssignmentsService {
-  constructor(private readonly repository: StudentAssignmentsRepository) {}
+  constructor(
+    private readonly repository: StudentAssignmentsRepository,
+    private readonly notifier?: NotificationsService
+  ) {}
 
   private async assertStudentEnrolled(
     studentId: string,
@@ -261,6 +268,19 @@ export class StudentAssignmentsService {
       validRecords,
     });
 
+    void this.notifier?.notifySubmissionReceived({
+      studentId,
+      assignmentId,
+      assignmentTitle: assignment.title,
+      submissionType: 'MCQ',
+    });
+    void this.notifier?.notifyResultAvailable({
+      actorId: studentId,
+      studentId,
+      title: assignment.title,
+      percentage,
+    });
+
     return {
       submissionId: subId,
       score: earnedMarks,
@@ -343,6 +363,13 @@ export class StudentAssignmentsService {
       safeUrl,
       safeSize,
       noteText: String(body.noteText || '').slice(0, 1000),
+    });
+
+    void this.notifier?.notifySubmissionReceived({
+      studentId,
+      assignmentId: assignment.id,
+      assignmentTitle: assignment.title,
+      submissionType: 'ESSAY',
     });
 
     return {
@@ -595,5 +622,6 @@ export class StudentAssignmentsService {
 }
 
 export const studentAssignmentsService = new StudentAssignmentsService(
-  studentAssignmentsRepository
+  studentAssignmentsRepository,
+  notificationsService
 );

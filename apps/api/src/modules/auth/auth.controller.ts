@@ -62,6 +62,20 @@ export class AuthController extends BaseController {
     const data = await this.service.getInstituteBranding();
     this.ok(res, data);
   });
+
+  public forgotPassword = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const data = await this.service.forgotPassword({ email: req.body?.email });
+    this.ok(res, data);
+  });
+
+  public resetPassword = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const data = await this.service.resetPassword({
+      token: req.body?.token,
+      newPassword: req.body?.newPassword,
+      ipAddress: req.ip || '127.0.0.1',
+    });
+    this.ok(res, data);
+  });
 }
 
 export const authController = new AuthController(authService);

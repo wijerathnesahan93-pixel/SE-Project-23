@@ -432,6 +432,89 @@ export class TeacherMarksService {
       message: `Successfully saved examination marks for ${validEntries.length} students.`,
     };
   }
+
+  async getAttendance(
+    teacherId: string,
+    requesterRole: string | undefined,
+    filters: { groupId?: string; termId?: string; search?: string }
+  ) {
+    const isAdmin = requesterRole === USER_ROLES.ADMIN;
+    const raw = await this.repository.fetchTeacherAttendanceData({
+      teacherId,
+      isAdmin,
+      groupId: filters.groupId,
+      termId: filters.termId,
+    });
+
+    if (filters.groupId && !raw.selectedGroup && !isAdmin) {
+      throw new ForbiddenError('You are not assigned to view attendance for this academic group.');
+    }
+
+    let students = raw.roster.map((row: any) => {
+      const presentDays = Number(row.present_days) || 0;
+      const absentDays = Number(row.absent_days) || 0;
+      const excusedDays = Number(row.excused_days) || 0;
+      const totalDays = Number(row.total_days) || 0;
+      const percentage =
+        totalDays > 0
+          ? Math.min(100, Math.round(((presentDays + excusedDays) / totalDays) * 100))
+          : 0;
+
+      return {
+        studentId: row.student_id,
+        studentCode: `LPF-ST-${String(row.student_id).slice(-4).toUpperCase()}`,
+        fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
+        email: row.email,
+        presentDays,
+        absentDays,
+        excusedDays,
+        totalDays,
+        attendancePercentage: percentage,
+        isEligible: totalDays === 0 || percentage >= 80,
+        lastRecordedDate: row.last_date || null,
+      };
+    });
+
+    if (filters.search && filters.search.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      students = students.filter(
+        (s) =>
+          s.fullName.toLowerCase().includes(q) ||
+          s.studentCode.toLowerCase().includes(q) ||
+          s.email.toLowerCase().includes(q)
+      );
+    }
+
+    const avgAttendance =
+      students.length > 0
+        ? Math.round(
+            students.reduce((acc, s) => acc + s.attendancePercentage, 0) / students.length
+          )
+        : 0;
+    const below80Count = students.filter((s) => s.totalDays > 0 && s.attendancePercentage < 80).length;
+
+    return {
+      groups: raw.groups,
+      terms: raw.terms.map((t: any) => ({
+        id: t.id,
+        name: t.name,
+        startDate: t.start_date,
+        endDate: t.end_date,
+        isCurrent: Boolean(t.is_current_session),
+      })),
+      selectedGroupId: raw.selectedGroup?.id || '',
+      selectedGroupName: raw.selectedGroup?.name || '',
+      selectedTermId: raw.selectedTerm?.id || '',
+      selectedTermName: raw.selectedTerm?.name || 'Current Term',
+      summary: {
+        totalStudents: students.length,
+        averageAttendancePercentage: avgAttendance,
+        eligibleCount: students.length - below80Count,
+        below80Count,
+      },
+      students,
+    };
+  }
 }
 
 export const teacherMarksService = new TeacherMarksService(teacherMarksRepository);

@@ -160,6 +160,63 @@ export class AuthRepository {
     `);
     return (instRes.rows[0] as InstituteSettingsRow) || null;
   }
+
+  async createPasswordResetToken(params: {
+    id: string;
+    userId: string;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<void> {
+    await query(
+      `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [params.id, params.userId, params.tokenHash, params.expiresAt]
+    );
+  }
+
+  async findValidPasswordResetToken(
+    tokenHash: string
+  ): Promise<{ id: string; user_id: string } | null> {
+    const res = await query(
+      `SELECT id, user_id
+       FROM password_reset_tokens
+       WHERE token_hash = $1
+         AND used_at IS NULL
+         AND expires_at > CURRENT_TIMESTAMP
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [tokenHash]
+    );
+    return res.rows[0] || null;
+  }
+
+  async completePasswordReset(params: {
+    resetTokenId: string;
+    userId: string;
+    newPasswordHash: string;
+    ipAddress: string;
+  }): Promise<void> {
+    await query(`UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [
+      params.newPasswordHash,
+      params.userId,
+    ]);
+    await query(
+      `UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = $1 OR (user_id = $2 AND used_at IS NULL)`,
+      [params.resetTokenId, params.userId]
+    );
+    await query(`UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1`, [params.userId]);
+    await query(
+      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, ip_address, details)
+       VALUES ($1, $2, 'PASSWORD_RESET_COMPLETED', 'users', $3, $4, $5)`,
+      [
+        `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        params.userId,
+        params.userId,
+        params.ipAddress,
+        JSON.stringify({ revokedAllSessions: true }),
+      ]
+    );
+  }
 }
 
 export const authRepository = new AuthRepository();

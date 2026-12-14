@@ -237,7 +237,7 @@ export class StudentAnalyticsRepository {
     groupId: string | null,
     termId: string | null = null
   ) {
-    const [enrolledSubjRes, courseworkRes, physicalRes, attRes] = await Promise.all([
+    const [enrolledSubjRes, courseworkRes, physicalRes, attRes, instRes] = await Promise.all([
       query(
         `
           SELECT DISTINCT s.id, s.name, s.code, COALESCE(s.credit_hours, 4) as credit_hours,
@@ -277,12 +277,20 @@ export class StudentAnalyticsRepository {
         `
           SELECT 
             COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
+            COUNT(*) FILTER (WHERE status = 'ABSENT')::int as absent_count,
             COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
             COUNT(*)::int as total_records
           FROM attendance_records
           WHERE student_id = $1
         `,
         [studentId]
+      ),
+      query(
+        `
+          SELECT name, address, telephone, email, signatory_name, signatory_title, active_academic_year_id
+          FROM institute_settings
+          LIMIT 1
+        `
       ),
     ]);
 
@@ -291,7 +299,62 @@ export class StudentAnalyticsRepository {
       coursework: courseworkRes.rows,
       physicalExams: physicalRes.rows,
       attendance: attRes.rows[0] || null,
+      institute: instRes.rows[0] || null,
     };
+  }
+
+  async upsertTermReportRow(params: {
+    id: string;
+    studentId: string;
+    academicYearId: string;
+    academicTermId: string;
+    academicGroupId: string;
+    reportDataJson: Record<string, any>;
+    status: 'GENERATED' | 'RELEASED';
+  }) {
+    const res = await query(
+      `
+        INSERT INTO term_reports (
+          id, student_id, academic_year_id, academic_term_id, academic_group_id,
+          report_data_json, status, generated_at, released_at
+        )
+        VALUES (
+          $1, $2, $3, $4, $5, $6::jsonb, $7, CURRENT_TIMESTAMP,
+          CASE WHEN $7 = 'RELEASED' THEN CURRENT_TIMESTAMP ELSE NULL END
+        )
+        ON CONFLICT (student_id, academic_term_id)
+        DO UPDATE SET
+          report_data_json = EXCLUDED.report_data_json,
+          status = EXCLUDED.status,
+          generated_at = CURRENT_TIMESTAMP,
+          released_at = CASE WHEN EXCLUDED.status = 'RELEASED' THEN COALESCE(term_reports.released_at, CURRENT_TIMESTAMP) ELSE term_reports.released_at END
+        RETURNING id, status, released_at
+      `,
+      [
+        params.id,
+        params.studentId,
+        params.academicYearId,
+        params.academicTermId,
+        params.academicGroupId,
+        JSON.stringify(params.reportDataJson),
+        params.status,
+      ]
+    );
+    return res.rows[0];
+  }
+
+  async findStudentsForTermRelease(academicGroupId?: string) {
+    const res = await query(
+      `
+        SELECT sga.student_id, sga.academic_group_id, COALESCE(ay.id, 'ay_2026') as academic_year_id
+        FROM student_group_assignments sga
+        LEFT JOIN academic_years ay ON ay.is_active = true
+        WHERE sga.is_active = true
+          AND ($1::varchar IS NULL OR sga.academic_group_id = $1)
+      `,
+      [academicGroupId || null]
+    );
+    return res.rows;
   }
 
   async fetchPerformanceData(studentId: string) {

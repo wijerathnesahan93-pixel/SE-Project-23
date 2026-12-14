@@ -7,6 +7,8 @@
     "migrate": "tsx src/db/migrate.ts",
     "db:fresh": "tsx src/db/reset_fresh_system.ts",
     "seed:large": "tsx src/db/seed_large_system.ts",
+    "db:backup": "tsx src/db/backup.ts",
+    "db:restore": "tsx src/db/restore.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",

@@ -1,5 +1,10 @@
 import { getDiagnosticTier } from '@lpf/shared';
-import { UnauthorizedError } from '../../core/AppError';
+import { BadRequestError, UnauthorizedError } from '../../core/AppError';
+import { generateTermAcademicReportPdf } from '../../services/pdfReport.service';
+import {
+  NotificationsService,
+  notificationsService,
+} from '../notifications/notifications.service';
 import {
   StudentAnalyticsRepository,
   studentAnalyticsRepository,
@@ -11,7 +16,10 @@ const SUBJECT_COLORS = ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '
  * Business Logic Layer for Student Dashboard, Subjects, Attendance, Reports & Performance.
  */
 export class StudentAnalyticsService {
-  constructor(private readonly repository: StudentAnalyticsRepository) {}
+  constructor(
+    private readonly repository: StudentAnalyticsRepository,
+    private readonly notifier?: NotificationsService
+  ) {}
 
   private computeBlendedTermScore(subs: any[], exams: any[]) {
     const asgCount = subs.length;
@@ -368,18 +376,170 @@ export class StudentAnalyticsService {
         gpa,
         standing,
         classRank: 'Top 10% Cohort Standing',
-        attendanceRate: attRate || 96.4,
+        attendanceRate: attRate,
         attendanceStatus:
-          (attRate || 96.4) >= 80 ? 'CAIE Qualified (>= 80%)' : 'Attendance Advisory Required',
+          attRate >= 80 ? 'CAIE Qualified (>= 80%)' : 'Attendance Advisory Required',
+        presentDays: Number(attData.present_count) || 0,
+        absentDays: Number(attData.absent_count) || 0,
+        excusedDays: Number(attData.excused_count) || 0,
+        totalAttendanceDays: attTotal,
         totalCredits,
-        tutorRemarks: `${studentInfo.fullName} has shown exemplary analytical maturity and steady progress in ${selectedTerm.name}. High coursework diligence and disciplined engagement.`,
+        tutorRemarks: `${studentInfo.fullName} has shown steady progress in ${selectedTerm.name}.`,
         principalRemarks:
-          'Commendable academic standing and attendance. Fully endorsed for Cambridge International AS & A Level Honours.',
-        issuedDate: '15 April 2026',
+          'Official term academic standing compiled from coursework and physical examination records.',
+        issuedDate: new Date().toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        }),
         verificationCode,
       },
+      institute: inputs.institute || { name: 'LPF Academy' },
       subjects: subjectsBreakdown,
       isOfficialLocked: false,
+    };
+  }
+
+  async generateReportPdf(studentId: string, requestedTermId?: string) {
+    const report = await this.getReports(studentId, requestedTermId);
+    const inputs = await this.repository.fetchDynamicReportInputs(
+      studentId,
+      null,
+      report.selectedTerm?.id || requestedTermId || null
+    );
+    const inst = report.institute || inputs.institute || { name: 'LPF Academy' };
+    const att = inputs.attendance || {
+      present_count: 0,
+      absent_count: 0,
+      excused_count: 0,
+      total_records: 0,
+    };
+    const totalDays = Number(att.total_records) || 0;
+    const presentDays = Number(att.present_count) || 0;
+    const absentDays = Number(att.absent_count) || 0;
+    const excusedDays = Number(att.excused_count) || 0;
+    const attPct =
+      report.summary?.attendanceRate ??
+      (totalDays > 0 ? Math.min(100, Math.round(((presentDays + excusedDays) / totalDays) * 100)) : 0);
+
+    const pdfBuffer = generateTermAcademicReportPdf({
+      institute: {
+        name: inst.name || 'LPF Academy',
+        address: inst.address || null,
+        telephone: inst.telephone || null,
+        email: inst.email || null,
+        signatoryName: inst.signatory_name || null,
+        signatoryTitle: inst.signatory_title || null,
+      },
+      student: {
+        fullName: report.student.fullName,
+        studentCode: report.student.studentCode,
+        academicLevel: report.student.levelName || 'Cambridge Programme',
+        academicGroup: report.student.className || 'Assigned Cohort',
+      },
+      term: {
+        academicYearName: String(new Date().getFullYear()),
+        termName: report.selectedTerm?.name || 'Academic Term',
+        issueDate:
+          report.summary?.issuedDate ||
+          new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+        serialNumber: report.summary?.verificationCode || `LPF-TR-${Date.now().toString().slice(-6)}`,
+      },
+      subjects: (report.subjects || []).map((s: any) => ({
+        name: s.name || 'Subject',
+        code: s.code || '-',
+        courseworkMark: s.courseworkMark ?? s.mark ?? null,
+        examMark: s.examMark ?? null,
+        compositeTotal: s.compositeTotal ?? s.mark ?? null,
+        grade: s.grade || '-',
+      })),
+      overallAverage: Number(report.summary?.overallAverage ?? report.overallPercentage ?? 0),
+      overallGrade: String(report.summary?.overallGrade ?? report.overallGrade ?? '-'),
+      standing: String(report.summary?.standing ?? report.standing ?? 'Recorded'),
+      attendance: {
+        presentDays,
+        absentDays,
+        excusedDays,
+        totalDays,
+        percentage: Number(attPct) || 0,
+      },
+    });
+
+    const cleanStudent = report.student.studentCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const cleanTerm = String(report.selectedTerm?.name || 'Term_Report')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 32);
+
+    return {
+      buffer: pdfBuffer,
+      fileName: `${cleanStudent}_${cleanTerm}_Official_Report.pdf`,
+    };
+  }
+
+  async releaseTermReports(params: {
+    academicTermId: string;
+    academicGroupId?: string;
+    status?: 'GENERATED' | 'RELEASED';
+  }) {
+    if (!params.academicTermId) {
+      throw new BadRequestError('academicTermId is required.', 'VALIDATION_ERROR');
+    }
+    const targetStatus = params.status === 'GENERATED' ? 'GENERATED' : 'RELEASED';
+    const students = await this.repository.findStudentsForTermRelease(params.academicGroupId);
+    const releasedStudentIds: string[] = [];
+
+    for (const row of students) {
+      const compiled = await this.getReports(row.student_id, params.academicTermId);
+      const reportDataJson = {
+        title: `${compiled.selectedTerm?.name || 'Term'} — Official Academic Report`,
+        issueDate: compiled.summary?.issuedDate,
+        serialNumber: compiled.summary?.verificationCode,
+        attendancePercentage: compiled.summary?.attendanceRate ?? 0,
+        overallGrade: compiled.summary?.overallGrade ?? '-',
+        overallPercentage: compiled.summary?.overallAverage ?? 0,
+        standing: compiled.summary?.standing ?? '',
+        summary: compiled.summary,
+        subjects: (compiled.subjects || []).map((s: any) => ({
+          id: s.id,
+          name: s.name,
+          code: s.code,
+          teacherName: s.teacherName,
+          credits: s.credits,
+          courseworkMark: s.courseworkMark,
+          examMark: s.examMark,
+          compositeTotal: s.compositeTotal,
+          mark: s.compositeTotal,
+          grade: s.grade,
+          gradePoints: s.gradePoints,
+          remarks: s.remarks,
+        })),
+      };
+
+      await this.repository.upsertTermReportRow({
+        id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        studentId: row.student_id,
+        academicYearId: row.academic_year_id,
+        academicTermId: params.academicTermId,
+        academicGroupId: row.academic_group_id,
+        reportDataJson,
+        status: targetStatus,
+      });
+      releasedStudentIds.push(row.student_id);
+    }
+
+    if (targetStatus === 'RELEASED' && releasedStudentIds.length > 0) {
+      void this.notifier?.notifyTermReportsReleased({
+        adminId: 'usr_admin_01',
+        studentIds: releasedStudentIds,
+        termId: params.academicTermId,
+      });
+    }
+
+    return {
+      academicTermId: params.academicTermId,
+      status: targetStatus,
+      processedCount: releasedStudentIds.length,
+      studentIds: releasedStudentIds,
     };
   }
 
@@ -513,5 +673,6 @@ export class StudentAnalyticsService {
 }
 
 export const studentAnalyticsService = new StudentAnalyticsService(
-  studentAnalyticsRepository
+  studentAnalyticsRepository,
+  notificationsService
 );

@@ -39,6 +39,25 @@ export class StudentAnalyticsController extends BaseController {
     this.ok(res, await this.service.getReports(studentId, termId));
   });
 
+  public downloadReportPdf = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    const termId = req.query.termId ? String(req.query.termId) : undefined;
+    const { buffer, fileName } = await this.service.generateReportPdf(studentId, termId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  });
+
+  public releaseTermReports = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const { academicTermId, academicGroupId, status } = req.body || {};
+    const result = await this.service.releaseTermReports({
+      academicTermId: String(academicTermId || ''),
+      academicGroupId: academicGroupId ? String(academicGroupId) : undefined,
+      status,
+    });
+    this.ok(res, result);
+  });
+
   public getPerformance = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
     this.ok(res, await this.service.getPerformance(studentId));

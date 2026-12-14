@@ -14,5 +14,9 @@ parentModuleRouter.get('/children/:studentId/subjects', parentController.getChil
 parentModuleRouter.get('/children/:studentId/progress', parentController.getChildProgress);
 parentModuleRouter.get('/children/:studentId/attendance', parentController.getChildAttendance);
 parentModuleRouter.get('/children/:studentId/reports', parentController.getChildReports);
+parentModuleRouter.get(
+  '/children/:studentId/reports/:reportId/pdf',
+  parentController.downloadChildReportPdf
+);
 parentModuleRouter.get('/notifications', parentController.getNotifications);
 parentModuleRouter.post('/notifications/read', parentController.markNotificationsRead);

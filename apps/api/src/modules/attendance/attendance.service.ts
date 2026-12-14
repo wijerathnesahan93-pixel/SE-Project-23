@@ -1,12 +1,19 @@
 import crypto from 'node:crypto';
 import { BadRequestError, NotFoundError } from '../../core/AppError';
 import { AttendanceRepository, attendanceRepository } from './attendance.repository';
+import {
+  NotificationsService,
+  notificationsService,
+} from '../notifications/notifications.service';
 
 /**
  * Business Logic Layer for Admin Attendance, RFID/QR Check-ins, and CSV Export.
  */
 export class AttendanceService {
-  constructor(private readonly repository: AttendanceRepository) {}
+  constructor(
+    private readonly repository: AttendanceRepository,
+    private readonly notifier?: NotificationsService
+  ) {}
 
   async getSummary() {
     const today = new Date().toISOString().split('T')[0];
@@ -179,6 +186,15 @@ export class AttendanceService {
       alreadyMarked,
     });
 
+    if (!alreadyMarked) {
+      void this.notifier?.notifyAttendanceRecorded({
+        actorId: params.actorUserId,
+        studentId: resolvedStudentId,
+        status,
+        date: String(record.date || targetDate || new Date().toISOString().split('T')[0]),
+      });
+    }
+
     return {
       alreadyMarked,
       message: alreadyMarked
@@ -243,4 +259,7 @@ export class AttendanceService {
   }
 }
 
-export const attendanceService = new AttendanceService(attendanceRepository);
+export const attendanceService = new AttendanceService(
+  attendanceRepository,
+  notificationsService
+);

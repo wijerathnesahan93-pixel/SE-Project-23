@@ -8,7 +8,11 @@ import {
   UnauthorizedError,
 } from '../../core/AppError';
 import { serverCache } from '../../lib/cache';
-import { AuthenticatedUser, invalidateSessionCache } from '../../middleware/auth.middleware';
+import {
+  AuthenticatedUser,
+  invalidateSessionCache,
+  invalidateUserSessionsCache,
+} from '../../middleware/auth.middleware';
 import { resetLoginAttempts } from '../../middleware/rateLimit.middleware';
 import { AuthRepository, authRepository } from './auth.repository';
 
@@ -116,6 +120,79 @@ export class AuthService {
 
     return {
       message: 'Signed out successfully. Session terminated.',
+    };
+  }
+
+  async forgotPassword(params: { email?: string }) {
+    const email = String(params.email || '').trim().toLowerCase();
+    if (!email) {
+      throw new BadRequestError('Email address is required.', 'VALIDATION_ERROR');
+    }
+
+    const genericMessage =
+      'If an active account matches that email address, password recovery instructions have been issued.';
+    const user = await this.repository.findUserByEmail(email);
+
+    if (!user || !user.is_active) {
+      return { message: genericMessage };
+    }
+
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+    const resetId = `prt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    await this.repository.createPasswordResetToken({
+      id: resetId,
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+    });
+
+    if (process.env.NODE_ENV !== 'production') {
+      return {
+        message: genericMessage,
+        devResetToken: rawToken,
+      };
+    }
+
+    return { message: genericMessage };
+  }
+
+  async resetPassword(params: { token?: string; newPassword?: string; ipAddress: string }) {
+    const rawToken = String(params.token || '').trim();
+    const newPassword = String(params.newPassword || '');
+
+    if (!rawToken || !newPassword) {
+      throw new BadRequestError('Reset token and new password are required.', 'VALIDATION_ERROR');
+    }
+    if (newPassword.length < 8) {
+      throw new BadRequestError(
+        'New password must be at least 8 characters long.',
+        'WEAK_PASSWORD'
+      );
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const tokenRow = await this.repository.findValidPasswordResetToken(tokenHash);
+    if (!tokenRow) {
+      throw new BadRequestError(
+        'Invalid or expired password reset token. Please request a new recovery link.',
+        'INVALID_RESET_TOKEN'
+      );
+    }
+
+    const newPasswordHash = await bcrypt.hash(newPassword, 10);
+    await this.repository.completePasswordReset({
+      resetTokenId: tokenRow.id,
+      userId: tokenRow.user_id,
+      newPasswordHash,
+      ipAddress: params.ipAddress,
+    });
+    invalidateUserSessionsCache(tokenRow.user_id);
+
+    return {
+      message: 'Your password has been reset successfully. You may now sign in.',
     };
   }
 

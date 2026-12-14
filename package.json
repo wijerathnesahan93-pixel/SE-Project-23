@@ -14,6 +14,8 @@
     "db:migrate": "npm --workspace @lpf/api run migrate",
     "db:fresh": "npm --workspace @lpf/api run db:fresh",
     "db:seed:large": "npm --workspace @lpf/api run seed:large",
+    "db:backup": "npm --workspace @lpf/api run db:backup",
+    "db:restore": "npm --workspace @lpf/api run db:restore",
     "build": "npm run build --workspaces",
     "build:api": "npm --workspace @lpf/api run build",
     "build:web": "npm --workspace @lpf/web run build",
