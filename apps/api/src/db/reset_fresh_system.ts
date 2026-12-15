@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import pkg from 'pg';
-import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
+import { hashPasswordSync } from '../lib/passwordHash';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 dotenv.config();
@@ -22,7 +22,7 @@ function cleanUploadDirs() {
     path.resolve(process.cwd(), '../web/public/uploads'),
     path.resolve(__dirname, '../../../../apps/web/public/uploads'),
   ];
-  let uploadsRoot = candidateRoots.find(p => fs.existsSync(p));
+  const uploadsRoot = candidateRoots.find(p => fs.existsSync(p));
   if (!uploadsRoot) return;
 
   const subdirs = ['coursework', 'materials', 'subjects'];
@@ -65,6 +65,12 @@ export async function resetFreshSystem() {
     await client.query(`
       ALTER TABLE users 
       ADD COLUMN IF NOT EXISTS specialization_subject_id VARCHAR(36) REFERENCES subjects(id) ON DELETE SET NULL;
+    `);
+
+    // 1.1b password_reset_tokens
+    await client.query(`
+      ALTER TABLE password_reset_tokens
+      ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0;
     `);
 
     // 1.2 institute_settings
@@ -218,7 +224,7 @@ export async function resetFreshSystem() {
 
     // Step 3: Seed Clean Master Admin Account
     console.log('[4/5] Establishing primary Admin account (admin@lpf.lk)...');
-    const adminPasswordHash = bcrypt.hashSync('Admin@123', 10);
+    const adminPasswordHash = hashPasswordSync('Admin@123');
 
     await client.query(`
       INSERT INTO users (id, email, password_hash, first_name, last_name, role, is_active, created_at, updated_at)

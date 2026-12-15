@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
-import { Search, Bell, Menu, Calendar } from 'lucide-react';
+import { Search, Menu, Calendar } from 'lucide-react';
 import { TeacherProfile } from './types';
 import { useAcademicTerm } from '@/context/AcademicTermContext';
+import { NotificationBell } from '@/components/shared/NotificationBell';
 
 interface TeacherHeaderProps {
   teacher?: TeacherProfile;
@@ -16,12 +17,12 @@ interface TeacherHeaderProps {
 export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
   teacher = {
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
-    roleTitle: 'Senior Specialist',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
+    roleTitle: 'Teacher Account',
   },
   breadcrumbCurrent = 'Dashboard',
   searchPlaceholder = 'Search subjects, topics, or materials...',
@@ -73,14 +74,7 @@ export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
         </div>
 
         {/* Notification Bell */}
-        <button
-          className="relative p-2 rounded-xl border border-[#EAE7F0] text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] transition-colors"
-          title="Notifications"
-          aria-label="Notifications"
-        >
-          <Bell size={17} />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--brand-primary,#7655C9)] ring-2 ring-white" />
-        </button>
+        <NotificationBell />
 
         {/* User Avatar Mini Pill */}
         <div className="flex items-center gap-2 pl-1 border-l border-[#EAE7F0]">

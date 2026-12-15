@@ -10,7 +10,6 @@ import {
   rgbToHex,
   hexToRgb,
   hexToHsv,
-  hsvToHex,
 } from '@/lib/colorUtils';
 
 interface PhotoshopColorPickerModalProps {

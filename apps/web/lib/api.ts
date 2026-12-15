@@ -1,20 +1,14 @@
 import { APIResponse } from '@lpf/shared';
+import { resolveApiBaseUrl } from './api-config';
 
 function getApiBaseUrl(): string {
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL;
-  }
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname || 'localhost';
-    return `http://${host}:4000/api/v1`;
-  }
-  return 'http://localhost:4000/api/v1';
+  return resolveApiBaseUrl(typeof window !== 'undefined');
 }
 
 // Dual-Tier Client Cache: In-memory RAM cache + Persistent LocalStorage cache (SWR)
 // Enables 0ms instantaneous navigation AND 0ms instantaneous page refresh with zero data flickering
-const apiCache = new Map<string, { data: APIResponse<any>; timestamp: number }>();
-const inFlightRequests = new Map<string, Promise<APIResponse<any>>>();
+const apiCache = new Map<string, { data: APIResponse<unknown>; timestamp: number }>();
+const inFlightRequests = new Map<string, Promise<APIResponse<unknown>>>();
 
 // Cache TTL: 2 minutes for freshness
 const CACHE_TTL_MS = 120000;
@@ -49,12 +43,12 @@ if (typeof window !== 'undefined') {
   }, 0);
 }
 
-export function markClientHydrated(): void {
-  isClientHydrated = true;
-}
-
-export function isHydrated(): boolean {
-  return isClientHydrated;
+function matchesEndpointPrefix(scopedCacheKey: string, cleanPrefix: string): boolean {
+  const sepIdx = scopedCacheKey.indexOf('::');
+  const rawEndpoint = sepIdx >= 0 ? scopedCacheKey.slice(sepIdx + 2) : scopedCacheKey;
+  const ep = rawEndpoint.replace(/^\/+/, '');
+  const cp = cleanPrefix.replace(/^\/+/, '');
+  return cp !== '' && (ep === cp || ep.startsWith(`${cp}/`) || ep.startsWith(`${cp}?`));
 }
 
 export function invalidateApiCache(prefix?: string): void {
@@ -70,13 +64,15 @@ export function invalidateApiCache(prefix?: string): void {
           }
         }
         keysToRemove.forEach((k) => localStorage.removeItem(k));
-      } catch {}
+      } catch (err) {
+        console.warn('[apiCache] Failed to clear persistent cache:', err);
+      }
     }
     return;
   }
 
   for (const key of apiCache.keys()) {
-    if (key.includes(prefix)) {
+    if (matchesEndpointPrefix(key, prefix)) {
       apiCache.delete(key);
     }
   }
@@ -86,12 +82,18 @@ export function invalidateApiCache(prefix?: string): void {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(PERSISTENT_CACHE_PREFIX) && k.includes(prefix)) {
+        if (
+          k &&
+          k.startsWith(PERSISTENT_CACHE_PREFIX) &&
+          matchesEndpointPrefix(k.slice(PERSISTENT_CACHE_PREFIX.length), prefix)
+        ) {
           keysToRemove.push(k);
         }
       }
       keysToRemove.forEach((k) => localStorage.removeItem(k));
-    } catch {}
+    } catch (err) {
+      console.warn('[apiCache] Failed to invalidate prefixed persistent cache:', err);
+    }
   }
 }
 
@@ -159,9 +161,22 @@ export async function fetchAPI<T>(
     const parts = endpoint.replace(/^\//, '').split('?')[0].split('/');
     const featurePrefix = parts.length > 1 ? `${parts[0]}/${parts[1]}` : parts[0] || '';
     invalidateApiCache(featurePrefix);
-    if (featurePrefix.includes('classes') || featurePrefix.includes('users')) {
+    if (
+      featurePrefix.includes('classes') ||
+      featurePrefix.includes('users') ||
+      featurePrefix.includes('enrollments') ||
+      endpoint.includes('classes') ||
+      endpoint.includes('enrollments') ||
+      endpoint.includes('subjects')
+    ) {
       invalidateApiCache('admin/dashboard-overview');
       invalidateApiCache('admin/users-init-data');
+      invalidateApiCache('admin/classes');
+      invalidateApiCache('admin/enrollments');
+      invalidateApiCache('academics/');
+      invalidateApiCache('student/');
+      invalidateApiCache('teacher/');
+      invalidateApiCache('parent/');
     }
     if (endpoint.includes('parent-student-links')) {
       invalidateApiCache('parent/children');
@@ -169,6 +184,9 @@ export async function fetchAPI<T>(
     }
     if (endpoint.includes('academic-terms') || endpoint.includes('academic-years') || endpoint.includes('classes')) {
       invalidateApiCache('auth/current-term');
+    }
+    if (endpoint.includes('institute-profile')) {
+      invalidateApiCache('auth/institute');
     }
     if (endpoint.includes('submit') || endpoint.includes('grade') || endpoint.includes('marks') || endpoint.includes('assignments')) {
       invalidateApiCache('student/dashboard-overview');
@@ -186,8 +204,8 @@ export async function fetchAPI<T>(
     }
   };
 
-  // Deduplicate in-flight GET requests
-  if (isGet && inFlightRequests.has(cacheKey)) {
+  // Deduplicate in-flight GET requests (skip shared promise when caller attaches an AbortSignal)
+  if (isGet && !options.signal && inFlightRequests.has(cacheKey)) {
     return inFlightRequests.get(cacheKey)! as Promise<APIResponse<T>>;
   }
 
@@ -205,13 +223,7 @@ export async function fetchAPI<T>(
     ...((options.headers as Record<string, string>) || {}),
   };
 
-  // Automatically attach Bearer token if present in browser storage
-  if (typeof window !== 'undefined' && !headers['Authorization']) {
-    const token = localStorage.getItem('lpf_auth_token');
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-  }
+  // Authentication relies on HttpOnly cookie via credentials: 'include'
 
   const fetchPromise = (async () => {
     try {
@@ -243,25 +255,63 @@ export async function fetchAPI<T>(
       }
 
       return json;
-    } catch (error: any) {
+    } catch (error: unknown) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        return {
+          success: false,
+          error: {
+            code: 'ABORTED',
+            message: 'Request cancelled.',
+          },
+        };
+      }
       return {
         success: false,
         error: {
           code: 'NETWORK_ERROR',
-          message: error.message || 'Failed to connect to LPF IntelliLearn backend server.',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'Failed to connect to LPF IntelliLearn backend server.',
         },
       };
     } finally {
-      inFlightRequests.delete(cacheKey);
+      if (!options.signal) {
+        inFlightRequests.delete(cacheKey);
+      }
     }
   })();
 
-  if (isGet) {
+  if (isGet && !options.signal) {
     inFlightRequests.set(cacheKey, fetchPromise);
   }
 
   return fetchPromise;
 }
 
-export const apiRequest = fetchAPI;
+export async function downloadBinaryAPI(
+  endpoint: string,
+  fallbackFileName: string
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) return false;
+
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const fileName = match?.[1] || fallbackFileName;
+
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(objUrl);
+  return true;
+}
 

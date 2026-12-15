@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
-import { Search, Bell, ChevronDown, Menu } from 'lucide-react';
+import { Search, ChevronDown, Menu } from 'lucide-react';
 import { AdminUserProfile } from './types';
 import { DEFAULT_ADMIN_USER } from './data';
+import { NotificationBell } from '@/components/shared/NotificationBell';
 
 interface AdminHeaderProps {
   user?: AdminUserProfile;
@@ -17,7 +18,6 @@ interface AdminHeaderProps {
 export const AdminHeader: React.FC<AdminHeaderProps> = ({
   user = DEFAULT_ADMIN_USER,
   breadcrumbCurrent = 'Admin Dashboard',
-  academicPeriodText = '2026 - Term 2',
   searchPlaceholder = 'Search users, groups, terms...',
   onOpenMobileMenu,
   onSearchChange,
@@ -58,14 +58,8 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           />
         </div>
 
-        {/* Notification Bell */}
-        <button
-          className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-[#EAE7F0] bg-white text-[#777386] hover:bg-[#F7F6FA] hover:text-[#24212D] flex items-center justify-center transition-colors shadow-2xs shrink-0"
-          aria-label="Notifications"
-        >
-          <Bell size={16} className="sm:w-[17px] sm:h-[17px]" />
-          <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-2 h-2 rounded-full bg-[#D95364] ring-2 ring-white" />
-        </button>
+        {/* Notification Bell & Admin Announcement Broadcast */}
+        <NotificationBell allowBroadcast={true} />
 
         {/* User Profile Pill */}
         <div className="flex items-center gap-2 sm:gap-2.5 p-1 sm:pl-1.5 sm:pr-3 sm:py-1 bg-white border border-[#EAE7F0] rounded-full hover:bg-[#F7F6FA] cursor-pointer transition-colors shadow-2xs shrink-0">

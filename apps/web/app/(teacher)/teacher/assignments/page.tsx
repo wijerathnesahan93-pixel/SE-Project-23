@@ -6,13 +6,11 @@ import { useRouter } from 'next/navigation';
 import {
   Search,
   Plus,
-  ChevronDown,
   ChevronRight,
   Trash2,
   Edit3,
   X,
   CheckCircle2,
-  AlertCircle,
   ExternalLink,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
@@ -58,11 +56,11 @@ function TeacherAssignmentsContent() {
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Eng. D.',
-    lastName: 'Ranasinghe',
-    fullName: 'Eng. D. Ranasinghe',
-    email: 'd.ranasinghe@teacher.lpf.lk',
-    initials: 'DR',
+    firstName: 'Faculty',
+    lastName: 'Member',
+    fullName: 'Faculty Member',
+    email: 'teacher@lpf.lk',
+    initials: 'FM',
     roleTitle: 'Teacher Account',
   });
 
@@ -88,15 +86,15 @@ function TeacherAssignmentsContent() {
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
-      const firstName = user.firstName || 'Eng. D.';
-      const lastName = user.lastName || 'Ranasinghe';
+      const firstName = user.firstName || 'Faculty';
+      const lastName = user.lastName || 'Member';
       setTeacher({
         id: user.id || 'usr_teacher',
         firstName,
         lastName,
         fullName: `${firstName} ${lastName}`.trim(),
-        email: user.email || 'd.ranasinghe@teacher.lpf.lk',
-        initials: 'DR',
+        email: user.email || 'teacher@lpf.lk',
+        initials: `${firstName[0] || 'F'}${lastName[0] || 'M'}`.toUpperCase(),
         roleTitle: user.role === 'ADMIN' ? 'Administrator' : 'Teacher Account',
       });
     }
@@ -143,6 +141,14 @@ function TeacherAssignmentsContent() {
     });
   }, [assignments, searchQuery, selectedGroup, selectedType, selectedStatus]);
 
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredAssignments.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedAssignments = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredAssignments.slice(start, start + pageSize);
+  }, [filteredAssignments, safePage]);
+
   // Extract unique groups
   const uniqueGroups = useMemo(() => {
     return Array.from(
@@ -172,7 +178,7 @@ function TeacherAssignmentsContent() {
     e.stopPropagation();
     if (!confirm(`Are you sure you want to delete assignment "${asg.title}"? This cannot be undone.`)) return;
     try {
-      const res = await fetchAPI<any>(`/teacher/assignments/${asg.id}`, {
+      const res = await fetchAPI<unknown>(`/teacher/assignments/${asg.id}`, {
         method: 'DELETE',
       });
       if (res.success) {
@@ -214,7 +220,7 @@ function TeacherAssignmentsContent() {
     try {
       setSavingEdit(true);
       const fullDeadline = `${editDeadlineDate}T${editDeadlineTime}:00`;
-      const res = await fetchAPI<any>(`/teacher/assignments/${editingAssignment.id}`, {
+      const res = await fetchAPI<unknown>(`/teacher/assignments/${editingAssignment.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -245,8 +251,8 @@ function TeacherAssignmentsContent() {
       } else {
         alert(res.error?.message || 'Failed to update assignment.');
       }
-    } catch (err: any) {
-      alert(err.message || 'Error updating assignment.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Error updating assignment.');
     } finally {
       setSavingEdit(false);
     }
@@ -397,7 +403,7 @@ function TeacherAssignmentsContent() {
               </p>
             </div>
           ) : (
-            filteredAssignments.map((asg) => {
+            paginatedAssignments.map((asg) => {
               const isMCQ = asg.assignmentType === 'MCQ';
               const deadlineDate = new Date(asg.deadline);
               const deadlineStr = deadlineDate.toLocaleDateString('en-GB', {
@@ -528,35 +534,30 @@ function TeacherAssignmentsContent() {
         {/* Pagination */}
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B7280]">
           <p>
-            Showing {filteredAssignments.length === 0 ? 0 : 1} to {filteredAssignments.length} of {assignments.length} assignments
+            Showing {filteredAssignments.length === 0 ? 0 : (safePage - 1) * pageSize + 1} to{' '}
+            {Math.min(safePage * pageSize, filteredAssignments.length)} of {filteredAssignments.length} assignments
           </p>
 
           <div className="flex items-center gap-1.5">
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+              <button
+                key={pageNum}
+                type="button"
+                onClick={() => setCurrentPage(pageNum)}
+                className={`w-8 h-8 rounded-lg text-xs font-bold transition-colors ${
+                  safePage === pageNum
+                    ? 'bg-[#6C5CE7] text-white shadow-xs'
+                    : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                {pageNum}
+              </button>
+            ))}
             <button
               type="button"
-              onClick={() => setCurrentPage(1)}
-              className={`w-8 h-8 rounded-lg text-xs font-bold transition-colors ${
-                currentPage === 1
-                  ? 'bg-[#6C5CE7] text-white shadow-xs'
-                  : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              1
-            </button>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(2)}
-              className={`w-8 h-8 rounded-lg text-xs font-bold transition-colors ${
-                currentPage === 2
-                  ? 'bg-[#6C5CE7] text-white shadow-xs'
-                  : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              2
-            </button>
-            <button
-              type="button"
-              className="w-8 h-8 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center justify-center transition-colors"
+              onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
+              disabled={safePage >= totalPages}
+              className="w-8 h-8 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <ChevronRight size={14} />
             </button>

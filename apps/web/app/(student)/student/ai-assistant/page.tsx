@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import Link from 'next/link';
 import {
   Sparkles,
   Plus,
@@ -9,23 +8,17 @@ import {
   Trash2,
   Send,
   Bot,
-  User,
   Copy,
   Check,
-  BookOpen,
-  HelpCircle,
-  ChevronRight,
   GraduationCap,
-  Clock,
   ArrowRight,
-  AlertCircle,
   Menu,
   X,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { AiMessageRenderer } from '@/components/student/AiMessageRenderer';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser } from '@/lib/auth';
 
 interface ConversationItem {
   id: string;
@@ -50,6 +43,38 @@ interface EnrolledSubject {
   id: string;
   name: string;
   code: string;
+}
+
+interface ConversationsListResponse {
+  conversations: ConversationItem[];
+  enrolledSubjects: EnrolledSubject[];
+}
+
+interface SuggestedPromptsResponse {
+  suggestions: string[];
+}
+
+interface ConversationThreadResponse {
+  conversation: ConversationItem;
+  messages: ChatMessage[];
+}
+
+interface CreatedConversationResponse {
+  id: string;
+  title: string;
+  subject_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface SendMessageResponse {
+  userMessage: ChatMessage;
+  assistantMessage: ChatMessage;
+  conversationTitle?: string;
+}
+
+interface DeleteConversationResponse {
+  deletedId: string;
 }
 
 export default function StudentAiAssistantPage() {
@@ -100,7 +125,7 @@ export default function StudentAiAssistantPage() {
           fullName: `${stored.firstName || 'Student'} ${stored.lastName || ''}`.trim(),
           email: stored.email || 'student@lpf.lk',
           initials: `${(stored.firstName || 'S')[0]}${(stored.lastName || 'T')[0] || ''}`.toUpperCase(),
-          studentCode: (stored as any).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          studentCode: (stored as AuthUser & { classCode?: string }).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
@@ -113,8 +138,8 @@ export default function StudentAiAssistantPage() {
     try {
       // Fetch conversations & suggested prompts concurrently
       const [convRes, promptRes] = await Promise.all([
-        fetchAPI<any>('/student/ai/conversations'),
-        fetchAPI<any>('/student/ai/suggested-prompts'),
+        fetchAPI<ConversationsListResponse>('/student/ai/conversations'),
+        fetchAPI<SuggestedPromptsResponse>('/student/ai/suggested-prompts'),
       ]);
 
       if (promptRes.success && promptRes.data?.suggestions) {
@@ -145,7 +170,7 @@ export default function StudentAiAssistantPage() {
     setLoadingMessages(true);
     setMobileDrawerOpen(false);
     try {
-      const res = await fetchAPI<any>(`/student/ai/conversations/${convId}`);
+      const res = await fetchAPI<ConversationThreadResponse>(`/student/ai/conversations/${convId}`);
       if (res.success && res.data) {
         setMessages(res.data.messages || []);
       }
@@ -158,7 +183,7 @@ export default function StudentAiAssistantPage() {
 
   const handleCreateNewSession = async (subjId?: string) => {
     try {
-      const res = await fetchAPI<any>('/student/ai/conversations', {
+      const res = await fetchAPI<CreatedConversationResponse>('/student/ai/conversations', {
         method: 'POST',
         body: JSON.stringify({
           subjectId: subjId || (selectedSubjectId || null),
@@ -197,7 +222,7 @@ export default function StudentAiAssistantPage() {
     if (!confirm('Are you sure you want to delete this study session history?')) return;
 
     try {
-      const res = await fetchAPI<any>(`/student/ai/conversations/${convId}`, {
+      const res = await fetchAPI<DeleteConversationResponse>(`/student/ai/conversations/${convId}`, {
         method: 'DELETE',
       });
       if (res.success) {
@@ -243,7 +268,7 @@ export default function StudentAiAssistantPage() {
     }
 
     try {
-      const res = await fetchAPI<any>(`/student/ai/conversations/${targetConvId}/messages`, {
+      const res = await fetchAPI<SendMessageResponse>(`/student/ai/conversations/${targetConvId}/messages`, {
         method: 'POST',
         body: JSON.stringify({ prompt: text }),
       });
@@ -277,12 +302,13 @@ export default function StudentAiAssistantPage() {
         };
         setMessages((prev) => [...prev, errorMsg]);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error sending message:', err);
+      const errDetail = err instanceof Error ? err.message : 'Please check your connection and try again.';
       const errorMsg: ChatMessage = {
         id: `err_${Date.now()}`,
         sender: 'assistant',
-        content: `⚠️ An error occurred while generating a response: ${err.message || 'Please check your connection and try again.'}`,
+        content: `⚠️ An error occurred while generating a response: ${errDetail}`,
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMsg]);

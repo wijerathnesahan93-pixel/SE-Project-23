@@ -2,19 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Clock,
-  Sparkles,
-  ChevronRight,
   BookOpen,
   CheckCircle2,
-  AlertCircle,
   FileText,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI, getCachedApiResponse } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser } from '@/lib/auth';
 
 interface EnrolledSubject {
   id: string;
@@ -49,8 +45,14 @@ interface TopicPerformance {
   tierColor: 'red' | 'amber' | 'green';
 }
 
+interface DashboardOverviewResponse {
+  enrolledSubjects?: EnrolledSubject[];
+  upcomingAssignments?: UpcomingAssignment[];
+  topicPerformance?: TopicPerformance[];
+  studentProfile?: StudentProfile;
+}
+
 export default function StudentHomePage() {
-  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -81,12 +83,12 @@ export default function StudentHomePage() {
           fullName: `${stored.firstName || 'Student'} ${stored.lastName || ''}`.trim(),
           email: stored.email || 'student@lpf.lk',
           initials: `${(stored.firstName || 'S')[0]}${(stored.lastName || 'T')[0] || ''}`.toUpperCase(),
-          studentCode: (stored as any).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          studentCode: (stored as AuthUser & { classCode?: string }).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
 
-    const cached = getCachedApiResponse<any>('/student/dashboard-overview', { allowLocalStorage: true });
+    const cached = getCachedApiResponse<DashboardOverviewResponse>('/student/dashboard-overview', { allowLocalStorage: true });
     if (cached?.data) {
       const d = cached.data;
       if (Array.isArray(d.enrolledSubjects)) setSubjects(d.enrolledSubjects);
@@ -97,7 +99,7 @@ export default function StudentHomePage() {
 
     async function fetchOverview() {
       try {
-        const res = await fetchAPI<any>('/student/dashboard-overview');
+        const res = await fetchAPI<DashboardOverviewResponse>('/student/dashboard-overview');
         if (isMounted && res.success && res.data) {
           const d = res.data;
           setSubjects(Array.isArray(d.enrolledSubjects) ? d.enrolledSubjects : []);
@@ -112,6 +114,8 @@ export default function StudentHomePage() {
               email: d.studentProfile.email,
               initials: d.studentProfile.initials,
               studentCode: d.studentProfile.studentCode,
+              academicLevel: d.studentProfile.academicLevel,
+              academicGroup: d.studentProfile.academicGroup,
             });
           }
         }
@@ -141,6 +145,28 @@ export default function StudentHomePage() {
       />
 
       <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+        {(student.academicGroup || student.academicLevel) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 bg-white border border-[#EAE7F0] rounded-2xl shadow-2xs">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-bold text-[#1F2937]">{student.fullName}</span>
+              <span className="text-gray-300">•</span>
+              <span className="font-mono text-[#7655C9] font-semibold">{student.studentCode}</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              {student.academicLevel && (
+                <span className="px-2.5 py-1 rounded-full bg-[#F4F0FF] text-[#7655C9] font-bold">
+                  {student.academicLevel}
+                </span>
+              )}
+              {student.academicGroup && (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                  {student.academicGroup}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Main Clean Subjects Card Container - 1:1 Figma Design */}
         <div className="bg-white border border-[#EAE7F0] rounded-3xl p-6 sm:p-8 shadow-2xs">
           {isLoading ? (

@@ -2,6 +2,7 @@ import type pkg from 'pg';
 
 const PERFORMANCE_INDEX_DDLS: string[] = [
   // Auth & Session lookups
+  'CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_active ON password_reset_tokens(user_id, used_at, created_at DESC);',
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_token_hash ON user_sessions(token_hash);',
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);',
   'CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(LOWER(email));',

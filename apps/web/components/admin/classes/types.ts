@@ -1,7 +1,16 @@
 export type TermStatus = 'completed' | 'in-progress' | 'upcoming';
 export type StudentEnrollmentStatus = 'enrolled' | 'inactive';
 
-export type CambridgeStage = 'PRIMARY' | 'LOWER_SECONDARY' | 'IGCSE' | 'ADVANCED';
+export type CambridgeStage =
+  | 'EARLY_YEARS'
+  | 'PRIMARY'
+  | 'LOWER_SECONDARY'
+  | 'UPPER_SECONDARY'
+  | 'IGCSE'
+  | 'O_LEVEL'
+  | 'ADVANCED'
+  | 'AS_LEVEL'
+  | 'A_LEVEL';
 
 export interface AcademicTermItem {
   id: string;
@@ -22,6 +31,7 @@ export interface EnrolledStudent {
   email: string;
   rfidUid: string; // e.g. "8849-2041-A"
   status: StudentEnrollmentStatus;
+  enrolledSubjectIds?: string[];
   initials?: string;
   avatarBg?: string; // e.g. 'purple', 'indigo', 'pink', 'blue'
 }
@@ -37,6 +47,7 @@ export interface ClassSubjectItem {
   teacherId?: string | null;
   teacherName?: string | null;
   teacherEmail?: string | null;
+  enrolledCount?: number;
 }
 
 export interface ClassCohort {
@@ -82,4 +93,5 @@ export interface EnrolStudentPayload {
   email: string;
   userCode: string;
   rfidUid: string;
+  subjectIds?: string[];
 }

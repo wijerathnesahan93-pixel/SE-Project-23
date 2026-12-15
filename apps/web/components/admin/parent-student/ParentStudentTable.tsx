@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ChevronLeft, ChevronRight, Edit3, UserMinus } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ParentStudentRelationship } from './types';
 
 interface ParentStudentTableProps {

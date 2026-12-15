@@ -10,9 +10,6 @@ import {
   Check,
   ShieldCheck,
   QrCode,
-  Sparkles,
-  School,
-  ExternalLink,
 } from 'lucide-react';
 
 export interface StudentDigitalIdData {

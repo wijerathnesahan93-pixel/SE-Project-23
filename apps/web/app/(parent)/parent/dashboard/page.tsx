@@ -3,55 +3,134 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  Calendar,
-  CheckCircle2,
-  AlertTriangle,
-  FileText,
   Clock,
   ArrowRight,
   TrendingUp,
-  Award,
-  Sparkles,
   Users,
   ShieldCheck,
-  RefreshCw,
-  ExternalLink,
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { ParentHeader } from '@/components/parent/ParentHeader';
-import { apiRequest } from '@/lib/api';
+import { fetchAPI } from '@/lib/api';
+
+interface DashboardChildProfile {
+  id: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  email: string;
+  studentCode: string;
+  className: string;
+  levelName: string;
+  cambridgeStage: string;
+  rfidCardUid: string;
+  isActive: boolean;
+}
+
+interface DashboardAttendanceSummary {
+  totalHeld: number;
+  presentCount: number;
+  totalAbsent: number;
+  excusedCount: number;
+  unexcusedCount: number;
+  percentage: number;
+  isEligible: boolean;
+  targetCutoff: number;
+  daysAboveOrBelowCutoff: number;
+  policyStatus: string;
+  policyExplanation: string;
+}
+
+interface DashboardAttendanceLog {
+  id: string;
+  date: string;
+  dateFormatted: string;
+  session: string;
+  checkInTime: string;
+  terminalLocation: string;
+  status: string;
+  verificationMethod: string;
+}
+
+interface DashboardAssignmentItem {
+  id: string;
+  assignmentId: string;
+  title: string;
+  subjectName: string;
+  topicName: string;
+  assignmentType: string;
+  scoreText: string;
+  percentage: number;
+  status: string;
+  diagnosticTier: string;
+  tierCategory: string;
+  teacherFeedback: string;
+  teacherName: string;
+  gradedAt: string | null;
+}
+
+interface DashboardAcademicHealth {
+  weakTopicsCount: number;
+  goodTopicsCount: number;
+  veryGoodTopicsCount: number;
+  latestReport: {
+    id: string;
+    termName: string;
+    status: string;
+    releasedAt: string | null;
+  } | null;
+}
+
+interface ChildDashboardResponse {
+  child: DashboardChildProfile;
+  attendance: DashboardAttendanceSummary;
+  recentAttendance: DashboardAttendanceLog[];
+  recentAssignments: DashboardAssignmentItem[];
+  academicHealth: DashboardAcademicHealth;
+}
 
 export default function ParentDashboardPage() {
   const { selectedChild, selectedChildId, isLoadingChildren, children } = useParentContext();
 
-  const [dashboardData, setDashboardData] = useState<any>(null);
+  const [dashboardData, setDashboardData] = useState<ChildDashboardResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadDashboard() {
-      if (!selectedChildId) {
-        setLoading(false);
-        return;
-      }
+    if (!selectedChildId) {
+      setLoading(false);
+      return;
+    }
 
+    const controller = new AbortController();
+
+    async function loadDashboard() {
       try {
         setLoading(true);
         setError(null);
-        const res = await apiRequest<any>(`/parent/children/${selectedChildId}/dashboard`);
+        const res = await fetchAPI<ChildDashboardResponse>(
+          `/parent/children/${selectedChildId}/dashboard`,
+          { signal: controller.signal }
+        );
+        if (controller.signal.aborted) return;
         if (res.success && res.data) {
           setDashboardData(res.data);
-        } else {
+        } else if (res.error?.code !== 'ABORTED') {
           setError(res.error?.message || 'Failed to retrieve child dashboard metrics.');
         }
-      } catch (err: any) {
-        setError(err.message || 'Network connection error while fetching dashboard.');
+      } catch (err: unknown) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Network connection error while fetching dashboard.');
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     loadDashboard();
+    return () => controller.abort();
   }, [selectedChildId]);
 
   if (isLoadingChildren || (loading && !dashboardData)) {
@@ -117,7 +196,7 @@ export default function ParentDashboardPage() {
               <span className="font-bold text-[#7655C9]">
                 {child?.fullName || 'Selected Child'}
               </span>{' '}
-              ({child?.studentCode || 'LPF-ST-0284'})
+              ({child?.studentCode || 'N/A'})
             </p>
           </div>
 
@@ -131,6 +210,13 @@ export default function ParentDashboardPage() {
             </Link>
           </div>
         </div>
+
+        {/* Error Banner */}
+        {error && (
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+            {error}
+          </div>
+        )}
 
         {/* 2-Column Split Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -181,11 +267,11 @@ export default function ParentDashboardPage() {
               <div className="grid grid-cols-3 gap-3 mt-5 pt-4 border-t border-gray-100">
                 <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 text-center">
                   <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Very Good Topics</span>
-                  <span className="text-lg font-extrabold text-emerald-700">{health?.veryGoodTopicsCount ?? 2}</span>
+                  <span className="text-lg font-extrabold text-emerald-700">{health?.veryGoodTopicsCount ?? 0}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-100 text-center">
                   <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">Good Topics</span>
-                  <span className="text-lg font-extrabold text-amber-700">{health?.goodTopicsCount ?? 1}</span>
+                  <span className="text-lg font-extrabold text-amber-700">{health?.goodTopicsCount ?? 0}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100 text-center">
                   <span className="text-[10px] font-bold text-rose-700 uppercase tracking-wider block">Weak Topics</span>
@@ -228,7 +314,7 @@ export default function ParentDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
-                      {recentAssignments.map((asg: any) => (
+                      {recentAssignments.map((asg) => (
                         <tr key={asg.id} className="hover:bg-[#FAF9FE] transition-colors">
                           <td className="py-3 px-3">
                             <Link href="/parent/progress" className="font-bold text-[#1F2937] hover:text-[#7655C9] transition-colors block">
@@ -281,27 +367,45 @@ export default function ParentDashboardPage() {
             {/* Quick Attendance KPI Card */}
             <div className="bg-white rounded-2xl border border-[#EAE7F0] p-5 shadow-2xs space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                <h3 className="text-sm font-bold text-[#1F2937]">Term 1 Attendance</h3>
+                <h3 className="text-sm font-bold text-[#1F2937]">Term Attendance</h3>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  attendance?.isEligible
+                  typeof attendance?.percentage !== 'number' || (attendance?.totalHeld ?? 0) === 0
+                    ? 'bg-gray-100 text-gray-600 border border-gray-200'
+                    : attendance?.isEligible
                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                     : 'bg-rose-50 text-rose-700 border border-rose-200'
                 }`}>
-                  {attendance?.policyStatus || 'Target Met (>80%)'}
+                  {typeof attendance?.percentage === 'number' && (attendance?.totalHeld ?? 0) > 0
+                    ? (attendance?.policyStatus || (attendance.isEligible ? 'Target Met (>80%)' : 'Below 80% Cutoff'))
+                    : 'No Data'}
                 </span>
               </div>
 
               <div className="flex items-baseline justify-between">
                 <div>
                   <span className="text-3xl font-extrabold text-[#1F2937] tracking-tight">
-                    {attendance?.percentage ?? 100}%
+                    {typeof attendance?.percentage === 'number' && (attendance?.totalHeld ?? 0) > 0
+                      ? `${attendance.percentage}%`
+                      : 'No Data'}
                   </span>
                   <span className="text-xs text-gray-400 block mt-0.5">
-                    {attendance?.presentCount ?? 37} Present of {attendance?.totalHeld ?? 40} Days Held
+                    {attendance?.presentCount ?? 0} Present of {attendance?.totalHeld ?? 0} Held Days
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs font-bold text-emerald-600 block">CAIE Qualified</span>
+                  <span className={`text-xs font-bold block ${
+                    typeof attendance?.percentage !== 'number' || (attendance?.totalHeld ?? 0) === 0
+                      ? 'text-gray-500'
+                      : attendance?.isEligible
+                      ? 'text-emerald-600'
+                      : 'text-rose-600'
+                  }`}>
+                    {typeof attendance?.percentage !== 'number' || (attendance?.totalHeld ?? 0) === 0
+                      ? 'Awaiting Logs'
+                      : attendance?.isEligible
+                      ? 'CAIE Qualified'
+                      : 'Below Cutoff'}
+                  </span>
                   <span className="text-[10px] text-gray-400">Target &gt; 80.0%</span>
                 </div>
               </div>
@@ -310,7 +414,13 @@ export default function ParentDashboardPage() {
               <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
                 <div
                   className="bg-[#10B981] h-2 rounded-full transition-all"
-                  style={{ width: `${Math.min(100, attendance?.percentage ?? 100)}%` }}
+                  style={{
+                    width: `${
+                      typeof attendance?.percentage === 'number' && (attendance?.totalHeld ?? 0) > 0
+                        ? Math.min(100, attendance.percentage)
+                        : 0
+                    }%`,
+                  }}
                 />
               </div>
             </div>
@@ -326,8 +436,9 @@ export default function ParentDashboardPage() {
               </div>
 
               <div className="space-y-2.5">
-                {recentAttendance.slice(0, 4).map((log: any) => {
+                {recentAttendance.slice(0, 4).map((log) => {
                   const isPresent = log.status === 'Present';
+                  const isLate = log.status === 'Late';
                   const isExcused = log.status === 'Excused';
                   return (
                     <div
@@ -347,7 +458,7 @@ export default function ParentDashboardPage() {
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                           isPresent
                             ? 'bg-emerald-50 text-emerald-700'
-                            : isExcused
+                            : isExcused || isLate
                             ? 'bg-amber-50 text-amber-700'
                             : 'bg-rose-50 text-rose-700'
                         }`}

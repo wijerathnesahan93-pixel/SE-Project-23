@@ -1,5 +1,4 @@
 export * from './types';
-export * from './data';
 export * from './ClassCohortCard';
 export * from './ClassListSidebar';
 export * from './ClassDetailHeader';
@@ -16,7 +15,8 @@ export * from './DeleteClassModal';
 export * from './UnmapStudentModal';
 export * from './AddClassSubjectModal';
 export * from './AssignClassTeacherModal';
+export * from './ClassSubjectStudentsModal';
+export * from './ManageStudentSubjectsModal';
 export * from './CategoriesTab';
 export * from './SubjectsTab';
-export * from './EnrollmentsTab';
-export * from './CalendarTab';
+export * from './CambridgeAssessmentTab';

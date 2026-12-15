@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { User, Users, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
+import { Users, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { UserAccount, UserRoleType } from './types';
 
 interface UserTableProps {
@@ -26,7 +26,6 @@ export const UserTable: React.FC<UserTableProps> = ({
   onPageChange,
   onEditUser,
   onDeleteUser,
-  onToggleStatus,
   onCreateClick,
 }) => {
   const getRoleBadge = (role: UserRoleType) => {

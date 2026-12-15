@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -10,6 +10,7 @@ import {
   ClipboardList,
   BarChart3,
   CheckSquare,
+  Calendar,
   GraduationCap,
   LogOut,
   X,
@@ -64,17 +65,22 @@ const TEACHER_NAV_ITEMS: TeacherNavItem[] = [
     href: '/teacher/marks',
     icon: CheckSquare,
   },
+  {
+    label: 'Class Attendance',
+    href: '/teacher/attendance',
+    icon: Calendar,
+  },
 ];
 
 export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
   teacher = {
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
-    roleTitle: 'Senior Mathematics & Physics Specialist',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
+    roleTitle: 'Teacher Account',
   },
   mobileOpen = false,
   onCloseMobile,
@@ -83,6 +89,11 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
   const pathname = usePathname();
   const { institute } = useInstitute();
   const router = useRouter();
+  const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [institute.logoUrl]);
 
   const isItemActive = (itemHref: string, exact?: boolean) => {
     if (exact) {
@@ -98,15 +109,13 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
           <Link href="/teacher" className="flex items-center gap-3 group min-w-0" suppressHydrationWarning>
-            {institute.logoUrl ? (
+            {institute.logoUrl && !logoLoadError ? (
               <div className="h-10 w-10 max-h-[40px] max-w-[40px] flex items-center justify-center shrink-0">
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Institute Logo'}
                   className="w-full h-full object-contain"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
+                  onError={() => setLogoLoadError(true)}
                 />
               </div>
             ) : (

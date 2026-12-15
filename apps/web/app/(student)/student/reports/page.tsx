@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  FileSpreadsheet,
   Printer,
   Download,
   Award,
@@ -12,15 +11,16 @@ import {
   GraduationCap,
   Building2,
   ShieldCheck,
-  ChevronRight,
   TrendingUp,
   AlertCircle,
-  Clock,
-  Sparkles,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
-import { fetchAPI } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import {
+  CambridgeResultsSection,
+  type CambridgeQualificationResultItem,
+} from '@/components/academic/CambridgeResultsSection';
+import { downloadBinaryAPI, fetchAPI } from '@/lib/api';
+import { AuthUser, getStoredUser } from '@/lib/auth';
 
 interface SubjectReport {
   id: string;
@@ -28,9 +28,10 @@ interface SubjectReport {
   code: string;
   teacherName: string;
   credits: number;
-  courseworkMark: number;
-  examMark: number;
-  compositeTotal: number;
+  courseworkMark: number | null;
+  examMark: number | null;
+  examPending?: boolean;
+  compositeTotal: number | null;
   grade: string;
   gradePoints: number;
   remarks: string;
@@ -57,14 +58,15 @@ interface TermReportData {
     cambridgeStage: string;
   };
   terms: TermOption[];
-  selectedTerm: TermOption;
+  selectedTerm: TermOption | null;
   summary: {
-    overallAverage: number;
+    overallAverage: number | null;
     overallGrade: string;
     gpa: number;
     standing: string;
-    classRank: string;
-    attendanceRate: number;
+    classRank: string | null;
+    attendanceRate: number | null;
+    attendanceDisplayRate?: string;
     attendanceStatus: string;
     totalCredits: number;
     tutorRemarks: string;
@@ -72,7 +74,13 @@ interface TermReportData {
     issuedDate: string;
     verificationCode: string;
   };
+  institute?: {
+    name?: string;
+    signatory_name?: string;
+    signatory_title?: string;
+  };
   subjects: SubjectReport[];
+  cambridgeQualificationResults?: CambridgeQualificationResultItem[];
   isOfficialLocked: boolean;
 }
 
@@ -98,7 +106,7 @@ export default function StudentReportsPage() {
     setLoading(true);
     try {
       const url = termId ? `/student/reports?termId=${encodeURIComponent(termId)}` : '/student/reports';
-      const res = await fetchAPI<any>(url);
+      const res = await fetchAPI<TermReportData>(url);
       if (res.success && res.data) {
         setReportData(res.data);
         if (res.data.selectedTerm && !selectedTermId) {
@@ -124,7 +132,7 @@ export default function StudentReportsPage() {
           fullName: `${stored.firstName || 'Student'} ${stored.lastName || ''}`.trim(),
           email: stored.email || 'student@lpf.lk',
           initials: `${(stored.firstName || 'S')[0]}${(stored.lastName || 'T')[0] || ''}`.toUpperCase(),
-          studentCode: (stored as any).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          studentCode: (stored as AuthUser & { classCode?: string }).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
@@ -144,9 +152,13 @@ export default function StudentReportsPage() {
     }
   };
 
-  const handleDownload = () => {
-    // Generate a printable download view
-    if (typeof window !== 'undefined') {
+  const handleDownload = async () => {
+    const query = selectedTermId ? `?termId=${encodeURIComponent(selectedTermId)}` : '';
+    const ok = await downloadBinaryAPI(
+      `/student/reports/pdf${query}`,
+      'LPF_Official_Term_Report.pdf'
+    );
+    if (!ok && typeof window !== 'undefined') {
       window.print();
     }
   };
@@ -323,14 +335,22 @@ export default function StudentReportsPage() {
                 <div className="p-3 bg-[#F8F9FC] rounded-2xl border border-[#EAE7F0]">
                   <p className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">Academic Standing</p>
                   <p className="text-sm font-bold text-purple-700 mt-0.5">{reportData.summary.standing}</p>
-                  <p className="text-[11px] text-gray-400 mt-0.5">{reportData.summary.classRank}</p>
+                  {reportData.summary.classRank && (
+                    <p className="text-[11px] text-gray-400 mt-0.5">{reportData.summary.classRank}</p>
+                  )}
                 </div>
 
                 <div className="p-3 bg-[#F8F9FC] rounded-2xl border border-[#EAE7F0]">
                   <p className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">Attendance Compliance</p>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                    <p className="text-sm font-bold text-emerald-700">{reportData.summary.attendanceRate}%</p>
+                    <p className="text-sm font-bold text-emerald-700">
+                      {reportData.summary.attendanceDisplayRate ||
+                        (reportData.summary.attendanceRate !== null &&
+                        reportData.summary.attendanceRate !== undefined
+                          ? `${reportData.summary.attendanceRate}%`
+                          : 'No Data')}
+                    </p>
                   </div>
                   <p className="text-[10px] text-emerald-600 font-semibold mt-0.5">{reportData.summary.attendanceStatus}</p>
                 </div>
@@ -360,10 +380,15 @@ export default function StudentReportsPage() {
                 </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold text-[#1F2937] tracking-tight">
-                    {reportData.summary.overallAverage}%
+                    {reportData.summary.overallAverage !== null &&
+                    reportData.summary.overallAverage !== undefined
+                      ? `${reportData.summary.overallAverage}%`
+                      : 'Pending'}
                   </span>
                   <span className={`text-xs font-extrabold px-2 py-0.5 rounded-md border ${getGradeBadgeStyle(reportData.summary.overallGrade)}`}>
-                    Grade {reportData.summary.overallGrade}
+                    {reportData.summary.overallGrade === 'PENDING'
+                      ? 'Pending'
+                      : `Grade ${reportData.summary.overallGrade}`}
                   </span>
                 </div>
                 <p className="text-xs text-gray-500 mt-1">40% Coursework + 60% Exam</p>
@@ -445,25 +470,37 @@ export default function StudentReportsPage() {
                           {subj.credits}
                         </td>
                         <td className="py-4 px-4 text-center">
-                          <span className="font-bold text-gray-800">{subj.courseworkMark}%</span>
+                          <span className="font-bold text-gray-800">
+                            {subj.courseworkMark !== null && subj.courseworkMark !== undefined
+                              ? `${subj.courseworkMark}%`
+                              : 'Pending'}
+                          </span>
                           <div className="w-16 bg-gray-100 h-1.5 rounded-full mx-auto mt-1.5 overflow-hidden">
                             <div
                               className="bg-[#7655C9] h-full rounded-full"
-                              style={{ width: `${subj.courseworkMark}%` }}
+                              style={{ width: `${subj.courseworkMark ?? 0}%` }}
                             />
                           </div>
                         </td>
                         <td className="py-4 px-4 text-center">
-                          <span className="font-bold text-gray-800">{subj.examMark}%</span>
+                          <span className="font-bold text-gray-800">
+                            {subj.examMark !== null && subj.examMark !== undefined
+                              ? `${subj.examMark}%`
+                              : 'Pending'}
+                          </span>
                           <div className="w-16 bg-gray-100 h-1.5 rounded-full mx-auto mt-1.5 overflow-hidden">
                             <div
                               className="bg-indigo-600 h-full rounded-full"
-                              style={{ width: `${subj.examMark}%` }}
+                              style={{ width: `${subj.examMark ?? 0}%` }}
                             />
                           </div>
                         </td>
                         <td className="py-4 px-4 text-center">
-                          <span className="text-sm font-extrabold text-[#1F2937]">{subj.compositeTotal}%</span>
+                          <span className="text-sm font-extrabold text-[#1F2937]">
+                            {subj.compositeTotal !== null && subj.compositeTotal !== undefined
+                              ? `${subj.compositeTotal}%`
+                              : 'Pending'}
+                          </span>
                         </td>
                         <td className="py-4 px-4 text-center">
                           <span className={`inline-block px-2.5 py-1 rounded-lg font-extrabold text-xs border ${getGradeBadgeStyle(subj.grade)}`}>
@@ -497,8 +534,16 @@ export default function StudentReportsPage() {
                   &ldquo;{reportData.summary.tutorRemarks}&rdquo;
                 </p>
                 <div className="flex items-center justify-between pt-2 text-xs text-gray-400">
-                  <span>Sign-off: <strong>Thejaka Senevirathne</strong></span>
-                  <span>Form Tutor, Year 12-A</span>
+                  <span>
+                    Sign-off:{' '}
+                    <strong>
+                      {reportData.institute?.signatory_name || 'Academic Registrar'}
+                    </strong>
+                  </span>
+                  <span>
+                    {reportData.institute?.signatory_title ||
+                      `Form Tutor (${reportData.student.className})`}
+                  </span>
                 </div>
               </div>
 
@@ -514,45 +559,53 @@ export default function StudentReportsPage() {
                   &ldquo;{reportData.summary.principalRemarks}&rdquo;
                 </p>
                 <div className="flex items-center justify-between pt-2 text-xs text-gray-400">
-                  <span>Authorized Signatory: <strong>Office of Academic Affairs</strong></span>
-                  <span className="font-mono text-[#7655C9] font-bold">SEAL: LPF-CAIE-VERIFIED</span>
+                  <span>
+                    Authorized Signatory:{' '}
+                    <strong>{reportData.institute?.name || 'LPF Academy'} Examination Board</strong>
+                  </span>
+                  <span className="font-mono text-[#7655C9] font-bold">
+                    {reportData.isOfficialLocked ? 'STATUS: CERTIFIED LOCKED' : 'STATUS: PROVISIONAL'}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Cambridge International Grade Scale Reference */}
+            <CambridgeResultsSection
+              results={reportData.cambridgeQualificationResults || []}
+            />
+
+            {/* Academy Internal Term Grading Reference (A*-G, U) */}
             <div className="bg-[#FAF9FD] rounded-2xl border border-[#EAE7F0] p-4 text-xs text-gray-500 space-y-2">
               <p className="font-bold text-gray-700 uppercase tracking-wider text-[11px]">
-                Cambridge International Grading Scheme Reference:
+                Internal Academy Term Composite Scale (Official Cambridge Series Results Listed Separately Above):
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 text-center text-[11px]">
+              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-9 gap-2 text-center text-[11px]">
                 <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
-                  <span className="font-bold text-emerald-700">A* (90-100%)</span>
-                  <p className="text-[10px] text-gray-400">4.0 GP</p>
+                  <span className="font-bold text-emerald-700">A* (90+)</span>
                 </div>
                 <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
-                  <span className="font-bold text-emerald-600">A (80-89%)</span>
-                  <p className="text-[10px] text-gray-400">4.0 GP</p>
+                  <span className="font-bold text-emerald-600">A (80-89)</span>
                 </div>
                 <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
-                  <span className="font-bold text-purple-700">B (70-79%)</span>
-                  <p className="text-[10px] text-gray-400">3.0 GP</p>
+                  <span className="font-bold text-purple-700">B (70-79)</span>
                 </div>
                 <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
-                  <span className="font-bold text-blue-700">C (60-69%)</span>
-                  <p className="text-[10px] text-gray-400">2.0 GP</p>
+                  <span className="font-bold text-blue-700">C (60-69)</span>
                 </div>
                 <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
-                  <span className="font-bold text-amber-700">D (50-59%)</span>
-                  <p className="text-[10px] text-gray-400">1.0 GP</p>
+                  <span className="font-bold text-amber-700">D (50-59)</span>
                 </div>
                 <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
-                  <span className="font-bold text-amber-600">E (40-49%)</span>
-                  <p className="text-[10px] text-gray-400">1.0 GP</p>
+                  <span className="font-bold text-amber-600">E (40-49)</span>
                 </div>
                 <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
-                  <span className="font-bold text-rose-700">U (&lt; 40%)</span>
-                  <p className="text-[10px] text-gray-400">0.0 GP</p>
+                  <span className="font-bold text-orange-600">F (30-39)</span>
+                </div>
+                <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
+                  <span className="font-bold text-rose-600">G (20-29)</span>
+                </div>
+                <div className="bg-white p-2 rounded-xl border border-[#EAE7F0]">
+                  <span className="font-bold text-rose-700">U (&lt;20)</span>
                 </div>
               </div>
             </div>

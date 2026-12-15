@@ -2,24 +2,21 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import {
   ChevronDown,
-  ChevronRight,
   FileText,
   Download,
   ExternalLink,
   BookOpen,
   ArrowRight,
-  Sparkles,
-  Layers,
   GraduationCap,
   X,
   Eye
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
-import { fetchAPI, getCachedApiResponse } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { fetchAPI } from '@/lib/api';
+import { AuthUser, getStoredUser } from '@/lib/auth';
 
 interface MaterialFile {
   id: string;
@@ -64,31 +61,30 @@ interface SubjectDetail {
 export default function StudentSubjectMaterialsPage() {
   const params = useParams();
   const subjectId = params.id as string;
-  const router = useRouter();
 
   const [searchQuery, setSearchQuery] = useState('');
 
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   });
 
   const [subject, setSubject] = useState<SubjectDetail>({
     id: subjectId,
-    name: 'Mathematics',
-    code: '0580',
-    description: 'Cambridge IGCSE Mathematics',
-    assignedTeacher: 'Eng. D. Ranasinghe',
+    name: 'Loading Subject...',
+    code: '...',
+    description: '',
+    assignedTeacher: 'Unassigned',
   });
 
   const [topics, setTopics] = useState<TopicItem[]>([]);
   const [expandedTopicIds, setExpandedTopicIds] = useState<Record<string, boolean>>({});
-  const [isLoading, setIsLoading] = useState(true);
+  const [, setIsLoading] = useState(true);
   const [previewFile, setPreviewFile] = useState<MaterialFile | null>(null);
 
   const handleOpenFile = (file: MaterialFile) => {
@@ -124,30 +120,35 @@ export default function StudentSubjectMaterialsPage() {
     if (typeof window !== 'undefined') {
       const stored = getStoredUser();
       if (stored) {
+        const firstName = stored.firstName || 'Student';
+        const lastName = stored.lastName || '';
+        const classCode = (stored as AuthUser & { classCode?: string }).classCode;
         setStudent({
           id: stored.id,
-          firstName: stored.firstName || 'Kavindi',
-          lastName: stored.lastName || 'Perera',
-          fullName: `${stored.firstName || 'Kavindi'} ${stored.lastName || 'Perera'}`.trim(),
+          firstName,
+          lastName,
+          fullName: `${firstName} ${lastName}`.trim(),
           email: stored.email || 'student@lpf.lk',
-          initials: `${(stored.firstName || 'K')[0]}${(stored.lastName || 'P')[0]}`.toUpperCase(),
-          studentCode: (stored as any).classCode ? (stored as any).classCode : `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          initials: `${firstName[0] || 'S'}${lastName[0] || firstName[1] || 'T'}`.toUpperCase(),
+          studentCode: classCode ? classCode : `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
 
     async function loadMaterials() {
       try {
-        const res = await fetchAPI<any>(`/student/subjects/${subjectId}/materials`);
+        const res = await fetchAPI<{ subject?: SubjectDetail; topics?: TopicItem[] }>(`/student/subjects/${subjectId}/materials`);
         if (isMounted && res.success && res.data) {
           if (res.data.subject) setSubject(res.data.subject);
           if (Array.isArray(res.data.topics)) {
-            setTopics(res.data.topics);
+            const topicsList = res.data.topics;
+            setTopics(topicsList);
             // Default first topic expanded
-            if (res.data.topics.length > 0) {
+            if (topicsList.length > 0) {
+              const firstTopicId = topicsList[0].id;
               setExpandedTopicIds((prev) => ({
                 ...prev,
-                [res.data.topics[0].id]: true,
+                [firstTopicId]: true,
               }));
             }
           }

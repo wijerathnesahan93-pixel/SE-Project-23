@@ -1,22 +1,26 @@
 'use client';
 
 import React from 'react';
-import { BookOpen, UserCheck, Plus, Trash2, UserPlus, AlertCircle } from 'lucide-react';
+import { BookOpen, UserCheck, Plus, Trash2, UserPlus, AlertCircle, Users } from 'lucide-react';
 import { ClassSubjectItem } from './types';
 
 interface ClassSubjectsSectionProps {
   subjects?: ClassSubjectItem[];
   classTitle: string;
+  totalStudentsCount?: number;
   onAddSubject: () => void;
   onAssignTeacher: (subject: ClassSubjectItem) => void;
+  onManageStudents?: (subject: ClassSubjectItem) => void;
   onRemoveSubject: (subject: ClassSubjectItem) => void;
 }
 
 export const ClassSubjectsSection: React.FC<ClassSubjectsSectionProps> = ({
   subjects = [],
   classTitle,
+  totalStudentsCount = 0,
   onAddSubject,
   onAssignTeacher,
+  onManageStudents,
   onRemoveSubject,
 }) => {
   return (
@@ -32,6 +36,9 @@ export const ClassSubjectsSection: React.FC<ClassSubjectsSectionProps> = ({
               {subjects.length} Subjects
             </span>
           </div>
+          <p className="text-[11px] text-[#777386] mt-1">
+            Subjects assigned here apply to this class cohort. Click <strong>Students</strong> on any subject card to choose optional groups (e.g. IT vs Chemistry).
+          </p>
         </div>
 
         <button
@@ -145,18 +152,34 @@ export const ClassSubjectsSection: React.FC<ClassSubjectsSectionProps> = ({
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => onAssignTeacher(sbj)}
-                    className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                      hasTeacher
-                        ? 'bg-[#F7F6FA] text-[#24212D] hover:bg-[#EAE7F0]'
-                        : 'bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] shadow-2xs'
-                    }`}
-                  >
-                    <UserPlus size={13} />
-                    <span>{hasTeacher ? 'Reassign' : 'Assign'}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onManageStudents && (
+                      <button
+                        type="button"
+                        onClick={() => onManageStudents(sbj)}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[#E7DFF8] transition-all shrink-0 cursor-pointer"
+                        title="Choose which students in this class study this subject"
+                      >
+                        <Users size={13} />
+                        <span>
+                          Students ({sbj.enrolledCount ?? 0}/{totalStudentsCount})
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onAssignTeacher(sbj)}
+                      className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                        hasTeacher
+                          ? 'bg-[#F7F6FA] text-[#24212D] hover:bg-[#EAE7F0]'
+                          : 'bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] shadow-2xs'
+                      }`}
+                    >
+                      <UserPlus size={13} />
+                      <span>{hasTeacher ? 'Reassign' : 'Assign'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );

@@ -19,29 +19,31 @@ function clearPortalScopedCaches(): void {
   } catch {}
 }
 
-export function saveAuthSession(token: string, user: AuthUser): void {
+export function saveAuthSession(_token: string, user: AuthUser): void {
   if (typeof window === 'undefined') return;
   const previousUser = getStoredUser();
   if (!previousUser || previousUser.id !== user.id || previousUser.role !== user.role) {
     clearPortalScopedCaches();
   }
-  const isSecure = window.location.protocol === 'https:';
-  const secureFlag = isSecure ? '; Secure' : '';
-  localStorage.setItem('lpf_auth_token', token);
+  // Security: JWT is stored exclusively in the HttpOnly cookie set by the API (/auth/login).
+  // Never persist raw JWTs in localStorage or non-HttpOnly document.cookie (XSS protection).
+  localStorage.removeItem('lpf_auth_token');
   localStorage.setItem('lpf_auth_user', JSON.stringify(user));
-  document.cookie = `lpf_auth_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax${secureFlag}`;
-  document.cookie = `lpf_auth_role=${encodeURIComponent(user.role)}; path=/; max-age=604800; SameSite=Lax${secureFlag}`;
 }
 
-export function clearAuthSession(): void {
+export function clearAuthSession(skipRemoteLogout = false): void {
   if (typeof window === 'undefined') return;
-  const isSecure = window.location.protocol === 'https:';
-  const secureFlag = isSecure ? '; Secure' : '';
   localStorage.removeItem('lpf_auth_token');
   localStorage.removeItem('lpf_auth_user');
   clearPortalScopedCaches();
-  document.cookie = `lpf_auth_token=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
+  const isSecure = window.location.protocol === 'https:';
+  const secureFlag = isSecure ? '; Secure' : '';
   document.cookie = `lpf_auth_role=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
+  if (!skipRemoteLogout) {
+    void fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch((err) => {
+      console.warn('[auth] Remote logout request failed during session clear:', err);
+    });
+  }
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -56,10 +58,9 @@ export function getStoredUser(): AuthUser | null {
 }
 
 export function getStoredToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('lpf_auth_token');
+  return getStoredUser() ? 'httponly-cookie' : null;
 }
 
 export function isAuthenticated(): boolean {
-  return !!getStoredToken();
+  return !!getStoredUser();
 }

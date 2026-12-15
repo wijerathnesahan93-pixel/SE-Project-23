@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, BookOpen, Plus, UserCheck, AlertTriangle, CheckCircle2, ShieldCheck, Layers } from 'lucide-react';
+import { X, BookOpen, Plus, UserCheck, AlertTriangle, CheckCircle2, Users } from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
 import {
   TeacherOption,
@@ -12,6 +12,13 @@ import {
 } from './teacher-suitability';
 import { CambridgeStage } from './types';
 
+interface ClassStudentCandidate {
+  id: string;
+  firstName: string;
+  lastName: string;
+  userCode: string;
+}
+
 interface AddClassSubjectModalProps {
   isOpen: boolean;
   classCohortName: string;
@@ -21,8 +28,21 @@ interface AddClassSubjectModalProps {
   allSubjects: { id: string; name: string; code: string; keyStage?: string; examBoard?: string }[];
   alreadyAssignedIds: string[];
   teachers: TeacherOption[];
+  classStudents?: ClassStudentCandidate[];
   onClose: () => void;
-  onSubmit: (payload: { subjectId: string; teacherId?: string }) => void;
+  onSubmit: (payload: {
+    subjectId: string;
+    teacherId?: string;
+    studentIds?: string[];
+  }) => void | boolean | Promise<void | boolean>;
+}
+
+interface CreatedSubjectResponse {
+  id: string;
+  name: string;
+  code: string;
+  key_stage?: string;
+  exam_board?: string;
 }
 
 const STAGES: CambridgeStage[] = ['PRIMARY', 'LOWER_SECONDARY', 'IGCSE', 'ADVANCED'];
@@ -36,6 +56,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
   allSubjects = [],
   alreadyAssignedIds = [],
   teachers = [],
+  classStudents = [],
   onClose,
   onSubmit,
 }) => {
@@ -48,6 +69,8 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
   const [activeStage, setActiveStage] = useState<CambridgeStage>(cohortResolvedStage);
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
+  const [enrollmentMode, setEnrollmentMode] = useState<'ALL' | 'OPTIONAL'>('ALL');
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [error, setError] = useState('');
 
   // Inline custom subject creator
@@ -63,9 +86,11 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
     setActiveStage(cohortResolvedStage);
     setSelectedSubjectId('');
     setSelectedTeacherId('');
+    setEnrollmentMode('ALL');
+    setSelectedStudentIds(classStudents.map((s) => s.id));
     setError('');
     setIsAddingCustom(false);
-  }, [cohortResolvedStage, isOpen]);
+  }, [cohortResolvedStage, isOpen, classStudents]);
 
   // Reset teacher selection whenever selected subject changes
   useEffect(() => {
@@ -109,7 +134,7 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
     setCustomLoading(true);
     setCustomError('');
     try {
-      const res = await fetchAPI<any>('/admin/subjects', {
+      const res = await fetchAPI<CreatedSubjectResponse>('/admin/subjects', {
         method: 'POST',
         body: JSON.stringify({
           name: customName.trim(),
@@ -135,8 +160,8 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
       } else {
         setCustomError(res.error?.message || 'Failed to create subject.');
       }
-    } catch (err: any) {
-      setCustomError(err.message || 'Error creating subject.');
+    } catch (err: unknown) {
+      setCustomError(err instanceof Error ? err.message : 'Error creating subject.');
     } finally {
       setCustomLoading(false);
     }
@@ -150,10 +175,14 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
     }
 
     try {
-      const ok: any = await Promise.resolve(
+      const ok = await Promise.resolve(
         onSubmit({
           subjectId: selectedSubjectId,
           teacherId: selectedTeacherId || undefined,
+          studentIds:
+            classStudents.length > 0 && enrollmentMode === 'OPTIONAL'
+              ? selectedStudentIds
+              : undefined,
         })
       );
       if (ok === false) {
@@ -163,8 +192,8 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
       setSelectedSubjectId('');
       setSelectedTeacherId('');
       onClose();
-    } catch (err: any) {
-      setError(err?.message || 'Failed to add subject to class.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to add subject to class.');
     }
   };
 
@@ -390,6 +419,106 @@ export const AddClassSubjectModal: React.FC<AddClassSubjectModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* 4. Class Student Enrolment Mode (Core vs Optional Stream) */}
+          {classStudents.length > 0 && (
+            <div className="pt-1">
+              <label className="block text-xs font-bold text-[#24212D] uppercase tracking-wider mb-1.5">
+                4. Student Enrolment in {classCohortName}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEnrollmentMode('ALL')}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    enrollmentMode === 'ALL'
+                      ? 'bg-[var(--brand-soft,#F0EBFA)] border-[var(--brand-primary,#7655C9)] text-[#24212D]'
+                      : 'bg-[#FAF9FD] border-[#EAE7F0] text-[#777386] hover:border-[#D1CADF]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-bold">
+                    <Users size={13} className="text-[var(--brand-primary,#7655C9)]" />
+                    <span>All Students ({classStudents.length})</span>
+                  </div>
+                  <p className="text-[10px] mt-0.5 text-[#777386]">
+                    Core subject for the whole class.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEnrollmentMode('OPTIONAL')}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    enrollmentMode === 'OPTIONAL'
+                      ? 'bg-[var(--brand-soft,#F0EBFA)] border-[var(--brand-primary,#7655C9)] text-[#24212D]'
+                      : 'bg-[#FAF9FD] border-[#EAE7F0] text-[#777386] hover:border-[#D1CADF]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-bold">
+                    <CheckCircle2 size={13} className="text-[var(--brand-primary,#7655C9)]" />
+                    <span>Optional / Select Students</span>
+                  </div>
+                  <p className="text-[10px] mt-0.5 text-[#777386]">
+                    For electives (e.g. IT instead of Chemistry).
+                  </p>
+                </button>
+              </div>
+
+              {enrollmentMode === 'OPTIONAL' && (
+                <div className="mt-2.5 border border-[#EAE7F0] rounded-xl overflow-hidden bg-[#FAF9FD]/50">
+                  <div className="flex items-center justify-between px-3 py-2 bg-[#FAF9FD] border-b border-[#EAE7F0] text-[11px]">
+                    <span className="font-bold text-[#24212D]">
+                      Selected: {selectedStudentIds.length} / {classStudents.length}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStudentIds(classStudents.map((s) => s.id))}
+                        className="font-bold text-[var(--brand-primary,#7655C9)] hover:underline cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStudentIds([])}
+                        className="font-semibold text-[#777386] hover:text-[#24212D] cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto divide-y divide-[#F0EDF5]">
+                    {classStudents.map((st) => {
+                      const checked = selectedStudentIds.includes(st.id);
+                      return (
+                        <label
+                          key={st.id}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-white"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedStudentIds((prev) =>
+                                prev.includes(st.id)
+                                  ? prev.filter((id) => id !== st.id)
+                                  : [...prev, st.id]
+                              )
+                            }
+                            className="w-3.5 h-3.5 accent-[#7655C9] rounded cursor-pointer"
+                          />
+                          <span className="font-semibold text-[#24212D]">
+                            {st.firstName} {st.lastName}
+                          </span>
+                          <span className="text-[10px] text-[#777386] font-mono">{st.userCode}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Actions */}
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EAE7F0]">

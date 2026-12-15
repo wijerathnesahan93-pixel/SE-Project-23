@@ -106,11 +106,6 @@ export function hexToHsv(hex: string): HSV {
   return rgbToHsv(r, g, b);
 }
 
-export function hsvToHex(h: number, s: number, v: number): string {
-  const { r, g, b } = hsvToRgb(h, s, v);
-  return rgbToHex(r, g, b);
-}
-
 export function getHoverColor(hex: string, darkenPercent = 14): string {
   const { r, g, b } = hexToRgb(hex);
   const factor = 1 - darkenPercent / 100;

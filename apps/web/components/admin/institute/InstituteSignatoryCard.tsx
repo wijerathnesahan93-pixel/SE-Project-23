@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { FileCheck2, Calendar, ShieldCheck, Info } from 'lucide-react';
+import { FileCheck2 } from 'lucide-react';
 import { InstituteProfile, AcademicYearOption } from './types';
 
 interface InstituteSignatoryCardProps {

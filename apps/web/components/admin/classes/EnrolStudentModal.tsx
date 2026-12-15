@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { X, UserPlus, CreditCard, Search, CheckCircle2, UserCheck, QrCode, Sparkles } from 'lucide-react';
-import { EnrolStudentPayload, EnrolledStudent } from './types';
+import React, { useState, useMemo, useEffect } from 'react';
+import { X, UserPlus, Search, CheckCircle2, UserCheck, Sparkles, BookOpen } from 'lucide-react';
+import { EnrolStudentPayload, EnrolledStudent, ClassSubjectItem } from './types';
 
 interface EnrolStudentModalProps {
   isOpen: boolean;
   classCohortName: string;
   availableStudents?: EnrolledStudent[];
   alreadyEnrolledCodes?: string[];
+  classSubjects?: ClassSubjectItem[];
   onClose: () => void;
   onSubmit: (payload: EnrolStudentPayload) => void;
 }
@@ -18,6 +19,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
   classCohortName,
   availableStudents = [],
   alreadyEnrolledCodes = [],
+  classSubjects = [],
   onClose,
   onSubmit,
 }) => {
@@ -38,7 +40,14 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
   const [rfidUid, setRfidUid] = useState(
     () => `8849-${Math.floor(2000 + Math.random() * 900)}-${String.fromCharCode(65 + Math.floor(Math.random() * 26))}`
   );
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedSubjectIds(classSubjects.map((s) => s.id));
+    }
+  }, [isOpen, classSubjects]);
 
   // Filter students who are not already enrolled in this class
   const filteredCandidates = useMemo(() => {
@@ -73,6 +82,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
         userCode: selectedStudent.userCode,
         email: selectedStudent.email,
         rfidUid: selectedStudent.rfidUid || rfidUid,
+        subjectIds: classSubjects.length > 0 ? selectedSubjectIds : undefined,
       });
     } else {
       if (!firstName.trim() || !lastName.trim() || !email.trim()) {
@@ -86,6 +96,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
         userCode: userCode.trim().toUpperCase(),
         email: email.trim().toLowerCase(),
         rfidUid: rfidUid.trim().toUpperCase(),
+        subjectIds: classSubjects.length > 0 ? selectedSubjectIds : undefined,
       });
     }
 
@@ -108,7 +119,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#24212D]">
-                Enrol Student to Class
+                Add Student to Class
               </h3>
               <p className="text-xs text-[#777386]">
                 Target Cohort: <strong className="text-[#24212D]">{classCohortName}</strong>
@@ -338,6 +349,63 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                 </div>
               </div>
             </>
+          )}
+
+          {/* Optional Class Subject Selection */}
+          {classSubjects.length > 0 && (
+            <div className="pt-2 border-t border-[#F0EDF5] space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-[#24212D] uppercase tracking-wider">
+                  <BookOpen size={13} className="text-[var(--brand-primary,#7655C9)]" />
+                  <span>Class Subjects ({selectedSubjectIds.length}/{classSubjects.length})</span>
+                </label>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubjectIds(classSubjects.map((s) => s.id))}
+                    className="font-bold text-[var(--brand-primary,#7655C9)] hover:underline cursor-pointer"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubjectIds([])}
+                    className="font-semibold text-[#777386] hover:text-[#24212D] cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#777386]">
+                All class subjects are selected by default. Uncheck any optional subject this student will not study.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {classSubjects.map((sbj) => {
+                  const checked = selectedSubjectIds.includes(sbj.id);
+                  return (
+                    <button
+                      key={sbj.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedSubjectIds((prev) =>
+                          prev.includes(sbj.id)
+                            ? prev.filter((id) => id !== sbj.id)
+                            : [...prev, sbj.id]
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        checked
+                          ? 'bg-[var(--brand-soft,#F0EBFA)] border-[var(--brand-primary,#7655C9)] text-[var(--brand-primary,#7655C9)]'
+                          : 'bg-[#FAF9FD] border-[#EAE7F0] text-[#777386] hover:border-[#D1CADF]'
+                      }`}
+                    >
+                      <span className="font-mono font-bold">{sbj.code}</span>
+                      <span className="truncate max-w-[140px]">{sbj.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {/* Action Footer */}

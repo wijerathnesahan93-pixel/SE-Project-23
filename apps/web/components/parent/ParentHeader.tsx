@@ -8,18 +8,15 @@ import {
   Bell,
   Search,
   ChevronDown,
-  User,
   LogOut,
   Calendar,
   CheckCircle2,
   AlertCircle,
   FileText,
-  Clock,
-  Sparkles,
-  Users,
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
-import { clearAuthSession, getStoredUser } from '@/lib/auth';
+import { useAcademicTerm } from '@/context/AcademicTermContext';
+import { AuthUser, clearAuthSession, getStoredUser } from '@/lib/auth';
 
 interface ParentHeaderProps {
   breadcrumbCurrent: string;
@@ -48,6 +45,7 @@ export const ParentHeader: React.FC<ParentHeaderProps> = ({
     markAllNotificationsAsRead,
     toggleMobileOpen,
   } = useParentContext();
+  const academicTerm = useAcademicTerm();
 
   const [childMenuOpen, setChildMenuOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
@@ -58,9 +56,14 @@ export const ParentHeader: React.FC<ParentHeaderProps> = ({
   const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
 
-  const currentUser = getStoredUser();
-  const parentName = currentUser ? `${currentUser.firstName || 'Sunil'} ${currentUser.lastName || 'Perera'}` : 'Sunil Perera';
-  const parentInitials = currentUser ? `${(currentUser.firstName?.[0] || 'S')}${(currentUser.lastName?.[0] || 'P')}`.toUpperCase() : 'SP';
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+
+  useEffect(() => {
+    setCurrentUser(getStoredUser());
+  }, []);
+
+  const parentName = currentUser ? `${currentUser.firstName || 'Parent'} ${currentUser.lastName || 'Account'}`.trim() : 'Parent Account';
+  const parentInitials = currentUser ? `${(currentUser.firstName?.[0] || 'P')}${(currentUser.lastName?.[0] || 'A')}`.toUpperCase() : 'PA';
 
   // Close popovers on click outside
   useEffect(() => {
@@ -203,9 +206,9 @@ export const ParentHeader: React.FC<ParentHeaderProps> = ({
       {/* Right: Academic Period Badge, Notification Popover, User Dropdown */}
       <div className="flex items-center gap-3 shrink-0">
         {/* Active Term Pill */}
-        <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          <span>2026 - Term 1</span>
+        <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold max-w-[200px]">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+          <span className="truncate">{academicTerm}</span>
         </div>
 
         {/* Notification Bell with Popover */}

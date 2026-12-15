@@ -3,20 +3,23 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import {
-  CheckSquare,
   Download,
-  RotateCcw,
   CheckCircle2,
   AlertCircle,
   X,
   ChevronRight,
-  Search,
   RefreshCw,
   Users,
-  GraduationCap,
   Save,
+  Lock,
 } from 'lucide-react';
+import {
+  DEFAULT_INTERNAL_EXAM_BOUNDARIES,
+  evaluateInternalGrade,
+  type InternalGradeBoundary,
+} from '@lpf/shared';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
+import { CambridgeMarksPanel } from '@/components/teacher/CambridgeMarksPanel';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
 
@@ -26,10 +29,13 @@ interface StudentMarkRow {
   studentName: string;
   email: string;
   physicalExamMark: number | null;
+  maxMark?: number;
   mcqAssignmentScore: number | null;
   essayAssignmentScore: number | null;
   attendancePercentage: number | null;
+  attendanceDisplayRate?: string;
   grade: string | null;
+  isLocked?: boolean;
   isMarked: boolean;
 }
 
@@ -40,21 +46,48 @@ interface MetaOption {
   academic_year_id?: string;
 }
 
+interface MarksMetaResponse {
+  years?: MetaOption[];
+  terms?: MetaOption[];
+  groups?: MetaOption[];
+  subjects?: MetaOption[];
+}
+
+interface PhysicalMarksResponse {
+  students?: StudentMarkRow[];
+  stats?: { total: number; marked: number; pending: number };
+  gradingScheme?: {
+    id: string | null;
+    code: string;
+    name: string;
+    version: number;
+    boundaries: InternalGradeBoundary[];
+  };
+}
+
 export default function TeacherPhysicalMarksPage() {
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
     roleTitle: 'Teacher Account',
   });
 
+  const [marksMode, setMarksMode] = useState<'physical' | 'cambridge'>('physical');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [focusedStudentId, setFocusedStudentId] = useState<string | null>(null);
+  const [maxExamMark, setMaxExamMark] = useState<number>(100);
+  const [examBoundaries, setExamBoundaries] = useState<InternalGradeBoundary[]>(
+    DEFAULT_INTERNAL_EXAM_BOUNDARIES
+  );
+  const [schemeTitle, setSchemeTitle] = useState<string>(
+    'Academy Physical Examination Scale (A-F)'
+  );
 
   // Meta Options from backend database
   const [years, setYears] = useState<MetaOption[]>([]);
@@ -78,9 +111,9 @@ export default function TeacherPhysicalMarksPage() {
   const [initialMarksState, setInitialMarksState] = useState<Record<string, string>>({});
 
   // Toast feedback
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
+  const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setToastMessage({ text, type });
     setTimeout(() => setToastMessage(null), 3500);
   };
 
@@ -98,7 +131,7 @@ export default function TeacherPhysicalMarksPage() {
   // Load Meta Options
   const loadMetaOptions = async () => {
     try {
-      const res = await fetchAPI<any>('/teacher/marks/meta');
+      const res = await fetchAPI<MarksMetaResponse>('/teacher/marks/meta');
       if (res.success && res.data) {
         if (res.data.years) setYears(res.data.years);
         if (res.data.terms) setTerms(res.data.terms);
@@ -143,11 +176,17 @@ export default function TeacherPhysicalMarksPage() {
       if (status && status !== 'ALL') params.append('status', status);
       if (searchQuery.trim()) params.append('search', searchQuery.trim());
 
-      const res = await fetchAPI<any>(`/teacher/marks/physical?${params.toString()}`);
+      const res = await fetchAPI<PhysicalMarksResponse>(`/teacher/marks/physical?${params.toString()}`);
       if (res.success && res.data) {
         const studentList: StudentMarkRow[] = res.data.students || [];
         setStudents(studentList);
         if (res.data.stats) setStats(res.data.stats);
+        if (res.data.gradingScheme?.boundaries?.length) {
+          setExamBoundaries(res.data.gradingScheme.boundaries);
+          setSchemeTitle(`${res.data.gradingScheme.name} (v${res.data.gradingScheme.version})`);
+        }
+        const firstMax = studentList.find((s) => s.maxMark)?.maxMark;
+        if (firstMax) setMaxExamMark(firstMax);
 
         // Build marks state map
         const stateMap: Record<string, string> = {};
@@ -186,22 +225,18 @@ export default function TeacherPhysicalMarksPage() {
     loadMetaOptions();
   }, []);
 
-  // Compute live letter grade for mark
+  // Compute live letter grade using active configured grading scheme
   const computeLiveGrade = (valStr: string): string | null => {
     if (!valStr || valStr.trim() === '') return null;
     const num = Number(valStr);
-    if (isNaN(num) || num < 0 || num > 100) return null;
-    if (num >= 75) return 'A';
-    if (num >= 65) return 'B';
-    if (num >= 55) return 'C';
-    if (num >= 40) return 'S';
-    return 'F';
+    if (isNaN(num) || num < 0 || num > maxExamMark) return null;
+    const pct = maxExamMark > 0 ? (num / maxExamMark) * 100 : num;
+    return evaluateInternalGrade(pct, examBoundaries).grade;
   };
 
   // Handle Mark Change
   const handleMarkChange = (studentId: string, value: string) => {
-    // Only allow numbers 0 - 100 or empty
-    if (value !== '' && (!/^\d*$/.test(value) || Number(value) > 100)) {
+    if (value !== '' && (!/^\d*\.?\d*$/.test(value) || Number(value) > maxExamMark)) {
       return;
     }
     setMarksState((prev) => ({
@@ -219,31 +254,32 @@ export default function TeacherPhysicalMarksPage() {
   // Submit all marks
   const handleSubmitMarks = async () => {
     if (!selectedGroupId || !selectedTermId || !selectedSubjectId || !selectedYearId) {
-      showToast('Please select Academic Year, Term, Group, and Subject.');
+      showToast('Please select Academic Year, Term, Group, and Subject.', 'error');
       return;
     }
 
     const marksToSubmit = Object.entries(marksState)
-      .filter(([_, val]) => val.trim() !== '')
+      .filter(([, val]) => val.trim() !== '')
       .map(([studentId, val]) => ({
         studentId,
         mark: Number(val),
       }));
 
     if (marksToSubmit.length === 0) {
-      showToast('Please enter at least one examination mark.');
+      showToast('Please enter at least one examination mark.', 'error');
       return;
     }
 
     setSaving(true);
     try {
-      const res = await fetchAPI<any>('/teacher/marks/physical', {
+      const res = await fetchAPI<{ message?: string }>('/teacher/marks/physical', {
         method: 'POST',
         body: JSON.stringify({
           academicYearId: selectedYearId,
           academicTermId: selectedTermId,
           academicGroupId: selectedGroupId,
           subjectId: selectedSubjectId,
+          maxMark: maxExamMark,
           marks: marksToSubmit,
         }),
       });
@@ -254,11 +290,11 @@ export default function TeacherPhysicalMarksPage() {
         // Refresh live stats
         loadMarksData();
       } else {
-        showToast(res.error?.message || 'Failed to save examination marks.');
+        showToast(res.error?.message || 'Failed to save examination marks.', 'error');
       }
     } catch (err) {
       console.error('Error submitting marks:', err);
-      showToast('Failed to save examination marks. Please try again.');
+      showToast('Failed to save examination marks. Please try again.', 'error');
     } finally {
       setSaving(false);
     }
@@ -267,7 +303,7 @@ export default function TeacherPhysicalMarksPage() {
   // Export CSV
   const handleExportCSV = () => {
     if (students.length === 0) {
-      showToast('No student mark records to export.');
+      showToast('No student mark records to export.', 'error');
       return;
     }
 
@@ -331,9 +367,19 @@ export default function TeacherPhysicalMarksPage() {
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 max-w-[1600px] w-full mx-auto space-y-6">
         {/* Toast Alert */}
         {toastMessage && (
-          <div className="fixed bottom-6 right-6 z-50 bg-[#1E1B4B] text-white px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 border border-white/10 animate-in fade-in slide-in-from-bottom-3 duration-200">
-            <CheckCircle2 size={18} className="text-[#10B981] shrink-0" />
-            <span className="text-xs font-semibold">{toastMessage}</span>
+          <div
+            className={`fixed bottom-6 right-6 z-50 text-white px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 border animate-in fade-in slide-in-from-bottom-3 duration-200 ${
+              toastMessage.type === 'error'
+                ? 'bg-rose-950 border-rose-500/40'
+                : 'bg-[#1E1B4B] border-white/10'
+            }`}
+          >
+            {toastMessage.type === 'error' ? (
+              <AlertCircle size={18} className="text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2 size={18} className="text-[#10B981] shrink-0" />
+            )}
+            <span className="text-xs font-semibold">{toastMessage.text}</span>
             <button
               onClick={() => setToastMessage(null)}
               className="ml-2 text-white/60 hover:text-white"
@@ -343,33 +389,67 @@ export default function TeacherPhysicalMarksPage() {
           </div>
         )}
 
-        {/* Page Title & Top Actions */}
+        {/* Page Title & Mode Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
           <div>
             <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E1B4B] tracking-tight">
-              Physical Term Examination Marks
+              {marksMode === 'physical'
+                ? 'Physical Term Examination Marks'
+                : 'Cambridge Examination Series & Components'}
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B] mt-0.5 font-medium">
-              Enter official physical examination scores for cohort grade recording and academic term reports.
+              {marksMode === 'physical'
+                ? `Grading scale: ${schemeTitle}. Separate from official CAIE series thresholds.`
+                : 'Record candidate marks per assessment component (Paper 1/2/3). Series grades & PUM use official series thresholds.'}
             </p>
           </div>
 
-          {/* Top Right Save Shortcut */}
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleSubmitMarks}
-              disabled={!hasUnsavedChanges || saving}
-              className={`text-xs font-bold transition-colors flex items-center gap-1.5 ${
-                hasUnsavedChanges
-                  ? 'text-[#7655C9] hover:text-[#5839A3] hover:underline cursor-pointer'
-                  : 'text-[#94A3B8] cursor-not-allowed'
-              }`}
-            >
-              <Save size={14} />
-              <span>{saving ? 'Saving...' : 'Save All Changes'}</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex bg-white p-1 rounded-xl border border-[#EAE7F0] shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setMarksMode('physical')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  marksMode === 'physical'
+                    ? 'bg-[#7655C9] text-white'
+                    : 'text-[#64748B] hover:text-[#1E1B4B]'
+                }`}
+              >
+                Internal Term Exams
+              </button>
+              <button
+                type="button"
+                onClick={() => setMarksMode('cambridge')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  marksMode === 'cambridge'
+                    ? 'bg-[#7655C9] text-white'
+                    : 'text-[#64748B] hover:text-[#1E1B4B]'
+                }`}
+              >
+                Cambridge Components
+              </button>
+            </div>
+            {marksMode === 'physical' && (
+              <button
+                onClick={handleSubmitMarks}
+                disabled={!hasUnsavedChanges || saving}
+                className={`text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                  hasUnsavedChanges
+                    ? 'text-[#7655C9] hover:text-[#5839A3] hover:underline cursor-pointer'
+                    : 'text-[#94A3B8] cursor-not-allowed'
+                }`}
+              >
+                <Save size={14} />
+                <span>{saving ? 'Saving...' : 'Save All Changes'}</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {marksMode === 'cambridge' ? (
+          <CambridgeMarksPanel />
+        ) : (
+        <>
 
         {/* Filter & Action Toolbar */}
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#EAE7F0] shadow-[0_1px_3px_rgba(0,0,0,0.02)] flex flex-wrap items-center justify-between gap-3.5">
@@ -512,7 +592,7 @@ export default function TeacherPhysicalMarksPage() {
             <div className="hidden lg:grid grid-cols-12 gap-3 px-5 py-3 bg-[#FAF9FD] rounded-xl text-[11px] font-bold tracking-wider text-[#7655C9] uppercase">
               <div className="col-span-2">STUDENT ID</div>
               <div className="col-span-2">STUDENT NAME</div>
-              <div className="col-span-2 text-center">PHYSICAL EXAM MARK (0 - 100)</div>
+              <div className="col-span-2 text-center">PHYSICAL EXAM MARK (0 - {maxExamMark})</div>
               <div className="col-span-2 text-center">MCQ ASSIGNMENT</div>
               <div className="col-span-2 text-center">ESSAY ASSIGNMENT</div>
               <div className="col-span-1 text-center">ATTENDANCE</div>
@@ -583,21 +663,27 @@ export default function TeacherPhysicalMarksPage() {
                     </div>
 
                     {/* Physical Exam Mark Input */}
-                    <div className="lg:col-span-2 flex items-center lg:justify-center">
+                    <div className="lg:col-span-2 flex items-center lg:justify-center gap-1.5">
                       <input
                         type="text"
-                        inputMode="numeric"
-                        placeholder="0 - 100"
+                        inputMode="decimal"
+                        placeholder={`0 - ${maxExamMark}`}
+                        disabled={Boolean(st.isLocked)}
                         value={currentVal}
                         onFocus={() => setFocusedStudentId(st.studentId)}
                         onBlur={() => setFocusedStudentId(null)}
                         onChange={(e) => handleMarkChange(st.studentId, e.target.value)}
-                        className={`w-full max-w-[130px] h-10 px-3 text-center rounded-xl border font-extrabold text-sm text-[#1E1B4B] transition-all outline-none ${
+                        className={`w-full max-w-[130px] h-10 px-3 text-center rounded-xl border font-extrabold text-sm text-[#1E1B4B] transition-all outline-none disabled:bg-slate-100 disabled:text-slate-500 ${
                           isFocused
                             ? 'border-[#7655C9] ring-2 ring-[#7655C9]/20 bg-white'
                             : 'border-[#EAE7F0] bg-[#FAF9FD]/80 hover:bg-white focus:bg-white'
                         }`}
                       />
+                      {st.isLocked && (
+                        <span title="Locked (Term Report Released)">
+                          <Lock size={14} className="text-emerald-600 shrink-0" />
+                        </span>
+                      )}
                     </div>
 
                     {/* MCQ Assignment Score */}
@@ -616,8 +702,10 @@ export default function TeacherPhysicalMarksPage() {
 
                     {/* Attendance Percentage */}
                     <div className="lg:col-span-1 flex items-center lg:justify-center">
-                      <div className="w-full max-w-[100px] h-10 px-3 rounded-xl border border-[#EAE7F0] bg-[#FAF9FD] flex items-center justify-center font-bold text-xs text-[#475569]">
-                        {st.attendancePercentage !== null ? `${st.attendancePercentage}%` : '—'}
+                      <div className="w-full max-w-[100px] h-10 px-2 rounded-xl border border-[#EAE7F0] bg-[#FAF9FD] flex items-center justify-center font-bold text-[11px] text-[#475569]">
+                        {st.attendancePercentage !== null
+                          ? `${st.attendancePercentage}%`
+                          : st.attendanceDisplayRate || 'No Data'}
                       </div>
                     </div>
 
@@ -677,6 +765,8 @@ export default function TeacherPhysicalMarksPage() {
               )}
             </button>
           </div>
+        )}
+        </>
         )}
       </main>
     </div>

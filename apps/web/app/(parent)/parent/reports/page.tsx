@@ -5,26 +5,61 @@ import {
   FileText,
   Download,
   Printer,
-  CheckCircle2,
   Clock,
   ShieldCheck,
-  RefreshCw,
   Eye,
-  Award,
-  Building2,
-  GraduationCap,
-  Calendar,
   X,
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { ParentHeader } from '@/components/parent/ParentHeader';
-import { apiRequest } from '@/lib/api';
+import { fetchAPI, downloadBinaryAPI } from '@/lib/api';
+import { CambridgeResultsSection, type CambridgeQualificationResultItem } from '@/components/academic/CambridgeResultsSection';
+
+interface ReportSubjectItem {
+  name: string;
+  mark: number | null;
+  compositeTotal?: number | null;
+  grade: string;
+}
+
+interface ChildReportItem {
+  id: string;
+  title: string;
+  termName: string;
+  status: string;
+  isCertified: boolean;
+  issueDate: string;
+  serialNumber: string;
+  pdfFileUrl: string | null;
+  fileSize: string | null;
+  attendancePercentage: number | null;
+  overallGrade: string | null;
+  overallPercentage: number | null;
+  standing: string | null;
+  note?: string;
+  subjects: ReportSubjectItem[];
+}
+
+interface ReportStudentInfo {
+  id: string;
+  fullName: string;
+  registrationNumber: string;
+  className: string;
+  levelName: string;
+}
+
+interface ChildReportsResponse {
+  student: ReportStudentInfo;
+  reports: ChildReportItem[];
+  cambridgeQualificationResults?: CambridgeQualificationResultItem[];
+}
 
 export default function ParentReportsPage() {
   const { selectedChild, selectedChildId } = useParentContext();
 
-  const [reports, setReports] = useState<any[]>([]);
-  const [studentInfo, setStudentInfo] = useState<any>(null);
+  const [reports, setReports] = useState<ChildReportItem[]>([]);
+  const [cambridgeResults, setCambridgeResults] = useState<CambridgeQualificationResultItem[]>([]);
+  const [studentInfo, setStudentInfo] = useState<ReportStudentInfo | null>(null);
   const [selectedReportId, setSelectedReportId] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -32,34 +67,46 @@ export default function ParentReportsPage() {
   const [previewModalOpen, setPreviewModalOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    async function loadReports() {
-      if (!selectedChildId) {
-        setLoading(false);
-        return;
-      }
+    if (!selectedChildId) {
+      setLoading(false);
+      return;
+    }
 
+    const controller = new AbortController();
+
+    async function loadReports() {
       try {
         setLoading(true);
         setError(null);
-        const res = await apiRequest<any>(`/parent/children/${selectedChildId}/reports`);
+        const res = await fetchAPI<ChildReportsResponse>(
+          `/parent/children/${selectedChildId}/reports`,
+          { signal: controller.signal }
+        );
+        if (controller.signal.aborted) return;
         if (res.success && res.data) {
           const reps = res.data.reports || [];
           setReports(reps);
+          setCambridgeResults(res.data.cambridgeQualificationResults || []);
           setStudentInfo(res.data.student);
           if (reps.length > 0 && !selectedReportId) {
             setSelectedReportId(reps[0].id);
           }
-        } else {
+        } else if (res.error?.code !== 'ABORTED') {
           setError(res.error?.message || 'Failed to retrieve academic reports.');
         }
-      } catch (err: any) {
-        setError(err.message || 'Network error fetching term reports.');
+      } catch (err: unknown) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Network error fetching term reports.');
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     loadReports();
+    return () => controller.abort();
   }, [selectedChildId]);
 
   const selectedReport = reports.find((r) => r.id === selectedReportId) || reports[0] || null;
@@ -70,8 +117,14 @@ export default function ParentReportsPage() {
     }
   };
 
-  const handleDownload = () => {
-    if (typeof window !== 'undefined') {
+  const handleDownload = async (reportId?: string) => {
+    const targetId = reportId || selectedReport?.id;
+    if (!selectedChildId || !targetId) return;
+    const ok = await downloadBinaryAPI(
+      `/parent/children/${encodeURIComponent(selectedChildId)}/reports/${encodeURIComponent(targetId)}/pdf`,
+      'LPF_Child_Term_Report.pdf'
+    );
+    if (!ok && typeof window !== 'undefined') {
       setPreviewModalOpen(true);
     }
   };
@@ -175,23 +228,27 @@ export default function ParentReportsPage() {
                         {/* Summary Stats Row */}
                         {isCertified ? (
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-gray-100 text-xs">
-                            {report.subjects.slice(0, 3).map((s: any, idx: number) => (
+                            {report.subjects.slice(0, 3).map((s, idx: number) => (
                               <div key={idx} className="p-2 rounded-lg bg-white border border-gray-100">
                                 <span className="text-[10px] text-gray-400 block truncate">{s.name}</span>
                                 <span className="font-bold text-[#1F2937]">
-                                  {s.mark}% ({s.grade})
+                                  {typeof (s.compositeTotal ?? s.mark) === 'number' ? `${s.compositeTotal ?? s.mark}%` : 'Pending'} ({s.grade})
                                 </span>
                               </div>
                             ))}
                             <div className="p-2 rounded-lg bg-white border border-gray-100">
                               <span className="text-[10px] text-gray-400 block truncate">RFID Attendance</span>
-                              <span className="font-bold text-emerald-600">{report.attendancePercentage}% (Passed)</span>
+                              <span className={typeof report.attendancePercentage === 'number' && report.attendancePercentage < 80 ? 'font-bold text-rose-600' : 'font-bold text-emerald-600'}>
+                                {typeof report.attendancePercentage === 'number'
+                                  ? `${report.attendancePercentage}% (${report.attendancePercentage >= 80 ? 'Passed' : 'Below 80%'})`
+                                  : 'No Data'}
+                              </span>
                             </div>
                           </div>
                         ) : (
                           <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-100 text-xs text-amber-900 space-y-1">
                             <p className="font-semibold">
-                              Provisional Coursework Average: <strong>{report.overallPercentage}%</strong> • Term Attendance: <strong>{report.attendancePercentage}% (Exam Eligible)</strong>
+                              Provisional Coursework Average: <strong>{typeof report.overallPercentage === 'number' ? `${report.overallPercentage}%` : 'Pending'}</strong> • Term Attendance: <strong>{typeof report.attendancePercentage === 'number' ? `${report.attendancePercentage}% (${report.attendancePercentage >= 80 ? 'Exam Eligible' : 'Below 80%'})` : 'No Data'}</strong>
                             </p>
                             <p className="text-[11px] text-amber-700">{report.note}</p>
                           </div>
@@ -216,7 +273,8 @@ export default function ParentReportsPage() {
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setPreviewModalOpen(true);
+                                  setSelectedReportId(report.id);
+                                  handleDownload(report.id);
                                 }}
                                 className="px-3.5 py-1.5 rounded-xl bg-[#7655C9] text-white font-bold text-xs hover:bg-[#6344B5] transition-colors cursor-pointer"
                               >
@@ -278,11 +336,11 @@ export default function ParentReportsPage() {
                 </div>
                 <div className="flex justify-between py-1 border-b border-gray-50">
                   <span className="text-gray-400">Registration Number:</span>
-                  <strong className="text-[#7655C9]">{selectedChild?.studentCode || 'LPF-ST-0284'}</strong>
+                  <strong className="text-[#7655C9]">{selectedChild?.studentCode || 'N/A'}</strong>
                 </div>
                 <div className="flex justify-between py-1 border-b border-gray-50">
                   <span className="text-gray-400">Academic Group:</span>
-                  <strong className="text-gray-800">{selectedChild?.className || '2026 A/L Combined'}</strong>
+                  <strong className="text-gray-800">{selectedChild?.className || 'Assigned Cohort'}</strong>
                 </div>
                 <div className="flex justify-between py-1 border-b border-gray-50">
                   <span className="text-gray-400">Issue Date:</span>
@@ -294,7 +352,11 @@ export default function ParentReportsPage() {
                 </div>
                 <div className="flex justify-between py-1 border-b border-gray-50">
                   <span className="text-gray-400">Certified Attendance:</span>
-                  <strong className="text-emerald-600">{selectedReport?.attendancePercentage}% (Passed)</strong>
+                  <strong className={typeof selectedReport?.attendancePercentage === 'number' && selectedReport.attendancePercentage < 80 ? 'text-rose-600' : 'text-emerald-600'}>
+                    {typeof selectedReport?.attendancePercentage === 'number'
+                      ? `${selectedReport.attendancePercentage}% (${selectedReport.attendancePercentage >= 80 ? 'Passed' : 'Below 80%'})`
+                      : 'No Data'}
+                  </strong>
                 </div>
               </div>
 
@@ -302,11 +364,11 @@ export default function ParentReportsPage() {
               <div className="space-y-2 pt-2">
                 <button
                   disabled={!selectedReport?.isCertified}
-                  onClick={() => setPreviewModalOpen(true)}
+                  onClick={() => handleDownload(selectedReport?.id)}
                   className="w-full py-2.5 px-4 rounded-xl bg-[#7655C9] hover:bg-[#6344B5] disabled:bg-gray-200 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
                 >
                   <Download size={14} />
-                  <span>Download Certified PDF (2.4 MB)</span>
+                  <span>Download Certified PDF</span>
                 </button>
                 <button
                   onClick={() => setPreviewModalOpen(true)}
@@ -318,6 +380,11 @@ export default function ParentReportsPage() {
               </div>
 
               {/* Institutional Cryptographic Seal Notice */}
+              {error && (
+                <div className="p-3 rounded-xl bg-rose-50 text-xs text-rose-700 font-semibold border border-rose-200">
+                  {error}
+                </div>
+              )}
               <div className="p-3 rounded-xl bg-gray-50 text-[10px] text-gray-500 leading-relaxed border border-gray-100 flex items-start gap-2">
                 <ShieldCheck size={14} className="text-emerald-600 shrink-0 mt-0.5" />
                 <span>
@@ -327,6 +394,7 @@ export default function ParentReportsPage() {
             </div>
           </div>
         </div>
+        <CambridgeResultsSection results={cambridgeResults} />
       </main>
 
       {/* Official Cambridge Print Preview Modal */}
@@ -397,7 +465,11 @@ export default function ParentReportsPage() {
                 </div>
                 <div>
                   <span className="text-[10px] text-gray-400 block uppercase font-bold">Attendance Rate</span>
-                  <strong className="text-emerald-600">{selectedReport.attendancePercentage}% (CAIE Qualified)</strong>
+                  <strong className={typeof selectedReport.attendancePercentage === 'number' && selectedReport.attendancePercentage < 80 ? 'text-rose-600' : 'text-emerald-600'}>
+                    {typeof selectedReport.attendancePercentage === 'number'
+                      ? `${selectedReport.attendancePercentage}% (${selectedReport.attendancePercentage >= 80 ? 'CAIE Qualified' : 'Below 80%'})`
+                      : 'No Data'}
+                  </strong>
                 </div>
               </div>
 
@@ -413,11 +485,11 @@ export default function ParentReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {selectedReport.subjects.map((s: any, idx: number) => (
+                    {selectedReport.subjects.map((s, idx: number) => (
                       <tr key={idx} className="hover:bg-gray-50/50">
                         <td className="py-3 px-3 font-bold text-gray-800">{s.name}</td>
-                        <td className="py-3 px-3 text-gray-600">{s.mark}%</td>
-                        <td className="py-3 px-3 font-semibold text-gray-800">{s.mark}%</td>
+                        <td className="py-3 px-3 text-gray-600">{typeof s.mark === 'number' ? `${s.mark}%` : 'Pending'}</td>
+                        <td className="py-3 px-3 font-semibold text-gray-800">{typeof (s.compositeTotal ?? s.mark) === 'number' ? `${s.compositeTotal ?? s.mark}%` : 'Pending'}</td>
                         <td className="py-3 px-3 text-right">
                           <span className="inline-block px-2.5 py-0.5 rounded-md bg-purple-50 text-[#7655C9] font-black text-xs">
                             {s.grade}

@@ -1,9 +1,27 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, CheckCircle2, AlertCircle, FileText, Calendar } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, Calendar } from 'lucide-react';
+import { APIResponse } from '@lpf/shared';
 import { fetchAPI } from '@/lib/api';
 import { StudentAttendance } from './types';
+
+interface MarkAttendanceResponseData {
+  recordId?: string;
+  studentId?: string;
+  studentName?: string;
+  admissionNo?: string;
+  date?: string;
+  status?: string;
+  source?: string;
+  remarks?: string;
+  alreadyMarked?: boolean;
+  firstCheckInTime?: string | null;
+}
+
+type MarkAttendanceApiResponse = APIResponse<MarkAttendanceResponseData> & {
+  message?: string;
+};
 
 interface ManualAttendanceModalProps {
   isOpen: boolean;
@@ -19,7 +37,7 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
   onRecordSaved,
 }) => {
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [status, setStatus] = useState<'PRESENT' | 'ABSENT'>('PRESENT');
+  const [status, setStatus] = useState<'PRESENT' | 'LATE' | 'EXCUSED' | 'ABSENT'>('PRESENT');
   const [remarks, setRemarks] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -32,14 +50,22 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
     setErrorMsg('');
 
     try {
-      const res = await fetchAPI<any>('/admin/attendance/mark', {
+      const res: MarkAttendanceApiResponse = await fetchAPI<MarkAttendanceResponseData>('/admin/attendance/mark', {
         method: 'POST',
         body: JSON.stringify({
           studentId: student.student_id,
           date,
           status,
           source: 'MANUAL_ADMIN',
-          remarks: remarks || (status === 'PRESENT' ? 'Manual Gate Override' : 'Manual Excuse Recorded'),
+          remarks:
+            remarks ||
+            (status === 'PRESENT'
+              ? 'Manual Gate Override'
+              : status === 'LATE'
+                ? 'Late Arrival Recorded'
+                : status === 'EXCUSED'
+                  ? 'Authorized Medical / Parent Excuse'
+                  : 'Unexcused Absence Recorded'),
         }),
       });
 
@@ -47,10 +73,10 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
         onRecordSaved();
         onClose();
       } else {
-        setErrorMsg(res.error?.message || (res as any).message || 'Failed to update attendance record');
+        setErrorMsg(res.error?.message || res.message || 'Failed to update attendance record');
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Network error occurred');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'Network error occurred');
     } finally {
       setIsSubmitting(false);
     }
@@ -129,7 +155,33 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
                 }`}
               >
                 <CheckCircle2 size={14} />
-                Present (Attended)
+                Present
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatus('LATE')}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
+                  status === 'LATE'
+                    ? 'bg-amber-50 text-amber-800 border-amber-500 ring-2 ring-amber-500/20'
+                    : 'bg-white border-[#EAE7F0] text-[#555062] hover:bg-[#FAF9FD]'
+                }`}
+              >
+                <CheckCircle2 size={14} />
+                Late (Present)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatus('EXCUSED')}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
+                  status === 'EXCUSED'
+                    ? 'bg-blue-50 text-blue-700 border-blue-500 ring-2 ring-blue-500/20'
+                    : 'bg-white border-[#EAE7F0] text-[#555062] hover:bg-[#FAF9FD]'
+                }`}
+              >
+                <AlertCircle size={14} />
+                Excused (Excluded)
               </button>
 
               <button
@@ -142,7 +194,7 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
                 }`}
               >
                 <AlertCircle size={14} />
-                Absent (Excused)
+                Unexcused Absent
               </button>
             </div>
           </div>

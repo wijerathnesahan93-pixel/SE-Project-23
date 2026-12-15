@@ -1,57 +1,44 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import React, { useMemo, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { TeacherSidebar, TeacherProfile } from '@/components/teacher';
-import { getStoredUser, getStoredToken, clearAuthSession } from '@/lib/auth';
+import { useAuthSession } from '@/hooks/useAuthSession';
 import { AcademicTermProvider } from '@/context/AcademicTermContext';
 
 export default function TeacherLayout({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [teacher, setTeacher] = useState<TeacherProfile>({
-    id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
-    roleTitle: 'Senior Specialist',
-  });
+  const { user, logout } = useAuthSession(['TEACHER', 'ADMIN'], pathname);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const token = getStoredToken();
-      const user = getStoredUser();
-      const isPreview = window.location.search.includes('preview=true');
-
-      if (!isPreview && (!token || (user?.role !== 'TEACHER' && user?.role !== 'ADMIN'))) {
-        clearAuthSession();
-        router.replace('/login');
-        return;
-      }
-
-      if (user) {
-        const firstName = user.firstName || 'Nuwan';
-        const lastName = user.lastName || 'Pradeep';
-        const initials = `${firstName[0] || 'T'}${lastName[0] || 'P'}`.toUpperCase();
-        setTeacher({
-          id: user.id || 'usr_teacher',
-          firstName,
-          lastName,
-          fullName: `${firstName} ${lastName}`.trim(),
-          email: user.email || 'teacher@lpf.lk',
-          initials,
-          roleTitle: user.role === 'ADMIN' ? 'Administrator (Preview)' : 'Teacher Account',
-        });
-      }
+  const teacher = useMemo<TeacherProfile>(() => {
+    if (!user) {
+      return {
+        id: 'usr_teacher',
+        firstName: 'Teacher',
+        lastName: '',
+        fullName: 'Teacher Account',
+        email: 'teacher@lpf.lk',
+        initials: 'TC',
+        roleTitle: 'Teacher Account',
+      };
     }
-  }, [router, pathname]);
+    const firstName = user.firstName || 'Teacher';
+    const lastName = user.lastName || '';
+    const initials = `${firstName[0] || 'T'}${lastName[0] || firstName[1] || 'C'}`.toUpperCase();
+    return {
+      id: user.id || 'usr_teacher',
+      firstName,
+      lastName,
+      fullName: `${firstName} ${lastName}`.trim(),
+      email: user.email || 'teacher@lpf.lk',
+      initials,
+      roleTitle: user.role === 'ADMIN' ? 'Administrator (View)' : 'Teacher Account',
+    };
+  }, [user]);
 
   const handleLogout = () => {
-    clearAuthSession();
-    router.replace('/login');
+    logout(false);
   };
 
   return (

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -31,12 +31,12 @@ interface StudentSidebarProps {
 export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   student = {
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   },
   mobileOpen = false,
   onCloseMobile,
@@ -46,6 +46,11 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   const pathname = usePathname();
   const { institute } = useInstitute();
   const router = useRouter();
+  const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [institute.logoUrl]);
 
   const handleLogout = () => {
     clearAuthSession();
@@ -73,15 +78,13 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0] shrink-0">
           <Link href="/student/home" className="flex items-center gap-3 group min-w-0" suppressHydrationWarning>
-            {institute.logoUrl ? (
+            {institute.logoUrl && !logoLoadError ? (
               <div className="h-10 w-10 max-h-[40px] max-w-[40px] flex items-center justify-center shrink-0">
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Institute Logo'}
                   className="w-full h-full object-contain"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
+                  onError={() => setLogoLoadError(true)}
                 />
               </div>
             ) : (

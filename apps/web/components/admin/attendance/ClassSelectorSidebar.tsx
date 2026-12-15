@@ -113,17 +113,37 @@ export const ClassSelectorSidebar: React.FC<ClassSelectorSidebarProps> = ({
                       <Users size={11} />
                       {cls.student_count} Enrolled
                     </span>
-                    <span className={`font-bold ${isHealthy ? 'text-emerald-600' : 'text-amber-600'}`}>
-                      {avgPct}% Turnout
+                    <span
+                      className={`font-bold ${
+                        cls.average_percentage === null || cls.average_percentage === undefined
+                          ? 'text-slate-500'
+                          : isHealthy
+                            ? 'text-emerald-600'
+                            : 'text-amber-600'
+                      }`}
+                    >
+                      {cls.average_percentage === null || cls.average_percentage === undefined
+                        ? 'No Data'
+                        : `${avgPct}% Turnout`}
                     </span>
                   </div>
 
                   <div className="w-full bg-[#EAE7F0] h-1.5 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-300 ${
-                        isHealthy ? 'bg-emerald-500' : 'bg-amber-500'
+                        cls.average_percentage === null || cls.average_percentage === undefined
+                          ? 'bg-slate-300'
+                          : isHealthy
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500'
                       }`}
-                      style={{ width: `${Math.min(avgPct, 100)}%` }}
+                      style={{
+                        width: `${
+                          cls.average_percentage === null || cls.average_percentage === undefined
+                            ? 0
+                            : Math.min(avgPct, 100)
+                        }%`,
+                      }}
                     />
                   </div>
                 </div>

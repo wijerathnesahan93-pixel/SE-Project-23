@@ -2,12 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Plus, CheckCircle2, AlertCircle } from 'lucide-react';
-import {
-  AdminSidebar,
-  AdminHeader,
-  DEFAULT_ADMIN_USER,
-  AdminUserProfile,
-} from '../../../../components/admin';
+import { useAdminLayout } from '../../../../components/admin';
 import {
   ParentStudentTable,
   ParentStudentFilterBar,
@@ -28,17 +23,33 @@ import {
 
 const LOCAL_STORAGE_KEY = 'lpf_parent_student_relationships_cache';
 
+interface ParentStudentLinksResponse {
+  relationships: ParentStudentRelationship[];
+  candidateParents?: CandidateUser[];
+  candidateStudents?: CandidateUser[];
+  availableGroups?: string[];
+}
+
 export default function ParentStudentLinkingPage() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [adminUser, setAdminUser] = useState<AdminUserProfile>(DEFAULT_ADMIN_USER);
+  const { setHeaderConfig } = useAdminLayout();
+
+  // Search & Filter state (registered cleanly into shared AdminHeader)
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    setHeaderConfig({
+      breadcrumbCurrent: 'Parent-Student Linking',
+      searchPlaceholder: 'Search parent, student, ID...',
+      onSearchChange: (q) => setSearchQuery(q),
+    });
+    return () => setHeaderConfig({});
+  }, [setHeaderConfig]);
 
   // Modals state
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(() => (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('modal') === 'link' : false));
   const [selectedRelToEdit, setSelectedRelToEdit] = useState<ParentStudentRelationship | null>(null);
   const [selectedRelToUnlink, setSelectedRelToUnlink] = useState<ParentStudentRelationship | null>(null);
 
-  // Search & Filter state
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('All Academic Groups');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5;
@@ -61,7 +72,7 @@ export default function ParentStudentLinkingPage() {
 
   // 1. Load relationships from backend PostgreSQL (with SWR caching & instant 0ms display)
   const loadData = async (forceSpinner = false) => {
-    const cached = getCachedApiResponse<any>('/admin/parent-student-links');
+    const cached = getCachedApiResponse<ParentStudentLinksResponse>('/admin/parent-student-links');
     if (cached?.data?.relationships) {
       setRelationships(cached.data.relationships);
       if (Array.isArray(cached.data.candidateParents)) setCandidateParents(cached.data.candidateParents);
@@ -73,13 +84,7 @@ export default function ParentStudentLinkingPage() {
     }
 
     try {
-      const isPreview = typeof window !== 'undefined' && window.location.search.includes('preview=true');
-      const res = await fetchAPI<{
-        relationships: ParentStudentRelationship[];
-        candidateParents?: CandidateUser[];
-        candidateStudents?: CandidateUser[];
-        availableGroups?: string[];
-      }>(`/admin/parent-student-links${isPreview ? '?preview=true' : ''}`);
+      const res = await fetchAPI<ParentStudentLinksResponse>('/admin/parent-student-links');
 
       if (res.success && res.data) {
         setCachedApiResponse('/admin/parent-student-links', res);
@@ -87,7 +92,9 @@ export default function ParentStudentLinkingPage() {
           setRelationships(res.data.relationships);
           try {
             localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(res.data.relationships));
-          } catch {}
+          } catch (storageErr) {
+            console.warn('[ParentStudent] Failed to cache relationships in localStorage:', storageErr);
+          }
         }
         if (Array.isArray(res.data.candidateParents)) {
           setCandidateParents(res.data.candidateParents);
@@ -107,7 +114,9 @@ export default function ParentStudentLinkingPage() {
           }
         }
       }
-    } catch {
+    } catch (err) {
+      console.warn('[ParentStudent] Failed to fetch parent-student links:', err);
+      showFeedback('Could not refresh parent-student links from server; showing cached data.', 'error');
       const local = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (local) {
         try {
@@ -115,7 +124,9 @@ export default function ParentStudentLinkingPage() {
           if (Array.isArray(parsed)) {
             setRelationships(parsed);
           }
-        } catch {}
+        } catch (parseErr) {
+          console.warn('[ParentStudent] Failed to parse cached relationships:', parseErr);
+        }
       }
     } finally {
       setLoading(false);
@@ -254,7 +265,9 @@ export default function ParentStudentLinkingPage() {
     invalidateApiCache('/admin/dashboard-overview');
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-    } catch {}
+    } catch (storageErr) {
+      console.warn('[ParentStudent] Failed to update localStorage cache:', storageErr);
+    }
 
     showFeedback(`Successfully created verified parent-student link for ${pName}!`);
   };
@@ -328,7 +341,9 @@ export default function ParentStudentLinkingPage() {
     invalidateApiCache('/admin/dashboard-overview');
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newList));
-    } catch {}
+    } catch (storageErr) {
+      console.warn('[ParentStudent] Failed to update localStorage cache:', storageErr);
+    }
 
     showFeedback('Parent-student relationship updated successfully!');
   };
@@ -356,32 +371,15 @@ export default function ParentStudentLinkingPage() {
     invalidateApiCache('/admin/dashboard-overview');
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-    } catch {}
+    } catch (storageErr) {
+      console.warn('[ParentStudent] Failed to update localStorage cache:', storageErr);
+    }
 
     showFeedback(`Unlinked ${rel.parentName} successfully.`, 'success');
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex w-full max-w-full overflow-x-clip">
-      {/* 1. Left Fixed Sidebar (240px) */}
-      <AdminSidebar
-        user={adminUser}
-        activeRoute="/admin/parent-student"
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-      />
-
-      {/* 2. Main Page Area (Offset by 240px on desktop) */}
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px] w-full max-w-full">
-        {/* Top Sticky Header (72px) */}
-        <AdminHeader
-          user={adminUser}
-          breadcrumbCurrent="Parent-Student Linking"
-          searchPlaceholder="Search parent, student, ID..."
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          onSearchChange={(q) => setSearchQuery(q)}
-        />
-
+    <>
         {/* Page Inner Container */}
         <main className="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6 min-w-0">
           {/* Transient Feedback Alert */}
@@ -464,7 +462,6 @@ export default function ParentStudentLinkingPage() {
             />
           )}
         </main>
-      </div>
 
       {/* Modals */}
       <LinkParentModal
@@ -491,6 +488,6 @@ export default function ParentStudentLinkingPage() {
         relationship={selectedRelToUnlink}
         onConfirmUnlink={handleConfirmUnlink}
       />
-    </div>
+    </>
   );
 }

@@ -4,15 +4,10 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   BookOpen,
-  ChevronRight,
-  GraduationCap,
-  Sparkles,
-  Layers,
-  ArrowRight
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser } from '@/lib/auth';
 
 interface SubjectItem {
   id: string;
@@ -35,12 +30,12 @@ export default function StudentSubjectsIndexPage() {
 
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   });
 
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
@@ -52,26 +47,29 @@ export default function StudentSubjectsIndexPage() {
     if (typeof window !== 'undefined') {
       const stored = getStoredUser();
       if (stored) {
+        const firstName = stored.firstName || 'Student';
+        const lastName = stored.lastName || '';
+        const classCode = (stored as AuthUser & { classCode?: string }).classCode;
         setStudent({
           id: stored.id,
-          firstName: stored.firstName || 'Kavindi',
-          lastName: stored.lastName || 'Perera',
-          fullName: `${stored.firstName || 'Kavindi'} ${stored.lastName || 'Perera'}`.trim(),
+          firstName,
+          lastName,
+          fullName: `${firstName} ${lastName}`.trim(),
           email: stored.email || 'student@lpf.lk',
-          initials: `${(stored.firstName || 'K')[0]}${(stored.lastName || 'P')[0]}`.toUpperCase(),
-          studentCode: (stored as any).classCode ? (stored as any).classCode : `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          initials: `${firstName[0] || 'S'}${lastName[0] || firstName[1] || 'T'}`.toUpperCase(),
+          studentCode: classCode ? classCode : `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
 
     async function loadSubjects() {
       try {
-        const res = await fetchAPI<any>('/student/subjects');
+        const res = await fetchAPI<{ subjects?: SubjectItem[] } | SubjectItem[]>('/student/subjects');
         if (isMounted && res.success) {
-          const list = Array.isArray(res.data?.subjects)
-            ? res.data.subjects
-            : Array.isArray(res.data)
+          const list = Array.isArray(res.data)
             ? res.data
+            : Array.isArray(res.data?.subjects)
+            ? res.data.subjects
             : [];
           setSubjects(list);
         }

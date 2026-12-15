@@ -8,8 +8,6 @@ import {
   ChevronRight,
   Clock,
   AlertTriangle,
-  Lock,
-  CheckCircle2,
   X,
 } from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
@@ -138,7 +136,7 @@ function ActiveMCQAttemptContent() {
     try {
       setSubmitting(true);
       const user = getStoredUser();
-      const res = await fetchAPI<any>(`/student/assignments/${assignmentId}/mcq-submit`, {
+      const res = await fetchAPI<Record<string, unknown>>(`/student/assignments/${assignmentId}/mcq-submit`, {
         method: 'POST',
         body: JSON.stringify({
           studentId: user?.id || 'usr_student',

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
 import { InstituteProvider } from '../context/InstituteContext';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 
 export const metadata: Metadata = {
   title: 'LPF IntelliLearn | Centralized Academic Platform',
@@ -18,7 +19,9 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
   return (
     <html lang="en" suppressHydrationWarning>
       <body suppressHydrationWarning>
-        <InstituteProvider>{children}</InstituteProvider>
+        <ErrorBoundary>
+          <InstituteProvider>{children}</InstituteProvider>
+        </ErrorBoundary>
       </body>
     </html>
   );

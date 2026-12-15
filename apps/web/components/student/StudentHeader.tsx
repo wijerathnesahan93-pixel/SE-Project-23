@@ -2,10 +2,11 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Search, Bell, ChevronDown, Menu, Calendar } from 'lucide-react';
+import { Search, ChevronDown, Menu, Calendar } from 'lucide-react';
 import { StudentProfile } from './types';
 import { useStudentLayout } from './StudentLayoutContext';
 import { useAcademicTerm } from '@/context/AcademicTermContext';
+import { NotificationBell } from '@/components/shared/NotificationBell';
 
 interface StudentHeaderProps {
   student?: StudentProfile;
@@ -21,12 +22,12 @@ interface StudentHeaderProps {
 export const StudentHeader: React.FC<StudentHeaderProps> = ({
   student = {
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   },
   breadcrumbCurrent = 'Assignments',
   breadcrumbParent = { label: 'Home', href: '/student/assignments' },
@@ -101,15 +102,8 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
           <span className="truncate">{academicTerm}</span>
         </div>
 
-        {/* Notifications Icon */}
-        <button
-          type="button"
-          className="relative p-2 text-gray-400 hover:text-gray-600 rounded-xl hover:bg-gray-100 transition-colors"
-          title="Notifications"
-        >
-          <Bell size={18} />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
-        </button>
+        {/* Notifications Popover */}
+        <NotificationBell />
 
         {/* User Mini Identity */}
         <div className="flex items-center gap-2.5 pl-2 border-l border-gray-200">

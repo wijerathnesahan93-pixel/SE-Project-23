@@ -33,7 +33,7 @@ function removeImageBackground(dataUrl: string): Promise<string> {
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        const maxDimension = 1200;
+        const maxDimension = 320;
         let width = img.naturalWidth || img.width;
         let height = img.naturalHeight || img.height;
 
@@ -201,6 +201,11 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
   const [originalBase64, setOriginalBase64] = useState<string | null>(null);
   const [transparentBase64, setTransparentBase64] = useState<string | null>(null);
   const [bgRemovedActive, setBgRemovedActive] = useState(true);
+  const [previewLoadError, setPreviewLoadError] = useState(false);
+
+  React.useEffect(() => {
+    setPreviewLoadError(false);
+  }, [data.logoUrl]);
   const [isColorPickerOpen, setIsColorPickerOpen] = useState(() => {
     if (typeof window !== 'undefined' && window.location.search.includes('picker=true')) {
       return true;
@@ -425,14 +430,12 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
                   backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
                 }}
               >
-                {data.logoUrl ? (
+                {data.logoUrl && !previewLoadError ? (
                   <img
                     src={data.logoUrl}
                     alt={data.name || 'Institute Logo'}
                     className="w-full h-full object-contain p-2 drop-shadow-sm"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                    }}
+                    onError={() => setPreviewLoadError(true)}
                   />
                 ) : (
                   <div

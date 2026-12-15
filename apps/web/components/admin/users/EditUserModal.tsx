@@ -1,15 +1,23 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, UserCheck, Trash2, BookOpen } from 'lucide-react';
+import { X, UserCheck, Trash2 } from 'lucide-react';
 import { UserRoleType, UserAccount } from './types';
+
+interface SubjectOption {
+  id: string;
+  name: string;
+  code: string;
+  keyStage?: string;
+  examBoard?: string;
+}
 
 interface EditUserModalProps {
   isOpen: boolean;
   user: UserAccount | null;
-  subjectsList?: any[];
+  subjectsList?: SubjectOption[];
   onClose: () => void;
-  onSave: (updatedUser: UserAccount) => void;
+  onSave: (updatedUser: UserAccount) => void | boolean | Promise<void | boolean>;
   onDelete?: (userId: string) => void;
 }
 
@@ -60,7 +68,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       }
     }
 
-    const ok: any = await Promise.resolve(onSave({
+    const ok = await Promise.resolve(onSave({
       ...user,
       firstName: firstName.trim(),
       lastName: lastName.trim(),
@@ -77,7 +85,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
   const ls = subjectsList.filter((s) => s.keyStage === 'KS3');
   const igcse = subjectsList.filter((s) => s.keyStage === 'KS4');
   const al = subjectsList.filter((s) => s.keyStage === 'KS5');
-  const oth = subjectsList.filter((s) => !['KS1_KS2', 'KS3', 'KS4', 'KS5'].includes(s.keyStage));
+  const oth = subjectsList.filter((s) => !['KS1_KS2', 'KS3', 'KS4', 'KS5'].includes(s.keyStage || ''));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

@@ -5,9 +5,13 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { fetchAPI } from '../../../lib/api';
-import { saveAuthSession, getStoredUser, getStoredToken } from '../../../lib/auth';
+import { saveAuthSession, getStoredUser, getStoredToken, type AuthUser } from '../../../lib/auth';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useInstitute } from '../../../context/InstituteContext';
+
+function isSupportedRole(role: string): role is AuthUser['role'] {
+  return role === 'ADMIN' || role === 'TEACHER' || role === 'STUDENT' || role === 'PARENT';
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -66,7 +70,7 @@ export default function LoginPage() {
       const { user, token } = response.data;
 
       // Administrator, Teacher, Student, and Parent portals are active
-      if (user.role !== 'ADMIN' && user.role !== 'TEACHER' && user.role !== 'STUDENT' && user.role !== 'PARENT') {
+      if (!isSupportedRole(user.role)) {
         const portalNames: Record<string, string> = {};
         const portalName = portalNames[user.role] || (user.role + ' Portal');
         setErrorMessage(
@@ -76,7 +80,7 @@ export default function LoginPage() {
         return;
       }
 
-      saveAuthSession(token, user as any);
+      saveAuthSession(token, { ...user, role: user.role });
       setSuccessRole(user.role);
 
       // Smart role-based redirection
@@ -91,8 +95,12 @@ export default function LoginPage() {
           router.push('/admin');
         }
       }, 600);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to connect to the authentication server.');
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to connect to the authentication server.'
+      );
       setLoading(false);
     }
   };
@@ -156,7 +164,7 @@ export default function LoginPage() {
 
           .lpf-login-container {
             width: 100%;
-            maxWidth: 1360px;
+            max-width: 1360px;
             height: 100%;
             max-height: calc(100vh - clamp(24px, 5vh, 56px));
             display: grid;
@@ -641,11 +649,7 @@ export default function LoginPage() {
               {/* Forget Password */}
               <div style={{ marginBottom: 'clamp(14px, 2.2vh, 20px)' }}>
                 <Link
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    alert('Password recovery link has been requested. Contact Administrator.');
-                  }}
+                  href="/forgot-password"
                   style={{
                     fontSize: '13px',
                     fontWeight: 500,

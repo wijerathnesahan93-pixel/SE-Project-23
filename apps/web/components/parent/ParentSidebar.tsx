@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useInstitute } from '@/context/InstituteContext';
-import { clearAuthSession, getStoredUser } from '@/lib/auth';
+import { AuthUser, clearAuthSession, getStoredUser } from '@/lib/auth';
 
 interface ParentSidebarProps {
   mobileOpen?: boolean;
@@ -30,7 +30,16 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
   const pathname = usePathname();
   const { institute } = useInstitute();
   const router = useRouter();
-  const currentUser = getStoredUser();
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setCurrentUser(getStoredUser());
+  }, []);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [institute.logoUrl]);
 
   const handleLogout = () => {
     clearAuthSession();
@@ -50,8 +59,8 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
     },
   ];
 
-  const parentName = currentUser ? `${currentUser.firstName || 'Sunil'} ${currentUser.lastName || 'Perera'}` : 'Sunil Perera';
-  const initials = currentUser ? `${(currentUser.firstName?.[0] || 'S')}${(currentUser.lastName?.[0] || 'P')}`.toUpperCase() : 'SP';
+  const parentName = currentUser ? `${currentUser.firstName || 'Parent'} ${currentUser.lastName || 'Account'}`.trim() : 'Parent Account';
+  const initials = currentUser ? `${(currentUser.firstName?.[0] || 'P')}${(currentUser.lastName?.[0] || 'A')}`.toUpperCase() : 'PA';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white justify-between select-none">
@@ -60,15 +69,13 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
         {/* Brand Lockup */}
         <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0] shrink-0">
           <Link href="/parent/dashboard" className="flex items-center gap-3 group min-w-0" suppressHydrationWarning>
-            {institute.logoUrl ? (
+            {institute.logoUrl && !logoLoadError ? (
               <div className="h-10 w-10 max-h-[40px] max-w-[40px] flex items-center justify-center shrink-0">
                 <img
                   src={institute.logoUrl}
                   alt={institute.name || 'Institute Logo'}
                   className="w-full h-full object-contain"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
+                  onError={() => setLogoLoadError(true)}
                 />
               </div>
             ) : (

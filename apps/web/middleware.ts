@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { extractVerifiedRoleFromJwt } from './lib/edge-jwt';
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get('lpf_auth_token')?.value;
-  const role = request.cookies.get('lpf_auth_role')?.value;
+  const role = await extractVerifiedRoleFromJwt(token);
 
   // 1. Strictly protect all /admin routes: User MUST be authenticated AND have role === 'ADMIN'
   if (pathname.startsWith('/admin')) {
@@ -43,7 +44,7 @@ export function middleware(request: NextRequest) {
   }
 
   // 5. Redirect logged-in users away from / and /login
-  if ((pathname === '/login' || pathname === '/') && token) {
+  if ((pathname === '/login' || pathname === '/') && token && role) {
     if (role === 'ADMIN') {
       return NextResponse.redirect(new URL('/admin', request.url));
     }

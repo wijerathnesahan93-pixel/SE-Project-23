@@ -5,13 +5,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ChevronLeft,
-  Calendar,
-  Clock,
   FileText,
   UploadCloud,
-  X,
   AlertCircle,
-  CheckCircle2,
   Sparkles,
   BookOpen,
   Users,
@@ -40,6 +36,12 @@ interface TopicOption {
   code: string;
 }
 
+interface AssignmentMetaResponse {
+  subjects?: SubjectOption[];
+  assignedClasses?: AssignedClassOption[];
+  topics?: TopicOption[];
+}
+
 function TeacherCreateAssignmentContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -47,11 +49,11 @@ function TeacherCreateAssignmentContent() {
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Eng. D.',
-    lastName: 'Ranasinghe',
-    fullName: 'Eng. D. Ranasinghe',
-    email: 'd.ranasinghe@teacher.lpf.lk',
-    initials: 'DR',
+    firstName: 'Faculty',
+    lastName: 'Member',
+    fullName: 'Faculty Member',
+    email: 'teacher@lpf.lk',
+    initials: 'FM',
     roleTitle: 'Teacher Account',
   });
 
@@ -72,7 +74,10 @@ function TeacherCreateAssignmentContent() {
   const [deadlineDate, setDeadlineDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
-    return d.toISOString().split('T')[0];
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   });
   const [deadlineTime, setDeadlineTime] = useState('17:00');
   const [maxMark, setMaxMark] = useState(initialType === 'MCQ' ? '20' : '100');
@@ -80,7 +85,7 @@ function TeacherCreateAssignmentContent() {
   // Attached Reference File (Only relevant for Essay coursework)
   const [attachedFile, setAttachedFile] = useState<{
     fileName: string;
-    fileUrl: string;
+    base64Data: string;
     fileSizeBytes: number;
     fileSizeFormatted: string;
   } | null>(null);
@@ -98,15 +103,15 @@ function TeacherCreateAssignmentContent() {
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
-      const firstName = user.firstName || 'Eng. D.';
-      const lastName = user.lastName || 'Ranasinghe';
+      const firstName = user.firstName || 'Faculty';
+      const lastName = user.lastName || 'Member';
       setTeacher({
         id: user.id || 'usr_teacher',
         firstName,
         lastName,
         fullName: `${firstName} ${lastName}`.trim(),
-        email: user.email || 'd.ranasinghe@teacher.lpf.lk',
-        initials: 'DR',
+        email: user.email || 'teacher@lpf.lk',
+        initials: `${firstName[0] || 'F'}${lastName[0] || 'M'}`.toUpperCase(),
         roleTitle: user.role === 'ADMIN' ? 'Administrator' : 'Teacher Account',
       });
     }
@@ -116,7 +121,7 @@ function TeacherCreateAssignmentContent() {
   useEffect(() => {
     const loadMetadata = async () => {
       try {
-        const res = await fetchAPI<any>('/teacher/assignments/meta');
+        const res = await fetchAPI<AssignmentMetaResponse>('/teacher/assignments/meta');
         if (res.success && res.data) {
           const subs: SubjectOption[] = res.data.subjects || [];
           const classes: AssignedClassOption[] = res.data.assignedClasses || [];
@@ -204,15 +209,24 @@ function TeacherCreateAssignmentContent() {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMessage('Question paper attachment exceeds 15 MB maximum limit.');
+      return;
+    }
+    const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
       setAttachedFile({
         fileName: file.name,
-        fileUrl: URL.createObjectURL(file),
+        base64Data: dataUrl,
         fileSizeBytes: file.size,
-        fileSizeFormatted: `${sizeMB} MB • Attached for student download`,
+        fileSizeFormatted: `${sizeMB} MB • Ready for student download`,
       });
-    }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (isDraft: boolean) => {
@@ -237,7 +251,10 @@ function TeacherCreateAssignmentContent() {
 
     try {
       setSubmitting(true);
-      const fullDeadline = `${deadlineDate}T${deadlineTime}:00`;
+      const parsedLocalDeadline = new Date(`${deadlineDate}T${deadlineTime}:00`);
+      const fullDeadline = Number.isNaN(parsedLocalDeadline.getTime())
+        ? `${deadlineDate}T${deadlineTime}:00`
+        : parsedLocalDeadline.toISOString();
       const payload = {
         title: title.trim(),
         subjectId,
@@ -252,13 +269,13 @@ function TeacherCreateAssignmentContent() {
         questionPaperFile: attachedFile
           ? {
               fileName: attachedFile.fileName,
-              fileUrl: attachedFile.fileUrl,
+              base64Data: attachedFile.base64Data,
               fileSizeBytes: attachedFile.fileSizeBytes,
             }
           : null,
       };
 
-      const res = await fetchAPI<any>('/teacher/assignments', {
+      const res = await fetchAPI<{ id?: string }>('/teacher/assignments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -274,8 +291,8 @@ function TeacherCreateAssignmentContent() {
       } else {
         setErrorMessage(res.error?.message || 'Failed to create assignment.');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Error occurred while creating assignment.');
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Error occurred while creating assignment.');
     } finally {
       setSubmitting(false);
     }

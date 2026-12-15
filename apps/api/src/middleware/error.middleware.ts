@@ -1,31 +1,61 @@
 import { Request, Response, NextFunction } from 'express';
 import { APIResponse } from '@lpf/shared';
 
+interface HttpOrPgError {
+  message?: string;
+  code?: string;
+  statusCode?: number;
+  stack?: string;
+  details?: unknown;
+}
+
 export function errorHandler(
-  err: any,
+  err: unknown,
   req: Request,
   res: Response<APIResponse>,
-  next: NextFunction
+  _next: NextFunction
 ): void {
+  const errorObj = (typeof err === 'object' && err !== null ? err : {}) as HttpOrPgError;
+  const errMessage = err instanceof Error ? err.message : errorObj.message;
+
   console.error('[API Error]', {
     url: req.originalUrl,
     method: req.method,
-    message: err.message,
-    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,
+    message: errMessage,
+    code: errorObj.code,
+    stack: process.env.NODE_ENV === 'development' && err instanceof Error ? err.stack : undefined,
   });
 
-  const statusCode = err.statusCode || 500;
-  const errorCode = err.code || 'SERVER_ERROR';
-  const errorMessage = statusCode === 500 && process.env.NODE_ENV !== 'development'
-    ? 'Internal server error occurred. Please try again later.'
-    : err.message || 'An unexpected error occurred.';
+  let statusCode: number = errorObj.statusCode || 500;
+  let errorCode: string = errorObj.code || 'SERVER_ERROR';
+  let errorMessage: string =
+    statusCode === 500 && process.env.NODE_ENV !== 'development'
+      ? 'Internal server error occurred. Please try again later.'
+      : errMessage || 'An unexpected error occurred.';
+
+  // Map raw PostgreSQL constraint/format codes when no explicit HTTP status was attached
+  if (!errorObj.statusCode && typeof errorObj.code === 'string') {
+    if (errorObj.code === '23505') {
+      statusCode = 409;
+      errorCode = 'CONFLICT';
+      errorMessage = 'A record with these unique details already exists.';
+    } else if (errorObj.code === '23503') {
+      statusCode = 400;
+      errorCode = 'INVALID_REFERENCE';
+      errorMessage = 'Referenced academic or user record does not exist or is in use.';
+    } else if (errorObj.code === '22P02' || errorObj.code === '22007' || errorObj.code === '22008') {
+      statusCode = 400;
+      errorCode = 'INVALID_FORMAT';
+      errorMessage = 'Invalid identifier, date, or input format.';
+    }
+  }
 
   res.status(statusCode).json({
     success: false,
     error: {
       code: errorCode,
       message: errorMessage,
-      details: err.details,
+      details: errorObj.details,
     },
   });
 }
