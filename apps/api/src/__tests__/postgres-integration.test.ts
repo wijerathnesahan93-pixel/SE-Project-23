@@ -76,20 +76,24 @@ test(
            ('usr_s_int', 'Student', 'Integ', 'student.int@lpf.lk', 'hash', 'STUDENT', true)`
       );
       await client.query(
+        `INSERT INTO academic_years (id, year_name, start_date, end_date, is_active)
+         VALUES ('ay_int_2026', '2026 Academic Year', '2026-01-01', '2026-12-31', true)`
+      );
+      await client.query(
         `INSERT INTO subjects (id, name, code, is_active)
          VALUES ('sub_cs_int', 'Computer Science', 'CS9618', true)`
       );
       await client.query(
-        `INSERT INTO subject_enrollments (id, student_id, subject_id, status)
-         VALUES ('enr_int_1', 'usr_s_int', 'sub_cs_int', 'ACTIVE')`
+        `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, status)
+         VALUES ('enr_int_1', 'usr_s_int', 'sub_cs_int', 'ay_int_2026', 'ACTIVE')`
       );
       await client.query(
-        `INSERT INTO topics (id, subject_id, name, sort_order)
-         VALUES ('top_int_1', 'sub_cs_int', 'Binary Arithmetic', 1)`
+        `INSERT INTO topics (id, subject_id, name)
+         VALUES ('top_int_1', 'sub_cs_int', 'Binary Arithmetic')`
       );
       await client.query(
-        `INSERT INTO subtopics (id, topic_id, name, sort_order)
-         VALUES ('subtop_int_1', 'top_int_1', 'Two Complement', 1)`
+        `INSERT INTO subtopics (id, topic_id, name)
+         VALUES ('subtop_int_1', 'top_int_1', 'Two Complement')`
       );
       await client.query(
         `INSERT INTO learning_materials (id, subtopic_id, title, description, created_by)
