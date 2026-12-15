@@ -65,7 +65,8 @@ export class ParentRepository {
             SELECT 
               COUNT(*)::int as total_held,
               COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
-              COUNT(*) FILTER (WHERE status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as excused_count,
+              COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
+              COUNT(*) FILTER (WHERE status = 'EXCUSED' OR (status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%')))::int as excused_count,
               COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
             FROM attendance_records
             WHERE student_id = $1
@@ -176,6 +177,7 @@ export class ParentRepository {
         LEFT JOIN student_group_assignments sga ON sga.student_id = $1 AND sga.is_active = true
         LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga.academic_group_id IS NULL OR ta.academic_group_id = sga.academic_group_id)
         LEFT JOIN users t ON t.id = ta.teacher_id
+        WHERE COALESCE(s.is_active, TRUE) = TRUE
         ORDER BY s.name ASC
       `,
       [studentId]
@@ -218,7 +220,7 @@ export class ParentRepository {
 
     asgQuery += ` ORDER BY sub.graded_at DESC NULLS LAST, a.deadline DESC`;
 
-    const [termsRes, subjectsRes, courseworkRes, examMarksRes, topicBreakdownRes] =
+    const [termsRes, subjectsRes, courseworkRes, examMarksRes, topicBreakdownRes, cambridgeRes] =
       await Promise.all([
         query(`
           SELECT id, name, cycle_code, is_current_session 
@@ -230,6 +232,7 @@ export class ParentRepository {
             SELECT DISTINCT s.id, s.name, s.code
             FROM subjects s
             JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
+            WHERE COALESCE(s.is_active, TRUE) = TRUE
             ORDER BY s.name ASC
           `,
           [studentId]
@@ -238,8 +241,8 @@ export class ParentRepository {
         query(
           `
             SELECT 
-              pem.id, pem.awarded_mark, pem.max_mark,
-              ROUND((pem.awarded_mark / pem.max_mark * 100), 1)::numeric as percentage,
+              pem.id, pem.awarded_mark, pem.max_mark, pem.awarded_grade_snapshot, pem.is_locked,
+              ROUND((pem.awarded_mark / NULLIF(pem.max_mark, 0) * 100), 1)::numeric as percentage,
               s.name as subject_name, at.name as term_name, pem.created_at,
               COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Examination Officer') as recorded_by_name
             FROM physical_exam_marks pem
@@ -267,6 +270,7 @@ export class ParentRepository {
           `,
           [studentId]
         ),
+        this.fetchReleasedCambridgeResults(studentId),
       ]);
 
     return {
@@ -275,6 +279,7 @@ export class ParentRepository {
       coursework: courseworkRes.rows,
       examMarks: examMarksRes.rows,
       topicBreakdown: topicBreakdownRes.rows,
+      cambridgeResults: cambridgeRes,
     };
   }
 
@@ -285,7 +290,8 @@ export class ParentRepository {
           SELECT 
             COUNT(*)::int as total_held,
             COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
-            COUNT(*) FILTER (WHERE status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as excused_count,
+            COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
+            COUNT(*) FILTER (WHERE status = 'EXCUSED' OR (status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%')))::int as excused_count,
             COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
           FROM attendance_records
           WHERE student_id = $1
@@ -310,8 +316,45 @@ export class ParentRepository {
     };
   }
 
+  async fetchReleasedCambridgeResults(studentId: string) {
+    const res = await query(
+      `
+        SELECT
+          sqr.id,
+          sqr.awarded_grade,
+          sqr.total_weighted_mark,
+          sqr.pum_score,
+          sqr.is_ungraded,
+          sqr.fallback_as_awarded,
+          sqr.status,
+          sqr.released_at,
+          es.id AS series_id,
+          es.name AS series_name,
+          es.series_code,
+          so.id AS option_id,
+          so.option_code,
+          so.option_title,
+          so.qualification_type,
+          so.tier,
+          so.max_grade_cap,
+          s.id AS subject_id,
+          s.name AS subject_name,
+          s.code AS syllabus_code
+        FROM student_qualification_results sqr
+        JOIN student_exam_entries see ON see.id = sqr.student_exam_entry_id
+        JOIN examination_series es ON es.id = see.examination_series_id
+        JOIN syllabus_options so ON so.id = see.syllabus_option_id
+        JOIN subjects s ON s.id = so.subject_id
+        WHERE see.student_id = $1 AND sqr.status = 'RELEASED'
+        ORDER BY es.series_date DESC, s.name ASC
+      `,
+      [studentId]
+    );
+    return res.rows;
+  }
+
   async fetchChildReportsData(studentId: string) {
-    const [stuRes, reportsRes] = await Promise.all([
+    const [stuRes, reportsRes, cambridgeRes] = await Promise.all([
       query(
         `
           SELECT 
@@ -339,11 +382,13 @@ export class ParentRepository {
         `,
         [studentId]
       ),
+      this.fetchReleasedCambridgeResults(studentId),
     ]);
 
     return {
       student: stuRes.rows[0],
       reports: reportsRes.rows,
+      cambridgeResults: cambridgeRes,
     };
   }
 

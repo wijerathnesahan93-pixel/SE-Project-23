@@ -7,7 +7,6 @@ import {
   FileText,
   Upload,
   Search,
-  Filter,
   Download,
   Eye,
   Trash2,
@@ -19,7 +18,6 @@ import {
   HardDrive,
   Calendar,
   X,
-  ExternalLink,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -61,14 +59,24 @@ interface MaterialHubItem {
   files: MaterialFileItem[];
 }
 
+interface TeacherMaterialsResponse {
+  materials?: MaterialHubItem[];
+  stats?: {
+    totalMaterials: number;
+    totalFiles: number;
+    totalSizeBytes: number;
+    totalStorageFormatted: string;
+  };
+}
+
 export default function TeacherMaterialsHubPage() {
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
     roleTitle: 'Teacher Account',
   });
 
@@ -132,14 +140,14 @@ export default function TeacherMaterialsHubPage() {
   const loadMaterials = async () => {
     setLoading(true);
     try {
-      const res = await fetchAPI<any>('/teacher/materials');
+      const res = await fetchAPI<TeacherMaterialsResponse>('/teacher/materials');
       if (res.success && res.data) {
         setMaterials(res.data.materials || []);
         if (res.data.stats) {
           setStats(res.data.stats);
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Could not load teacher materials:', err);
     } finally {
       setLoading(false);
@@ -199,7 +207,7 @@ export default function TeacherMaterialsHubPage() {
     if (!editModal.title.trim()) return;
     setActionLoading(true);
     try {
-      const res = await fetchAPI<any>(`/teacher/materials/${editModal.id}`, {
+      const res = await fetchAPI<unknown>(`/teacher/materials/${editModal.id}`, {
         method: 'PUT',
         body: JSON.stringify({
           title: editModal.title.trim(),
@@ -213,8 +221,8 @@ export default function TeacherMaterialsHubPage() {
       } else {
         showError(res.error?.message || 'Failed to update material.');
       }
-    } catch (err: any) {
-      showError(err.message || 'Error updating material.');
+    } catch (err: unknown) {
+      showError(err instanceof Error ? err.message : 'Error updating material.');
     } finally {
       setActionLoading(false);
     }
@@ -224,7 +232,7 @@ export default function TeacherMaterialsHubPage() {
   const handleDeleteSubmit = async () => {
     setActionLoading(true);
     try {
-      const res = await fetchAPI<any>(`/teacher/materials/${deleteModal.id}`, {
+      const res = await fetchAPI<unknown>(`/teacher/materials/${deleteModal.id}`, {
         method: 'DELETE',
       });
       if (res.success) {
@@ -234,8 +242,8 @@ export default function TeacherMaterialsHubPage() {
       } else {
         showError(res.error?.message || 'Failed to remove material.');
       }
-    } catch (err: any) {
-      showError(err.message || 'Error deleting material.');
+    } catch (err: unknown) {
+      showError(err instanceof Error ? err.message : 'Error deleting material.');
     } finally {
       setActionLoading(false);
     }

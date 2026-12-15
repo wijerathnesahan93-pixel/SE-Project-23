@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { UserRole, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
+import { createCacheStoreFromEnv } from '../lib/cache';
 
 export interface AuthenticatedUser {
   id: string;
@@ -20,7 +21,7 @@ declare global {
   }
 }
 
-// In-memory cache for verified session tokens
+// Distributed-ready bounded session cache (L1 Map + optional Redis REST L2)
 interface CachedSession {
   userId: string;
   isRevoked: boolean;
@@ -28,25 +29,35 @@ interface CachedSession {
   expiresAt: number;
   cachedAt: number;
 }
-const sessionCache = new Map<string, CachedSession>();
-const SESSION_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute in-memory cache
+
+const SESSION_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute session validation cache
 const MAX_SESSION_CACHE_ENTRIES = 2000;
+const SESSION_KEY_PREFIX = 'session:';
+const sessionCache = createCacheStoreFromEnv(MAX_SESSION_CACHE_ENTRIES);
+const userSessionHashes = new Map<string, Set<string>>();
 
 export function invalidateSessionCache(token?: string) {
   if (token) {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    sessionCache.delete(tokenHash);
+    const cached = sessionCache.get<CachedSession>(`${SESSION_KEY_PREFIX}${tokenHash}`);
+    if (cached?.userId) {
+      userSessionHashes.get(cached.userId)?.delete(tokenHash);
+    }
+    sessionCache.del(`${SESSION_KEY_PREFIX}${tokenHash}`);
   } else {
-    sessionCache.clear();
+    sessionCache.invalidatePrefix(SESSION_KEY_PREFIX);
+    userSessionHashes.clear();
   }
 }
 
 export function invalidateUserSessionsCache(userId: string) {
   if (!userId) return;
-  for (const [tokenHash, entry] of sessionCache.entries()) {
-    if (entry.userId === userId) {
-      sessionCache.delete(tokenHash);
+  const hashes = userSessionHashes.get(userId);
+  if (hashes) {
+    for (const tokenHash of hashes) {
+      sessionCache.del(`${SESSION_KEY_PREFIX}${tokenHash}`);
     }
+    userSessionHashes.delete(userId);
   }
 }
 
@@ -57,12 +68,11 @@ export async function requireAuth(
 ): Promise<void> {
   let token = '';
   const authHeader = req.headers.authorization;
+  const reqWithCookies = req as Request & { cookies?: { lpf_auth_token?: string } };
   if (authHeader && authHeader.startsWith('Bearer ')) {
     token = authHeader.split(' ')[1];
-  } else if (req.query?.token && typeof req.query.token === 'string') {
-    token = req.query.token;
-  } else if ((req as any).cookies?.lpf_auth_token) {
-    token = (req as any).cookies.lpf_auth_token;
+  } else if (reqWithCookies.cookies?.lpf_auth_token) {
+    token = reqWithCookies.cookies.lpf_auth_token;
   } else if (req.headers.cookie) {
     const match = req.headers.cookie.match(/lpf_auth_token=([^;]+)/);
     if (match) {
@@ -96,10 +106,11 @@ export async function requireAuth(
   try {
     const decoded = jwt.verify(token, jwtSecret) as AuthenticatedUser;
 
-    // Fast In-Memory Check before remote DB query
+    // Fast cache check (L1 memory / L2 Redis REST if configured) before PostgreSQL query
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const sessionKey = `${SESSION_KEY_PREFIX}${tokenHash}`;
     const now = Date.now();
-    const cached = sessionCache.get(tokenHash);
+    const cached = await sessionCache.getAsync<CachedSession>(sessionKey);
 
     if (cached && now - cached.cachedAt < SESSION_CACHE_TTL_MS) {
       if (cached.isRevoked) {
@@ -158,18 +169,24 @@ export async function requireAuth(
       const session = sessionRes.rows[0];
       const expTime = new Date(session.expires_at).getTime();
 
-      if (sessionCache.size >= MAX_SESSION_CACHE_ENTRIES) {
-        const oldestKey = sessionCache.keys().next().value;
-        if (oldestKey) sessionCache.delete(oldestKey);
-      }
+      sessionCache.set(
+        sessionKey,
+        {
+          userId: decoded.id,
+          isRevoked: session.is_revoked,
+          isActive: session.is_active,
+          expiresAt: expTime,
+          cachedAt: now,
+        },
+        SESSION_CACHE_TTL_MS
+      );
 
-      sessionCache.set(tokenHash, {
-        userId: decoded.id,
-        isRevoked: session.is_revoked,
-        isActive: session.is_active,
-        expiresAt: expTime,
-        cachedAt: now,
-      });
+      let hashes = userSessionHashes.get(decoded.id);
+      if (!hashes) {
+        hashes = new Set<string>();
+        userSessionHashes.set(decoded.id, hashes);
+      }
+      hashes.add(tokenHash);
 
       if (session.is_revoked) {
         res.status(401).json({
@@ -207,11 +224,12 @@ export async function requireAuth(
 
     req.user = decoded;
     next();
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const errName = err instanceof Error ? err.name : undefined;
     if (
-      err?.name === 'JsonWebTokenError' ||
-      err?.name === 'TokenExpiredError' ||
-      err?.name === 'NotBeforeError'
+      errName === 'JsonWebTokenError' ||
+      errName === 'TokenExpiredError' ||
+      errName === 'NotBeforeError'
     ) {
       res.status(401).json({
         success: false,

@@ -183,16 +183,18 @@ export interface AttendanceRecord {
   id: string;
   studentId: string;
   date: string;
-  status: 'PRESENT' | 'ABSENT';
-  source: 'RFID' | 'MANUAL';
+  status: 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
+  source: 'QR_WEBCAM' | 'RFID' | 'MANUAL' | 'SYSTEM' | 'TAP_SIMULATOR';
 }
 
 export interface AttendanceSummary {
   studentId: string;
   presentDays: number;
+  lateDays?: number;
   absentDays: number;
+  excusedDays?: number;
   totalDays: number;
-  percentage: number;
+  percentage: number | null;
 }
 
 export interface TermAcademicReport {
@@ -229,6 +231,20 @@ export interface AIAssistantMessage {
   content: string;
   subjectId?: string;
   createdAt: string;
+}
+
+export interface ApiSuccessResponse<T = unknown> {
+  success: true;
+  data: T;
+}
+
+export interface ApiErrorResponse {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
 }
 
 export interface APIResponse<T = unknown> {

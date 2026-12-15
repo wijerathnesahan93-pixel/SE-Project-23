@@ -1,19 +1,121 @@
-import { USER_ROLES, getDiagnosticTier } from '@lpf/shared';
+import { USER_ROLES } from '@lpf/shared';
 import {
   AppError,
   BadRequestError,
   ForbiddenError,
   NotFoundError,
 } from '../../core/AppError';
+import { DomainNotificationPort } from '../../core/ports';
 import { storageService } from '../../services/storage.service';
+import { generateId } from '../../lib/id';
+import { TeacherAssignmentsRepository } from './teacherAssignments.repository';
 import {
-  NotificationsService,
-  notificationsService,
-} from '../notifications/notifications.service';
-import {
-  TeacherAssignmentsRepository,
-  teacherAssignmentsRepository,
-} from './teacherAssignments.repository';
+  buildMcqAttemptSummaries,
+  buildQuestionAnalytics,
+} from './teacherAssignments.analytics.helper';
+
+interface GroupCountRow {
+  academic_group_id: string;
+  count: number;
+}
+
+interface SubmissionStatRow {
+  assignment_id: string;
+  total_subs: number;
+  graded_subs: number;
+}
+
+interface AssignmentSummaryRow {
+  id: string;
+  title: string;
+  instructions: string | null;
+  assignment_type: string;
+  deadline: string | Date;
+  max_mark: string;
+  is_published: boolean;
+  published_at: string | Date | null;
+  created_at: string | Date;
+  question_paper_name: string | null;
+  question_paper_url: string | null;
+  question_paper_size: number | string | null;
+  subject_id: string;
+  subject_name: string;
+  subject_code: string;
+  group_id: string;
+  group_name: string;
+  topic_id: string;
+  topic_name: string;
+}
+
+interface TopicMetaRow {
+  id: string;
+  subject_id?: string;
+  name: string;
+}
+
+interface McqQuestionRow {
+  id: string;
+  title: string | null;
+  question_text: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  correct_option: string;
+  allocated_marks: string;
+  image_url: string | null;
+  sort_order: number;
+  solution_rationale: string | null;
+  topic_id: string | null;
+  topic_name: string | null;
+}
+
+interface SubmissionListRow {
+  submission_id: string;
+  student_id: string;
+  first_name: string;
+  last_name: string;
+  student_email: string;
+  status: string;
+  final_score: string | null;
+  final_percentage: string | null;
+  final_feedback: string | null;
+}
+
+interface SubmissionFileRow {
+  id: string;
+  file_name: string;
+  file_url: string;
+  file_size_bytes: string;
+}
+
+interface UpdateAssignmentBody {
+  title?: string;
+  instructions?: string;
+  deadline?: string | Date | null;
+  maxMark?: number;
+  isPublished?: boolean;
+}
+
+interface McqQuestionInput {
+  id?: string;
+  topicId?: string;
+  title?: string | null;
+  questionText?: string;
+  optionA?: string;
+  optionB?: string;
+  optionC?: string;
+  optionD?: string;
+  correctOption?: string;
+  allocatedMarks?: number | string;
+  solutionRationale?: string | null;
+  imageUrl?: string | null;
+}
+
+interface SaveQuestionsBody {
+  questions?: McqQuestionInput[];
+  isPublished?: boolean;
+}
 
 /**
  * Business Logic Layer for Teacher Assignments, MCQ Builder, Essay Grading, and Analytics.
@@ -21,7 +123,7 @@ import {
 export class TeacherAssignmentsService {
   constructor(
     private readonly repository: TeacherAssignmentsRepository,
-    private readonly notifier?: NotificationsService
+    private readonly notifier?: DomainNotificationPort
   ) {}
 
   private async assertTeacherAuthorizedForAssignment(
@@ -30,7 +132,7 @@ export class TeacherAssignmentsService {
     requesterRole: string | undefined,
     errorMessage: string
   ): Promise<void> {
-    if (requesterRole === USER_ROLES.ADMIN || asg.created_by === teacherId) {
+    if (requesterRole === USER_ROLES.ADMIN) {
       return;
     }
     const isAssigned = await this.repository.isTeacherAssignedTo(
@@ -50,16 +152,16 @@ export class TeacherAssignmentsService {
     const raw = await this.repository.listAssignmentsData(teacherId);
 
     const groupCountMap: Record<string, number> = {};
-    raw.groupCounts.forEach((r: any) => {
+    (raw.groupCounts as GroupCountRow[]).forEach((r) => {
       groupCountMap[r.academic_group_id] = r.count;
     });
 
     const subsMap: Record<string, { total: number; graded: number }> = {};
-    raw.submissionStats.forEach((r: any) => {
+    (raw.submissionStats as SubmissionStatRow[]).forEach((r) => {
       subsMap[r.assignment_id] = { total: r.total_subs, graded: r.graded_subs };
     });
 
-    let items = raw.assignments.map((row: any) => {
+    let items = (raw.assignments as AssignmentSummaryRow[]).map((row) => {
       const metrics = subsMap[row.id] || { total: 0, graded: 0 };
       const totalEnrolled = groupCountMap[row.group_id] || 42;
       const pendingGrading = Math.max(0, metrics.total - metrics.graded);
@@ -192,7 +294,7 @@ export class TeacherAssignmentsService {
 
     const resolvedTopicId =
       topicId || (await this.repository.findOrCreateTopic(subjectId, topicName));
-    const assignmentId = `asg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const assignmentId = generateId('asg');
     const deadlineVal = deadline
       ? new Date(deadline)
       : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -244,7 +346,7 @@ export class TeacherAssignmentsService {
     return {
       subjects: raw.subjects,
       assignedClasses: raw.assignedClasses,
-      topics: raw.topics.map((t: any, idx: number) => ({
+      topics: (raw.topics as TopicMetaRow[]).map((t, idx: number) => ({
         id: t.id,
         subjectId: t.subject_id,
         name: t.name,
@@ -287,7 +389,7 @@ export class TeacherAssignmentsService {
       subject: { id: row.subject_id, name: row.subject_name, code: row.subject_code },
       academicGroup: { id: row.academic_group_id, name: row.group_name },
       topic: { id: row.topic_id, name: row.topic_name },
-      availableTopics: availableTopics.map((t: any, idx: number) => ({
+      availableTopics: (availableTopics as TopicMetaRow[]).map((t, idx: number) => ({
         id: t.id,
         name: t.name,
         code: `TOP-${String(idx + 1).padStart(2, '0')}`,
@@ -299,7 +401,7 @@ export class TeacherAssignmentsService {
     id: string,
     teacherId: string,
     requesterRole: string | undefined,
-    body: Record<string, any>
+    body: UpdateAssignmentBody
   ) {
     const asg = await this.repository.findAssignmentAuthMeta(id);
     if (!asg) {
@@ -355,8 +457,8 @@ export class TeacherAssignmentsService {
       'You are not authorized to access questions for this assignment.'
     );
 
-    const rows = await this.repository.getMcqQuestions(assignmentId);
-    return rows.map((q: any) => ({
+    const rows = (await this.repository.getMcqQuestions(assignmentId)) as McqQuestionRow[];
+    return rows.map((q) => ({
       id: q.id,
       title: q.title || '',
       questionText: q.question_text,
@@ -378,7 +480,7 @@ export class TeacherAssignmentsService {
     assignmentId: string,
     requesterId: string,
     requesterRole: string | undefined,
-    body: Record<string, any>
+    body: SaveQuestionsBody
   ) {
     const { questions, isPublished } = body;
     if (!Array.isArray(questions) || questions.length === 0) {
@@ -442,10 +544,10 @@ export class TeacherAssignmentsService {
     const { submissions, verBySub, filesByVer } =
       await this.repository.getSubmissionsWithFiles(assignmentId);
 
-    let items = submissions.map((row: any) => {
+    let items = (submissions as SubmissionListRow[]).map((row) => {
       const ver = verBySub[row.submission_id];
-      const rawFiles = ver ? filesByVer[ver.id] || [] : [];
-      const files = rawFiles.map((f: any) => ({
+      const rawFiles: SubmissionFileRow[] = ver ? filesByVer[ver.id] || [] : [];
+      const files = rawFiles.map((f) => ({
         id: f.id,
         fileName: f.file_name,
         fileUrl: f.file_url,
@@ -569,8 +671,9 @@ export class TeacherAssignmentsService {
     requesterRole: string | undefined,
     body: Record<string, any>
   ) {
-    const { submissionId, awardedMark, feedback } = body;
-    if (!submissionId || awardedMark === undefined || awardedMark === null) {
+    const { submissionId, awardedMark, score, feedback } = body;
+    const rawMark = awardedMark !== undefined && awardedMark !== null ? awardedMark : score;
+    if (!submissionId || rawMark === undefined || rawMark === null) {
       throw new BadRequestError(
         'submissionId and awardedMark are required.',
         'VALIDATION_ERROR'
@@ -598,7 +701,13 @@ export class TeacherAssignmentsService {
     );
 
     const maxMark = parseFloat(asg.max_mark) || 100.0;
-    const cleanMark = parseFloat(awardedMark);
+    const cleanMark = parseFloat(String(rawMark));
+    if (!Number.isFinite(cleanMark) || cleanMark < 0 || cleanMark > maxMark) {
+      throw new BadRequestError(
+        `Awarded mark must be between 0 and ${maxMark}.`,
+        'VALIDATION_ERROR'
+      );
+    }
     const percentage = Math.min(100, Math.max(0, (cleanMark / maxMark) * 100));
 
     const updated = await this.repository.gradeSubmissionTransaction({
@@ -646,101 +755,8 @@ export class TeacherAssignmentsService {
 
     const { questions, submissions, answers } = await this.repository.getMcqAnalyticsData(assignmentId);
 
-    const attempts = submissions.map((sub: any) => {
-      const score = parseFloat(sub.final_score) || 0;
-      const totalQ = questions.length || 1;
-      const percentage =
-        sub.final_percentage !== null && sub.final_percentage !== undefined
-          ? parseFloat(sub.final_percentage)
-          : (score / totalQ) * 100;
-      const tierInfo = getDiagnosticTier(percentage);
-      const startMs = sub.created_at ? new Date(sub.created_at).getTime() : 0;
-      const endMs = sub.updated_at ? new Date(sub.updated_at).getTime() : startMs;
-      const durationMinutes =
-        startMs && endMs >= startMs ? Math.max(1, Math.round((endMs - startMs) / 60000)) : 1;
-
-      return {
-        id: sub.submission_id,
-        student: {
-          id: sub.student_id,
-          fullName: `${sub.first_name} ${sub.last_name}`.trim(),
-          initials: `${sub.first_name[0] || 'S'}${sub.last_name[0] || 'T'}`.toUpperCase(),
-          studentCode: `[LPF-ST-${sub.student_id.slice(-4).toUpperCase()}]`,
-        },
-        submittedAt: sub.updated_at || sub.created_at,
-        durationMinutes,
-        score: `${score} / ${questions.length || 0}`,
-        percentage: parseFloat(percentage.toFixed(1)),
-        diagnosticTier: tierInfo.label,
-        tierColor: tierInfo.color,
-      };
-    });
-
-    const answersByQuestion = new Map<string, any[]>();
-    for (const ans of answers || []) {
-      const list = answersByQuestion.get(ans.mcq_question_id) || [];
-      list.push(ans);
-      answersByQuestion.set(ans.mcq_question_id, list);
-    }
-
-    const questionAnalytics = questions.map((q: any) => {
-      const qTitle =
-        q.title ||
-        (q.question_text
-          ? q.question_text.length > 35
-            ? `${q.question_text.slice(0, 35)}...`
-            : q.question_text
-          : `Question ${q.sort_order}`);
-
-      const qAnswers = answersByQuestion.get(q.id) || [];
-      if (qAnswers.length === 0) {
-        return {
-          questionId: q.id,
-          questionNumber: `Q${String(q.sort_order).padStart(2, '0')}`,
-          title: qTitle,
-          questionSnippet: q.question_text ? `${q.question_text.slice(0, 40)}...` : '',
-          successRatePercentage: 0,
-          barColor: 'green',
-          statusComment: 'No attempts recorded yet',
-        };
-      }
-
-      const correctCount = qAnswers.filter((a: any) => a.is_correct).length;
-      const successRate = (correctCount / qAnswers.length) * 100;
-
-      const wrongCounts: Record<string, number> = {};
-      for (const a of qAnswers) {
-        if (!a.is_correct && a.selected_option) {
-          wrongCounts[a.selected_option] = (wrongCounts[a.selected_option] || 0) + 1;
-        }
-      }
-      const topWrong = Object.entries(wrongCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
-
-      let statusComment = `High mastery (${correctCount}/${qAnswers.length} correct)`;
-      let barColor = 'green';
-
-      if (successRate < 50) {
-        statusComment = topWrong
-          ? `Highest error rate • Most chose Option ${topWrong}`
-          : `Low mastery (${correctCount}/${qAnswers.length} correct)`;
-        barColor = 'red';
-      } else if (successRate < 75) {
-        statusComment = topWrong
-          ? `Moderate error rate • Common distractor: Option ${topWrong}`
-          : `Moderate mastery (${correctCount}/${qAnswers.length} correct)`;
-        barColor = 'amber';
-      }
-
-      return {
-        questionId: q.id,
-        questionNumber: `Q${String(q.sort_order).padStart(2, '0')}`,
-        title: qTitle,
-        questionSnippet: q.question_text ? `${q.question_text.slice(0, 40)}...` : '',
-        successRatePercentage: parseFloat(successRate.toFixed(1)),
-        barColor,
-        statusComment,
-      };
-    });
+    const attempts = buildMcqAttemptSummaries(submissions, questions.length);
+    const questionAnalytics = buildQuestionAnalytics(questions, answers);
 
     return {
       totalAttempts: attempts.length,
@@ -749,8 +765,3 @@ export class TeacherAssignmentsService {
     };
   }
 }
-
-export const teacherAssignmentsService = new TeacherAssignmentsService(
-  teacherAssignmentsRepository,
-  notificationsService
-);

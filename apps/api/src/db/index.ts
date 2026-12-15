@@ -32,21 +32,47 @@ dotenv.config();
 
 const { Pool } = pkg;
 
+function resolveSslCa(): string | undefined {
+  const inlineOrPath = process.env.DB_SSL_CA || process.env.PGSSLROOTCERT;
+  if (!inlineOrPath) return undefined;
+  const trimmed = inlineOrPath.trim();
+  if (trimmed.includes('BEGIN CERTIFICATE')) {
+    return trimmed.replace(/\\n/g, '\n');
+  }
+  const resolved = path.resolve(trimmed);
+  if (fs.existsSync(resolved)) {
+    return fs.readFileSync(resolved, 'utf8');
+  }
+  return undefined;
+}
+
 const connectionString = process.env.DATABASE_URL;
-const isCloudDb = !!(connectionString && !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1'));
+const isCloudDb = !!(
+  connectionString &&
+  !connectionString.includes('localhost') &&
+  !connectionString.includes('127.0.0.1')
+);
+const sslCa = resolveSslCa();
 
 const sslConfig = isCloudDb
   ? {
-      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' || false,
+      rejectUnauthorized:
+        process.env.DB_SSL_REJECT_UNAUTHORIZED !== undefined
+          ? process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true'
+          : process.env.NODE_ENV === 'production',
+      ...(sslCa ? { ca: sslCa } : {}),
     }
   : false;
+
+const poolMax = Number.parseInt(String(process.env.DB_POOL_MAX || ''), 10);
 
 export const pool = connectionString
   ? new Pool({
       connectionString,
       ssl: sslConfig,
-      max: 10,
+      max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 20,
       idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000,
     })
   : new Pool({
       host: process.env.DB_HOST || '127.0.0.1',
@@ -54,9 +80,9 @@ export const pool = connectionString
       user: process.env.DB_USER || 'postgres',
       password: process.env.DB_PASSWORD || 'postgres',
       database: process.env.DB_NAME || 'lms_se_project',
-      max: 20,
+      max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 25,
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000,
+      connectionTimeoutMillis: 10000,
     });
 
 pool.on('error', (err: any) => {
@@ -96,11 +122,25 @@ function isTransientDbError(err: any): boolean {
   return false;
 }
 
+export interface QueryOptions {
+  maxRetries?: number;
+  allowRetry?: boolean;
+}
+
 export async function query<T extends pkg.QueryResultRow = any>(
   text: string,
   params?: any[],
-  maxRetries = 2
+  maxRetriesOrOptions: number | QueryOptions = 2
 ): Promise<pkg.QueryResult<T>> {
+  const options: QueryOptions =
+    typeof maxRetriesOrOptions === 'number'
+      ? { maxRetries: maxRetriesOrOptions }
+      : maxRetriesOrOptions;
+  const trimmedSql = text.trimStart().toUpperCase();
+  const isReadQuery = trimmedSql.startsWith('SELECT') || trimmedSql.startsWith('WITH');
+  const allowRetry = options.allowRetry ?? isReadQuery;
+  const maxRetries = allowRetry ? (options.maxRetries ?? 2) : 0;
+
   let attempt = 0;
   while (attempt <= maxRetries) {
     const start = Date.now();
@@ -126,6 +166,23 @@ export async function query<T extends pkg.QueryResultRow = any>(
     }
   }
   throw new Error('Query failed after max retries');
+}
+
+export async function withTransaction<T>(
+  fn: (client: pkg.PoolClient) => Promise<T>
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function warmUpDatabase(): Promise<void> {

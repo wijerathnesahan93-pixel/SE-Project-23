@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
-import { resolveTeacherId } from '../../core/teacherContext';
-import { TeacherMarksService, teacherMarksService } from './teacherMarks.service';
+import { teacherMarksService } from '../../core/composition';
+import { resolveTeacherId } from '../../middleware/teacherContext.middleware';
+import { TeacherMarksService } from './teacherMarks.service';
 
 /**
  * HTTP Transport Layer for Teacher Performance Diagnostics & Physical Exam Marks.
@@ -73,6 +74,63 @@ export class TeacherMarksController extends BaseController {
     });
     this.ok(res, data);
   });
+
+  public assignRemedialPractice = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
+    const data = await this.service.assignRemedialPractice(teacherId, req.user?.role, req.body);
+    this.created(res, data);
+  });
+
+  public exportDiagnosticPdf = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
+    const { academicGroupId, subjectId, diagnosticStatus, search } = req.query as Record<
+      string,
+      string | undefined
+    >;
+    const { buffer, fileName } = await this.service.exportDiagnosticSummaryPdf(
+      teacherId,
+      req.user?.role,
+      {
+        academicGroupId,
+        subjectId,
+        diagnosticStatus,
+        search,
+      }
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  });
+
+  public getCambridgeMeta = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
+    this.ok(res, await this.service.getCambridgeMeta(teacherId, req.user?.role));
+  });
+
+  public getCambridgeMarksRoster = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const teacherId = await resolveTeacherId(req);
+      const { seriesId, optionId, groupId } = req.query as Record<string, string | undefined>;
+      this.ok(
+        res,
+        await this.service.getCambridgeMarksRoster(teacherId, req.user?.role, {
+          seriesId: seriesId || '',
+          optionId: optionId || '',
+          groupId: groupId || '',
+        })
+      );
+    }
+  );
+
+  public saveCambridgeComponentMarks = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const teacherId = await resolveTeacherId(req);
+      this.ok(
+        res,
+        await this.service.saveCambridgeComponentMarks(teacherId, req.user?.role, req.body)
+      );
+    }
+  );
 }
 
 export const teacherMarksController = new TeacherMarksController(teacherMarksService);

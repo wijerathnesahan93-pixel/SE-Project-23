@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useInstitute } from '@/context/InstituteContext';
-import { clearAuthSession, getStoredUser } from '@/lib/auth';
+import { AuthUser, clearAuthSession, getStoredUser } from '@/lib/auth';
 
 interface ParentSidebarProps {
   mobileOpen?: boolean;
@@ -30,8 +30,12 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
   const pathname = usePathname();
   const { institute } = useInstitute();
   const router = useRouter();
-  const currentUser = getStoredUser();
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setCurrentUser(getStoredUser());
+  }, []);
 
   useEffect(() => {
     setLogoLoadError(false);
@@ -55,8 +59,8 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
     },
   ];
 
-  const parentName = currentUser ? `${currentUser.firstName || 'Sunil'} ${currentUser.lastName || 'Perera'}` : 'Sunil Perera';
-  const initials = currentUser ? `${(currentUser.firstName?.[0] || 'S')}${(currentUser.lastName?.[0] || 'P')}`.toUpperCase() : 'SP';
+  const parentName = currentUser ? `${currentUser.firstName || 'Parent'} ${currentUser.lastName || 'Account'}`.trim() : 'Parent Account';
+  const initials = currentUser ? `${(currentUser.firstName?.[0] || 'P')}${(currentUser.lastName?.[0] || 'A')}`.toUpperCase() : 'PA';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white justify-between select-none">

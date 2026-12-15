@@ -17,12 +17,12 @@ interface TeacherHeaderProps {
 export const TeacherHeader: React.FC<TeacherHeaderProps> = ({
   teacher = {
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
-    roleTitle: 'Senior Specialist',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
+    roleTitle: 'Teacher Account',
   },
   breadcrumbCurrent = 'Dashboard',
   searchPlaceholder = 'Search subjects, topics, or materials...',

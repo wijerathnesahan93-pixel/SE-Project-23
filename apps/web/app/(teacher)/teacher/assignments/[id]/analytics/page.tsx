@@ -2,13 +2,11 @@
 
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import {
   ChevronLeft,
   ChevronRight,
   Search,
-  CheckCircle2,
-  XCircle,
   X,
   BarChart3,
   ExternalLink,
@@ -54,18 +52,51 @@ interface AssignmentDetail {
   academicGroup?: { id: string; name: string };
 }
 
+interface RawAnalyticsAttempt {
+  id: string;
+  submittedAt: string;
+  durationMinutes?: number;
+  score?: string;
+  percentage?: number | string;
+  diagnosticTier?: AttemptItem['diagnosticTier'];
+  tierColor?: AttemptItem['tierColor'];
+  student?: {
+    id?: string;
+    fullName?: string;
+    initials?: string;
+    studentCode?: string;
+    avatarBg?: string;
+    avatarColor?: string;
+  };
+}
+
+interface RawQuestionAnalytic {
+  questionId: string;
+  questionNumber: string;
+  title?: string;
+  questionSnippet?: string;
+  successRatePercentage?: number;
+  barColor?: QuestionAnalyticItem['barColor'];
+  statusComment?: string;
+}
+
+interface AnalyticsResponseData {
+  totalAttempts: number;
+  attempts: RawAnalyticsAttempt[];
+  questionAnalytics: RawQuestionAnalytic[];
+}
+
 function TeacherMCQAnalyticsContent() {
-  const router = useRouter();
   const params = useParams();
   const assignmentId = params.id as string;
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Eng. D.',
-    lastName: 'Ranasinghe',
-    fullName: 'Eng. D. Ranasinghe',
-    email: 'd.ranasinghe@teacher.lpf.lk',
-    initials: 'DR',
+    firstName: 'Faculty',
+    lastName: 'Member',
+    fullName: 'Faculty Member',
+    email: 'teacher@lpf.lk',
+    initials: 'FM',
     roleTitle: 'Teacher Account',
   });
 
@@ -84,15 +115,15 @@ function TeacherMCQAnalyticsContent() {
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
-      const firstName = user.firstName || 'Eng. D.';
-      const lastName = user.lastName || 'Ranasinghe';
+      const firstName = user.firstName || 'Faculty';
+      const lastName = user.lastName || 'Member';
       setTeacher({
         id: user.id || 'usr_teacher',
         firstName,
         lastName,
         fullName: `${firstName} ${lastName}`.trim(),
-        email: user.email || 'd.ranasinghe@teacher.lpf.lk',
-        initials: `${firstName[0] || 'D'}${lastName[0] || 'R'}`.toUpperCase(),
+        email: user.email || 'teacher@lpf.lk',
+        initials: `${firstName[0] || 'F'}${lastName[0] || 'M'}`.toUpperCase(),
         roleTitle: user.role === 'ADMIN' ? 'Administrator' : 'Teacher Account',
       });
     }
@@ -120,11 +151,9 @@ function TeacherMCQAnalyticsContent() {
     const loadAnalytics = async () => {
       try {
         setLoading(true);
-        const res = await fetchAPI<{
-          totalAttempts: number;
-          attempts: any[];
-          questionAnalytics: any[];
-        }>(`/teacher/assignments/${assignmentId}/analytics`);
+        const res = await fetchAPI<AnalyticsResponseData>(
+          `/teacher/assignments/${assignmentId}/analytics`
+        );
 
         if (res.success && res.data) {
           const colorPalettes = [
@@ -135,7 +164,7 @@ function TeacherMCQAnalyticsContent() {
             { bg: 'bg-sky-100', text: 'text-sky-700' },
           ];
 
-          const mappedAttempts: AttemptItem[] = (res.data.attempts || []).map((att: any, idx: number) => {
+          const mappedAttempts: AttemptItem[] = (res.data.attempts || []).map((att, idx) => {
             const palette = colorPalettes[idx % colorPalettes.length];
             let formattedDate = att.submittedAt;
             try {
@@ -165,7 +194,12 @@ function TeacherMCQAnalyticsContent() {
               submittedAt: formattedDate,
               durationMinutes: att.durationMinutes || 25,
               score: att.score || '0 / 0',
-              percentage: typeof att.percentage === 'number' ? att.percentage : parseFloat(att.percentage) || 0,
+              percentage:
+                typeof att.percentage === 'number'
+                  ? att.percentage
+                  : att.percentage
+                  ? parseFloat(att.percentage) || 0
+                  : 0,
               diagnosticTier: att.diagnosticTier || 'Good (50% - 74%)',
               tierColor: att.tierColor || 'amber',
             };
@@ -173,7 +207,7 @@ function TeacherMCQAnalyticsContent() {
 
           setAttempts(mappedAttempts);
 
-          const mappedQA: QuestionAnalyticItem[] = (res.data.questionAnalytics || []).map((q: any) => ({
+          const mappedQA: QuestionAnalyticItem[] = (res.data.questionAnalytics || []).map((q) => ({
             questionId: q.questionId,
             questionNumber: q.questionNumber,
             title: q.title || q.questionSnippet || 'Question',
@@ -356,7 +390,12 @@ function TeacherMCQAnalyticsContent() {
                 </div>
 
                 {/* Attempts Cards */}
-                {filteredAttempts.map((att) => {
+                {filteredAttempts
+                  .slice(
+                    (Math.min(currentPage, Math.max(1, Math.ceil(filteredAttempts.length / 10))) - 1) * 10,
+                    Math.min(currentPage, Math.max(1, Math.ceil(filteredAttempts.length / 10))) * 10
+                  )
+                  .map((att) => {
                   const isRed = att.tierColor === 'red';
                   const isAmber = att.tierColor === 'amber';
                   const isGreen = att.tierColor === 'green';
@@ -453,29 +492,48 @@ function TeacherMCQAnalyticsContent() {
                 {/* Pagination */}
                 <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B7280]">
                   <p>
-                    Showing {filteredAttempts.length > 0 ? 1 : 0} to {filteredAttempts.length} of {attempts.length} student attempts
+                    Showing{' '}
+                    {filteredAttempts.length > 0
+                      ? (Math.min(currentPage, Math.max(1, Math.ceil(filteredAttempts.length / 10))) - 1) * 10 + 1
+                      : 0}{' '}
+                    to{' '}
+                    {Math.min(
+                      Math.min(currentPage, Math.max(1, Math.ceil(filteredAttempts.length / 10))) * 10,
+                      filteredAttempts.length
+                    )}{' '}
+                    of {filteredAttempts.length} student attempts
                   </p>
                   <div className="flex items-center gap-1.5">
+                    {Array.from(
+                      { length: Math.max(1, Math.ceil(filteredAttempts.length / 10)) },
+                      (_, idx) => idx + 1
+                    ).map((pageNum) => {
+                      const totalPages = Math.max(1, Math.ceil(filteredAttempts.length / 10));
+                      const activePage = Math.min(currentPage, totalPages);
+                      return (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          onClick={() => setCurrentPage(pageNum)}
+                          className={`w-8 h-8 rounded-lg text-xs font-bold ${
+                            activePage === pageNum
+                              ? 'bg-[#6C5CE7] text-white'
+                              : 'bg-white border text-gray-700 hover:bg-gray-50'
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
-                      onClick={() => setCurrentPage(1)}
-                      className="w-8 h-8 rounded-lg text-xs font-bold bg-[#6C5CE7] text-white"
-                    >
-                      1
-                    </button>
-                    {attempts.length > 10 && (
-                      <button
-                        type="button"
-                        onClick={() => setCurrentPage(2)}
-                        className="w-8 h-8 rounded-lg text-xs font-bold bg-white border text-gray-700"
-                      >
-                        2
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="w-8 h-8 rounded-lg bg-white border border-gray-200 text-gray-700 text-xs font-bold flex items-center justify-center opacity-50 cursor-not-allowed"
-                      disabled
+                      onClick={() =>
+                        setCurrentPage((prev) =>
+                          Math.min(Math.max(1, Math.ceil(filteredAttempts.length / 10)), prev + 1)
+                        )
+                      }
+                      disabled={currentPage >= Math.max(1, Math.ceil(filteredAttempts.length / 10))}
+                      className="w-8 h-8 rounded-lg bg-white border border-gray-200 text-gray-700 text-xs font-bold flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
                     >
                       <ChevronRight size={14} />
                     </button>
@@ -510,7 +568,6 @@ function TeacherMCQAnalyticsContent() {
                 {questionAnalytics.map((q) => {
                   const isRed = q.barColor === 'red';
                   const isAmber = q.barColor === 'amber';
-                  const isGreen = q.barColor === 'green';
 
                   return (
                     <div key={q.questionId} className="space-y-1.5">

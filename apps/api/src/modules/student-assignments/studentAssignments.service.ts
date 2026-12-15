@@ -1,27 +1,108 @@
 import { getDiagnosticTier } from '@lpf/shared';
+import { generateId } from '../../lib/id';
 import {
   BadRequestError,
   ForbiddenError,
   NotFoundError,
 } from '../../core/AppError';
+import { DomainNotificationPort, UploadedMultipartFile } from '../../core/ports';
 import { storageService } from '../../services/storage.service';
-import {
-  NotificationsService,
-  notificationsService,
-} from '../notifications/notifications.service';
-import {
-  StudentAssignmentsRepository,
-  studentAssignmentsRepository,
-} from './studentAssignments.repository';
+import { StudentAssignmentsRepository } from './studentAssignments.repository';
 
 /**
  * Business Logic Layer for Student Assignments, Deterministic MCQ Auto-Marking,
  * Essay Coursework Uploads, and Subject Learning Materials.
  */
+interface PublishedAssignmentRow {
+  id: string;
+  title: string;
+  instructions: string | null;
+  assignment_type: string;
+  deadline: string | Date;
+  max_mark: string;
+  submission_id: string | null;
+  submission_status: string | null;
+  final_score: string | null;
+  final_percentage: string | null;
+  final_feedback: string | null;
+  submitted_at: string | Date | null;
+  subject_id: string;
+  subject_name: string;
+  subject_code: string;
+  topic_id: string;
+  topic_name: string;
+  academic_group_id: string;
+  academic_group_name: string;
+  teacher_first_name: string;
+  teacher_last_name: string;
+  question_count: number | null;
+  correct_answers_count: number | null;
+  submitted_file_name: string | null;
+  student_submission_note: string | null;
+}
+
+interface McqBreakdownRow {
+  id: string;
+  sort_order: number;
+  title: string | null;
+  question_text: string;
+  allocated_marks: string;
+  option_a: string;
+  option_b: string;
+  option_c: string;
+  option_d: string;
+  selected_option: string | null;
+  correct_option: string;
+  is_correct: boolean;
+  solution_rationale: string | null;
+}
+
+interface SubjectWeekRow {
+  week_id: string;
+  week_number: number;
+  week_title: string;
+  start_date: string | Date;
+  end_date: string | Date;
+  topics_count: number;
+}
+
+interface SubjectTopicRow {
+  id: string;
+  name: string;
+  week_number: number | null;
+  academic_week_id: string | null;
+  week_title: string | null;
+}
+
+interface SubjectSubtopicRow {
+  id: string;
+  topic_id: string;
+  name: string;
+}
+
+interface SubjectMaterialFileRow {
+  id: string;
+  subtopic_id: string;
+  title: string | null;
+  mime_type: string | null;
+  file_size_bytes: number | null;
+  file_url: string | null;
+  uploader_name: string | null;
+  created_at: string | Date;
+}
+
+interface SubjectActiveTaskRow {
+  id: string;
+  topic_id: string;
+  title: string;
+  assignment_type: string;
+  deadline: string | Date;
+}
+
 export class StudentAssignmentsService {
   constructor(
     private readonly repository: StudentAssignmentsRepository,
-    private readonly notifier?: NotificationsService
+    private readonly notifier?: DomainNotificationPort
   ) {}
 
   private async assertStudentEnrolled(
@@ -35,6 +116,23 @@ export class StudentAssignmentsService {
     }
   }
 
+  private async assertStudentAccessToAssignment(
+    studentId: string,
+    subjectId: string | undefined,
+    academicGroupId: string | undefined,
+    errorMessage: string
+  ): Promise<void> {
+    if (subjectId) {
+      await this.assertStudentEnrolled(studentId, subjectId, errorMessage);
+    }
+    if (academicGroupId && typeof this.repository.findStudentActiveGroupIds === 'function') {
+      const groupIds = await this.repository.findStudentActiveGroupIds(studentId);
+      if (!groupIds.includes(academicGroupId)) {
+        throw new ForbiddenError(errorMessage);
+      }
+    }
+  }
+
   async listAssignments(studentId: string) {
     const groupIds = studentId
       ? await this.repository.findStudentActiveGroupIds(studentId)
@@ -45,10 +143,13 @@ export class StudentAssignmentsService {
         assignments: [],
       };
     }
-    const rows = await this.repository.listPublishedAssignments(studentId, groupIds);
+    const rows = (await this.repository.listPublishedAssignments(
+      studentId,
+      groupIds
+    )) as PublishedAssignmentRow[];
     const now = new Date();
 
-    const assignments = rows.map((row: any) => {
+    const assignments = rows.map((row) => {
       const deadlineDate = new Date(row.deadline);
       const isPastDeadline = deadlineDate < now;
       const isSubmitted =
@@ -138,10 +239,11 @@ export class StudentAssignmentsService {
     }
 
     if (studentId) {
-      await this.assertStudentEnrolled(
+      await this.assertStudentAccessToAssignment(
         studentId,
         assignment.subject_id,
-        'You are not enrolled in this subject.'
+        assignment.academic_group_id,
+        'You are not enrolled in this subject or class cohort.'
       );
 
       const notSubmittedYet = !existingSubmission;
@@ -195,13 +297,12 @@ export class StudentAssignmentsService {
       throw new NotFoundError('MCQ assessment not found');
     }
 
-    if (assignment.subject_id) {
-      await this.assertStudentEnrolled(
-        studentId,
-        assignment.subject_id,
-        'You are not enrolled in this subject.'
-      );
-    }
+    await this.assertStudentAccessToAssignment(
+      studentId,
+      assignment.subject_id,
+      assignment.academic_group_id,
+      'You are not enrolled in this subject or class cohort.'
+    );
 
     if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
       throw new BadRequestError(
@@ -255,7 +356,7 @@ export class StudentAssignmentsService {
     const tier = getDiagnosticTier(percentage, 'long');
     const feedbackNote = `Auto-marked assessment. Student scored ${earnedMarks}/${totalMarks} (${percentage.toFixed(1)}%). Topic '${assignment.topic_name}' evidence updated to ${tier.label}.`;
 
-    const subId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const subId = generateId('sub');
     const validRecords = evaluationRecords.filter((r) => r.selectedOption !== 'NONE');
 
     await this.repository.persistMcqSubmissionTransaction({
@@ -302,7 +403,8 @@ export class StudentAssignmentsService {
       fileSize?: number;
       noteText?: string;
       base64Data?: string;
-    }
+    },
+    uploadedFile?: UploadedMultipartFile
   ) {
     if (!studentId || !body.fileName) {
       throw new BadRequestError(
@@ -320,6 +422,13 @@ export class StudentAssignmentsService {
       throw new NotFoundError('Assignment not found');
     }
 
+    await this.assertStudentAccessToAssignment(
+      studentId,
+      assignment.subject_id,
+      assignment.academic_group_id,
+      'You are not enrolled in this subject or class cohort.'
+    );
+
     if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
       throw new BadRequestError(
         'The submission deadline for this assignment has expired.',
@@ -330,8 +439,9 @@ export class StudentAssignmentsService {
     const { fileName: safeFileName, sizeBytes: safeSize } = storageService.validateUploadFile({
       bucket: 'coursework',
       fileName: body.fileName,
-      reportedSizeBytes: body.fileSize,
-      base64Data: body.base64Data,
+      reportedSizeBytes: uploadedFile?.sizeBytes ?? body.fileSize,
+      base64Data: uploadedFile ? undefined : body.base64Data,
+      buffer: uploadedFile?.buffer,
     });
 
     const rawUrl = String(body.fileUrl || '').trim();
@@ -348,11 +458,33 @@ export class StudentAssignmentsService {
     }
 
     const cleanFileName = safeFileName;
-    const safeUrl = isSafeUrl && rawUrl ? rawUrl : `/uploads/coursework/${cleanFileName}`;
+    const ext = cleanFileName.split('.').pop()?.toLowerCase() || '';
+    const mimeByExt: Record<string, string> = {
+      pdf: 'application/pdf',
+      doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      txt: 'text/plain',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      zip: 'application/zip',
+    };
+    const resolvedMimeType =
+      uploadedFile?.mimeType || mimeByExt[ext] || 'application/octet-stream';
+    let safeUrl = isSafeUrl && rawUrl ? rawUrl : `/uploads/coursework/${cleanFileName}`;
 
     const rawBase64 = String(body.base64Data || '').trim();
-    if (rawBase64) {
-      await storageService.saveBase64File('coursework', cleanFileName, rawBase64);
+    if (uploadedFile?.buffer && uploadedFile.buffer.length > 0) {
+      const saved = await storageService.saveBufferFile(
+        'coursework',
+        cleanFileName,
+        uploadedFile.buffer,
+        uploadedFile.mimeType
+      );
+      safeUrl = isSafeUrl && rawUrl ? rawUrl : saved.publicUrl;
+    } else if (rawBase64) {
+      const saved = await storageService.saveBase64File('coursework', cleanFileName, rawBase64);
+      safeUrl = isSafeUrl && rawUrl ? rawUrl : saved.publicUrl;
     }
 
     const { subId, attemptNum } = await this.repository.persistEssaySubmissionTransaction({
@@ -362,6 +494,7 @@ export class StudentAssignmentsService {
       cleanFileName,
       safeUrl,
       safeSize,
+      mimeType: resolvedMimeType,
       noteText: String(body.noteText || '').slice(0, 1000),
     });
 
@@ -420,15 +553,21 @@ export class StudentAssignmentsService {
 
   async getAssignmentResult(assignmentId: string, studentId: string) {
     const data = await this.repository.fetchAssignmentResult(assignmentId, studentId);
-    if (!data) {
+    if (!data || data.row?.is_published === false) {
       throw new NotFoundError('Assignment not found');
     }
 
     const { row, mcqRows } = data;
+    await this.assertStudentAccessToAssignment(
+      studentId,
+      row.subject_id,
+      row.academic_group_id,
+      'You do not have access to this assignment result.'
+    );
     const percentage = row.final_percentage !== null ? parseFloat(row.final_percentage) : 0;
     const tier = getDiagnosticTier(percentage, 'long');
 
-    const mcqBreakdown = mcqRows.map((q: any) => ({
+    const mcqBreakdown = (mcqRows as McqBreakdownRow[]).map((q) => ({
       id: q.id,
       sortOrder: q.sort_order,
       title: q.title || `Question ${q.sort_order}`,
@@ -480,9 +619,9 @@ export class StudentAssignmentsService {
       'You are not enrolled in this subject and cannot access its syllabus weeks.'
     );
 
-    const weeks = await this.repository.findSubjectWeeks(subjectId);
+    const weeks = (await this.repository.findSubjectWeeks(subjectId)) as SubjectWeekRow[];
     return {
-      weeks: weeks.map((w: any) => ({
+      weeks: weeks.map((w) => ({
         id: w.week_id,
         weekNumber: w.week_number,
         title: w.week_title,
@@ -509,40 +648,40 @@ export class StudentAssignmentsService {
       throw new NotFoundError('Subject not found.');
     }
 
-    const subtopicsByTopic = new Map<string, any[]>();
-    for (const st of data.subtopics) {
+    const subtopicsByTopic = new Map<string, SubjectSubtopicRow[]>();
+    for (const st of data.subtopics as SubjectSubtopicRow[]) {
       const list = subtopicsByTopic.get(st.topic_id) || [];
       list.push(st);
       subtopicsByTopic.set(st.topic_id, list);
     }
 
-    const filesBySubtopic = new Map<string, any[]>();
-    for (const f of data.files) {
+    const filesBySubtopic = new Map<string, SubjectMaterialFileRow[]>();
+    for (const f of data.files as SubjectMaterialFileRow[]) {
       const list = filesBySubtopic.get(f.subtopic_id) || [];
       list.push(f);
       filesBySubtopic.set(f.subtopic_id, list);
     }
 
-    const activeTaskByTopic = new Map<string, any>();
-    for (const a of data.activeTasks) {
+    const activeTaskByTopic = new Map<string, SubjectActiveTaskRow>();
+    for (const a of data.activeTasks as SubjectActiveTaskRow[]) {
       if (!activeTaskByTopic.has(a.topic_id)) {
         activeTaskByTopic.set(a.topic_id, a);
       }
     }
 
-    const formattedTopics = data.topics.map((t: any, idx: number) => {
+    const formattedTopics = (data.topics as SubjectTopicRow[]).map((t, idx: number) => {
       const matchingTask = activeTaskByTopic.get(t.id);
       const topicSubtopics = subtopicsByTopic.get(t.id) || [];
       let totalFiles = 0;
 
-      const subtopics = topicSubtopics.map((st: any) => {
+      const subtopics = topicSubtopics.map((st) => {
         const stFiles = filesBySubtopic.get(st.id) || [];
         totalFiles += stFiles.length;
 
         return {
           id: st.id,
           name: st.name,
-          materials: stFiles.map((f: any) => {
+          materials: stFiles.map((f) => {
             const titleLower = (f.title || '').toLowerCase();
             const mimeLower = (f.mime_type || '').toLowerCase();
             const format =
@@ -620,8 +759,3 @@ export class StudentAssignmentsService {
     };
   }
 }
-
-export const studentAssignmentsService = new StudentAssignmentsService(
-  studentAssignmentsRepository,
-  notificationsService
-);

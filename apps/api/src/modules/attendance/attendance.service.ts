@@ -1,10 +1,42 @@
 import crypto from 'node:crypto';
+import { computeAttendanceSummary } from '@lpf/shared';
 import { BadRequestError, NotFoundError } from '../../core/AppError';
-import { AttendanceRepository, attendanceRepository } from './attendance.repository';
-import {
-  NotificationsService,
-  notificationsService,
-} from '../notifications/notifications.service';
+import { DomainNotificationPort } from '../../core/ports';
+import { AttendanceRepository } from './attendance.repository';
+
+interface AttendanceRosterDbRow {
+  student_id: string;
+  present_days?: number | string | null;
+  absent_days?: number | string | null;
+  excused_days?: number | string | null;
+  late_days?: number | string | null;
+  attended_days?: number | string | null;
+  total_days?: number | string | null;
+  today_recorded_at?: string | null;
+  [key: string]: unknown;
+}
+
+interface StudentAttendanceRecordRow {
+  id: string;
+  date: string;
+  status: string;
+  source?: string | null;
+  recorded_at?: string | null;
+  remarks?: string | null;
+}
+
+interface AttendanceExportDbRow {
+  first_name: string;
+  last_name: string;
+  email: string;
+  qr_token: string;
+  present_days?: number | string | null;
+  absent_days?: number | string | null;
+  excused_days?: number | string | null;
+  late_days?: number | string | null;
+  attended_days?: number | string | null;
+  total_days?: number | string | null;
+}
 
 /**
  * Business Logic Layer for Admin Attendance, RFID/QR Check-ins, and CSV Export.
@@ -12,7 +44,7 @@ import {
 export class AttendanceService {
   constructor(
     private readonly repository: AttendanceRepository,
-    private readonly notifier?: NotificationsService
+    private readonly notifier?: DomainNotificationPort
   ) {}
 
   async getSummary() {
@@ -21,13 +53,21 @@ export class AttendanceService {
 
     const total = row.total_students || 0;
     const present = row.present_today || 0;
-    const rate = total > 0 ? Math.round((present / total) * 100) : 100;
+    const late = row.late_today || 0;
+    const excused = row.excused_today || 0;
+    const absent = row.absent_today || 0;
+    const effectivePresent = present + late;
+    const eligibleToday = effectivePresent + absent;
+    const rate = eligibleToday > 0 ? Math.round((effectivePresent / eligibleToday) * 100) : null;
 
     return {
       totalStudents: total,
-      presentToday: present,
-      absentToday: row.absent_today || 0,
+      presentToday: effectivePresent,
+      absentToday: absent,
+      lateToday: late,
+      excusedToday: excused,
       attendanceRate: rate,
+      displayRate: rate === null ? 'No Data' : `${rate}%`,
       totalLogs: row.total_logs || 0,
     };
   }
@@ -55,29 +95,57 @@ export class AttendanceService {
       throw new NotFoundError('Class not found');
     }
 
-    const students = roster.map((s: any) => ({
-      ...s,
-      admissionNo: `LPF-ST-${s.student_id.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`,
-      eligibility: s.percentage >= 80 ? 'ELIGIBLE' : 'AT_RISK',
-      todayCheckInTime: s.today_recorded_at
-        ? new Date(s.today_recorded_at).toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })
-        : s.today_status === 'PRESENT'
-          ? '07:44 AM'
+    const students = (roster as AttendanceRosterDbRow[]).map((s) => {
+      const hasGranularCounts =
+        s.present_days !== undefined ||
+        s.absent_days !== undefined ||
+        s.excused_days !== undefined ||
+        s.late_days !== undefined;
+      const summary = computeAttendanceSummary({
+        presentDays: hasGranularCounts ? Number(s.present_days) || 0 : Number(s.attended_days) || 0,
+        absentDays: hasGranularCounts
+          ? Number(s.absent_days) || 0
+          : Math.max(0, (Number(s.total_days) || 0) - (Number(s.attended_days) || 0)),
+        excusedDays: Number(s.excused_days) || 0,
+        lateDays: Number(s.late_days) || 0,
+      });
+
+      return {
+        ...s,
+        present_days: summary.presentDays,
+        late_days: summary.lateDays,
+        absent_days: summary.absentDays,
+        excused_days: summary.excusedDays,
+        attended_days: summary.effectivePresentDays,
+        eligible_days: summary.eligibleDays,
+        percentage: summary.percentage,
+        displayPercentage: summary.displayRate,
+        admissionNo: `LPF-ST-${s.student_id.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`,
+        eligibility: summary.eligibilityStatus,
+        todayCheckInTime: s.today_recorded_at
+          ? new Date(s.today_recorded_at).toLocaleTimeString('en-US', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
           : null,
-    }));
+      };
+    });
 
     const totalStudents = students.length;
-    const eligibleCount = students.filter((s: any) => s.eligibility === 'ELIGIBLE').length;
-    const atRiskCount = totalStudents - eligibleCount;
+    const eligibleCount = students.filter((s) => s.eligibility === 'ELIGIBLE').length;
+    const atRiskCount = students.filter((s) => s.eligibility === 'AT_RISK').length;
+    const noDataCount = students.filter((s) => s.eligibility === 'NO_DATA').length;
+    const recordedPercentages = students
+      .map((s) => s.percentage)
+      .filter((p): p is number => typeof p === 'number');
     const avgPercentage =
-      totalStudents > 0
+      recordedPercentages.length > 0
         ? Math.round(
-            (students.reduce((acc: number, s: any) => acc + s.percentage, 0) / totalStudents) * 10
+            (recordedPercentages.reduce((acc, p) => acc + p, 0) /
+              recordedPercentages.length) *
+              10
           ) / 10
-        : 0;
+        : null;
 
     return {
       classInfo: {
@@ -85,6 +153,7 @@ export class AttendanceService {
         totalStudents,
         eligibleCount,
         atRiskCount,
+        noDataCount,
         averagePercentage: avgPercentage,
       },
       students,
@@ -97,7 +166,17 @@ export class AttendanceService {
       throw new NotFoundError('Student not found');
     }
 
-    const formattedRecords = records.map((r: any) => {
+    let presentCount = 0;
+    let absentCount = 0;
+    let excusedCount = 0;
+    let lateCount = 0;
+
+    const formattedRecords = (records as StudentAttendanceRecordRow[]).map((r) => {
+      if (r.status === 'PRESENT') presentCount++;
+      else if (r.status === 'LATE') lateCount++;
+      else if (r.status === 'EXCUSED') excusedCount++;
+      else absentCount++;
+
       const d = new Date(r.date);
       const dayOfWeek = d.toLocaleDateString('en-US', { weekday: 'short' });
       return {
@@ -107,20 +186,31 @@ export class AttendanceService {
         status: r.status,
         source: r.source || 'Digital QR Scanner',
         time:
-          r.status === 'PRESENT'
+          r.status === 'PRESENT' || r.status === 'LATE'
             ? r.recorded_at
               ? new Date(r.recorded_at).toLocaleTimeString('en-US', {
                   hour: '2-digit',
                   minute: '2-digit',
                 })
-              : '07:42 AM'
+              : 'Recorded'
             : '-',
         remarks:
           r.remarks ||
           (r.status === 'PRESENT'
-            ? 'Webcam QR Gate Terminal Check-in'
-            : 'Absent (No QR Scan)'),
+            ? 'Gate Terminal Check-in'
+            : r.status === 'LATE'
+              ? 'Late Arrival Recorded'
+              : r.status === 'EXCUSED'
+                ? 'Authorized Excused Absence'
+                : 'Unexcused Absence'),
       };
+    });
+
+    const summary = computeAttendanceSummary({
+      presentDays: presentCount,
+      absentDays: absentCount,
+      excusedDays: excusedCount,
+      lateDays: lateCount,
     });
 
     return {
@@ -130,6 +220,7 @@ export class AttendanceService {
         email: student.email,
         rfidCardUid: student.rfid_card_uid || 'NO_QR_MAPPED',
       },
+      summary,
       records: formattedRecords,
     };
   }
@@ -165,7 +256,7 @@ export class AttendanceService {
     const admissionNo = `LPF-ST-${resolvedStudentId.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`;
 
     const existing = await this.repository.findExistingAttendance(resolvedStudentId, targetDate);
-    const alreadyMarked = Boolean(existing && existing.status === 'PRESENT');
+    const alreadyMarked = Boolean(existing && existing.status === 'PRESENT' && status === 'PRESENT');
     const firstCheckInTime =
       alreadyMarked && existing.recorded_at
         ? new Date(existing.recorded_at).toLocaleTimeString('en-US', {
@@ -241,14 +332,32 @@ export class AttendanceService {
     };
 
     const header =
-      'Student Name,Email,Student QR Token,Days Present,Total Days,Attendance %,Eligibility Status\n';
-    const rows = roster
-      .map((r: any) => {
-        const eligibility = r.percentage >= 80 ? 'ELIGIBLE' : 'AT-RISK (<80%)';
+      'Student Name,Email,Student QR Token,Days Present,Late Days,Absent Days,Excused Days,Eligible Days,Attendance %,Eligibility Status\n';
+    const rows = (roster as AttendanceExportDbRow[])
+      .map((r) => {
+        const hasGranularCounts =
+          r.present_days !== undefined ||
+          r.absent_days !== undefined ||
+          r.excused_days !== undefined ||
+          r.late_days !== undefined;
+        const summary = computeAttendanceSummary({
+          presentDays: hasGranularCounts ? Number(r.present_days) || 0 : Number(r.attended_days) || 0,
+          absentDays: hasGranularCounts
+            ? Number(r.absent_days) || 0
+            : Math.max(0, (Number(r.total_days) || 0) - (Number(r.attended_days) || 0)),
+          excusedDays: Number(r.excused_days) || 0,
+          lateDays: Number(r.late_days) || 0,
+        });
+        const eligibility =
+          summary.eligibilityStatus === 'ELIGIBLE'
+            ? 'ELIGIBLE'
+            : summary.eligibilityStatus === 'NO_DATA'
+              ? 'NO DATA'
+              : 'AT-RISK (<80%)';
         const studentName = sanitizeCsvField(`${r.first_name} ${r.last_name}`);
         const email = sanitizeCsvField(r.email);
         const qrToken = sanitizeCsvField(r.qr_token);
-        return `${studentName},${email},${qrToken},${r.attended_days},${r.total_days},${r.percentage}%,${eligibility}`;
+        return `${studentName},${email},${qrToken},${summary.presentDays},${summary.lateDays},${summary.absentDays},${summary.excusedDays},${summary.eligibleDays},${summary.displayRate},${eligibility}`;
       })
       .join('\n');
 
@@ -258,8 +367,3 @@ export class AttendanceService {
     };
   }
 }
-
-export const attendanceService = new AttendanceService(
-  attendanceRepository,
-  notificationsService
-);

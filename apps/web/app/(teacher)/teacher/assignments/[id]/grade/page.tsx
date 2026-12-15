@@ -2,10 +2,9 @@
 
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import {
   ChevronLeft,
-  ChevronRight,
   Search,
   Download,
   CheckCircle2,
@@ -14,7 +13,7 @@ import {
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser, getStoredToken } from '@/lib/auth';
+import { getStoredUser } from '@/lib/auth';
 
 interface SubmissionItem {
   id: string;
@@ -54,18 +53,37 @@ interface AssignmentDetail {
   subject: { id: string; name: string; code: string };
 }
 
+interface RawSubmissionItem {
+  id: string;
+  submittedAt: string;
+  awardedMark: number | string | null;
+  status: string;
+  studentNote?: string;
+  feedback?: string;
+  student: {
+    id: string;
+    fullName: string;
+    initials: string;
+    studentCode: string;
+  };
+  submittedFile?: {
+    fileName: string;
+    fileSizeFormatted: string;
+    fileUrl: string;
+  } | null;
+}
+
 function TeacherEssayMarkingContent() {
-  const router = useRouter();
   const params = useParams();
   const assignmentId = params.id as string;
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Eng. D.',
-    lastName: 'Ranasinghe',
-    fullName: 'Eng. D. Ranasinghe',
-    email: 'd.ranasinghe@teacher.lpf.lk',
-    initials: 'DR',
+    firstName: 'Faculty',
+    lastName: 'Member',
+    fullName: 'Faculty Member',
+    email: 'teacher@lpf.lk',
+    initials: 'FM',
     roleTitle: 'Teacher Account',
   });
 
@@ -77,28 +95,32 @@ function TeacherEssayMarkingContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('NEWEST');
-  const [currentPage, setCurrentPage] = useState(1);
 
   // Inspector inputs
   const [inputMark, setInputMark] = useState<string>('');
   const [feedbackText, setFeedbackText] = useState<string>('');
 
   const [savingGrade, setSavingGrade] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  const showToast = (text: string, type: 'success' | 'error' = 'success', durationMs = 3500) => {
+    setToastMessage({ text, type });
+    setTimeout(() => setToastMessage(null), durationMs);
+  };
 
   // Load teacher
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
-      const firstName = user.firstName || 'Eng. D.';
-      const lastName = user.lastName || 'Ranasinghe';
+      const firstName = user.firstName || 'Faculty';
+      const lastName = user.lastName || 'Member';
       setTeacher({
         id: user.id || 'usr_teacher',
         firstName,
         lastName,
         fullName: `${firstName} ${lastName}`.trim(),
-        email: user.email || 'd.ranasinghe@teacher.lpf.lk',
-        initials: 'DR',
+        email: user.email || 'teacher@lpf.lk',
+        initials: `${firstName[0] || 'F'}${lastName[0] || 'M'}`.toUpperCase(),
         roleTitle: user.role === 'ADMIN' ? 'Administrator' : 'Teacher Account',
       });
     }
@@ -113,7 +135,7 @@ function TeacherEssayMarkingContent() {
         setLoading(true);
         const [asgRes, subsRes] = await Promise.all([
           fetchAPI<AssignmentDetail>(`/teacher/assignments/${assignmentId}`),
-          fetchAPI<any[]>(`/teacher/assignments/${assignmentId}/submissions`),
+          fetchAPI<RawSubmissionItem[]>(`/teacher/assignments/${assignmentId}/submissions`),
         ]);
 
         if (asgRes.success && asgRes.data) {
@@ -198,9 +220,57 @@ function TeacherEssayMarkingContent() {
     loadData();
   }, [assignmentId]);
 
+  const filteredSubmissions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = submissions.filter((s) => {
+      if (statusFilter === 'AWAITING' && s.status !== 'AWAITING') return false;
+      if (statusFilter === 'GRADED' && s.status !== 'GRADED') return false;
+      if (q) {
+        return (
+          s.student.fullName.toLowerCase().includes(q) ||
+          s.student.studentCode.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+    if (sortBy === 'NAME') {
+      return [...list].sort((a, b) => a.student.fullName.localeCompare(b.student.fullName));
+    }
+    return list;
+  }, [submissions, searchQuery, statusFilter, sortBy]);
+
   const activeSubmission = useMemo(() => {
-    return submissions.find((s) => s.id === selectedSubId) || submissions[0];
-  }, [submissions, selectedSubId]);
+    return (
+      filteredSubmissions.find((s) => s.id === selectedSubId) ||
+      filteredSubmissions[0] ||
+      submissions.find((s) => s.id === selectedSubId) ||
+      submissions[0]
+    );
+  }, [filteredSubmissions, submissions, selectedSubId]);
+
+  const handleDownloadSubmission = async (subId: string, fileName: string) => {
+    try {
+      const res = await fetch(
+        `/api/v1/teacher/assignments/${assignmentId}/submissions/${subId}/download`,
+        { credentials: 'include' }
+      );
+      if (!res.ok) {
+        showToast('Unable to download coursework submission.', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName || 'Coursework.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      showToast('Network error downloading coursework.', 'error');
+    }
+  };
 
   useEffect(() => {
     if (activeSubmission) {
@@ -249,8 +319,7 @@ function TeacherEssayMarkingContent() {
         }),
       });
       if (!res.success) {
-        setToastMessage(res.error?.message || 'Failed to save grade to database.');
-        setTimeout(() => setToastMessage(null), 4000);
+        showToast(res.error?.message || 'Failed to save grade to database.', 'error', 4000);
         return;
       }
 
@@ -269,8 +338,7 @@ function TeacherEssayMarkingContent() {
         )
       );
 
-      setToastMessage(`Grade recorded for ${activeSubmission.student.fullName}.`);
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(`Grade recorded for ${activeSubmission.student.fullName}.`, 'success', 3000);
 
       if (advanceNext) {
         const nextPending = submissions.find(
@@ -280,9 +348,8 @@ function TeacherEssayMarkingContent() {
           setSelectedSubId(nextPending.id);
         }
       }
-    } catch (err: any) {
-      setToastMessage(err.message || 'Error recording grade.');
-      setTimeout(() => setToastMessage(null), 3000);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Error recording grade.', 'error', 3000);
     } finally {
       setSavingGrade(false);
     }
@@ -310,9 +377,17 @@ function TeacherEssayMarkingContent() {
 
         {/* Toast */}
         {toastMessage && (
-          <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 bg-[#1F2937] text-white text-xs font-semibold rounded-xl shadow-xl">
-            <CheckCircle2 size={16} className="text-emerald-400" />
-            <span>{toastMessage}</span>
+          <div
+            className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 text-white text-xs font-semibold rounded-xl shadow-xl ${
+              toastMessage.type === 'error' ? 'bg-rose-900 border border-rose-500/40' : 'bg-[#1F2937]'
+            }`}
+          >
+            {toastMessage.type === 'error' ? (
+              <AlertCircle size={16} className="text-rose-300" />
+            ) : (
+              <CheckCircle2 size={16} className="text-emerald-400" />
+            )}
+            <span>{toastMessage.text}</span>
           </div>
         )}
 
@@ -415,7 +490,7 @@ function TeacherEssayMarkingContent() {
                 </div>
 
                 {/* Submissions Cards */}
-                {submissions.map((sub) => {
+                {filteredSubmissions.map((sub) => {
                   const isActive = sub.id === selectedSubId;
                   const isGraded = sub.status === 'GRADED';
                   const isRedBorder = sub.tierColor === 'red';
@@ -463,15 +538,17 @@ function TeacherEssayMarkingContent() {
                               {sub.submittedFile.fileType}
                             </span>
                             <div className="min-w-0">
-                              <a
-                                href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${sub.id}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
-                                download={sub.submittedFile.fileName}
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-xs font-bold text-[#1F2937] hover:text-[#6C5CE7] hover:underline truncate block"
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDownloadSubmission(sub.id, sub.submittedFile!.fileName);
+                                }}
+                                className="text-xs font-bold text-[#1F2937] hover:text-[#6C5CE7] hover:underline truncate block text-left"
                                 title="Click to download file"
                               >
                                 {sub.submittedFile.fileName}
-                              </a>
+                              </button>
                               <p className="text-[11px] text-[#6B7280]">
                                 {sub.submittedFile.fileSizeFormatted}
                               </p>
@@ -591,14 +668,19 @@ function TeacherEssayMarkingContent() {
                             </p>
                           </div>
                         </div>
-                        <a
-                          href={`/api/v1/teacher/assignments/${assignmentId}/submissions/${activeSubmission.id}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
-                          download={activeSubmission.submittedFile.fileName}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDownloadSubmission(
+                              activeSubmission.id,
+                              activeSubmission.submittedFile!.fileName
+                            )
+                          }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-[#F0EBFA] hover:text-[#6C5CE7] hover:border-[#6C5CE7] transition-all shrink-0 cursor-pointer"
                         >
                           <Download size={13} />
                           <span>Download</span>
-                        </a>
+                        </button>
                       </div>
                     ) : (
                       <div className="p-3 bg-gray-50 rounded-xl text-xs text-gray-400">

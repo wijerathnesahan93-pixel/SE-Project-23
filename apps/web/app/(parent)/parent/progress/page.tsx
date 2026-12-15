@@ -3,21 +3,82 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  TrendingUp,
-  Filter,
   Download,
-  CheckCircle2,
-  AlertCircle,
-  FileText,
-  Clock,
-  ArrowRight,
-  Eye,
-  Award,
-  BookOpen,
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { ParentHeader } from '@/components/parent/ParentHeader';
-import { apiRequest } from '@/lib/api';
+import { fetchAPI } from '@/lib/api';
+import { CambridgeResultsSection, type CambridgeQualificationResultItem } from '@/components/academic/CambridgeResultsSection';
+
+interface CourseworkItem {
+  id: string;
+  assignmentId: string;
+  title: string;
+  subjectId: string;
+  subjectName: string;
+  topicName: string;
+  assignmentType: string;
+  maxMark: number;
+  deadline: string | null;
+  awardedScore: number | null;
+  percentage: number | null;
+  scoreFormatted: string;
+  percentageFormatted: string;
+  diagnosticTier: string;
+  tierCategory: string;
+  teacherFeedback: string;
+  teacherName: string;
+  facultyId: string;
+  gradedAt: string | null;
+  submittedAt: string | null;
+  status: string;
+}
+
+interface PhysicalExamItem {
+  id: string;
+  subjectName: string;
+  termName: string;
+  awardedMark: number;
+  maxMark: number;
+  percentage: number;
+  awardedGrade?: string | null;
+  isLocked?: boolean;
+  scoreFormatted: string;
+  recordedBy: string;
+  recordedAt: string;
+  status: string;
+}
+
+interface TopicDiagnosticItem {
+  topicId: string;
+  topicName: string;
+  subjectName: string;
+  percentage: number;
+  diagnosticTier: string;
+  color: string;
+  assessmentsCount: number;
+}
+
+interface SubjectFilterOption {
+  id: string;
+  name: string;
+}
+
+interface TermFilterOption {
+  id: string;
+  name: string;
+}
+
+interface ChildProgressResponse {
+  filterOptions?: {
+    terms?: TermFilterOption[];
+    subjects?: SubjectFilterOption[];
+  };
+  coursework?: CourseworkItem[];
+  physicalExams?: PhysicalExamItem[];
+  topicDiagnostics?: TopicDiagnosticItem[];
+  cambridgeQualificationResults?: CambridgeQualificationResultItem[];
+}
 
 function AcademicProgressContent() {
   const searchParams = useSearchParams();
@@ -25,11 +86,12 @@ function AcademicProgressContent() {
 
   const { selectedChild, selectedChildId } = useParentContext();
 
-  const [coursework, setCoursework] = useState<any[]>([]);
-  const [physicalExams, setPhysicalExams] = useState<any[]>([]);
-  const [topicDiagnostics, setTopicDiagnostics] = useState<any[]>([]);
-  const [subjects, setSubjects] = useState<any[]>([]);
-  const [terms, setTerms] = useState<any[]>([]);
+  const [coursework, setCoursework] = useState<CourseworkItem[]>([]);
+  const [physicalExams, setPhysicalExams] = useState<PhysicalExamItem[]>([]);
+  const [cambridgeResults, setCambridgeResults] = useState<CambridgeQualificationResultItem[]>([]);
+  const [, setTopicDiagnostics] = useState<TopicDiagnosticItem[]>([]);
+  const [subjects, setSubjects] = useState<SubjectFilterOption[]>([]);
+  const [, setTerms] = useState<TermFilterOption[]>([]);
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(initialSubjectFilter);
   const [selectedType, setSelectedType] = useState<string>('ALL');
@@ -40,12 +102,14 @@ function AcademicProgressContent() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadProgress() {
-      if (!selectedChildId) {
-        setLoading(false);
-        return;
-      }
+    if (!selectedChildId) {
+      setLoading(false);
+      return;
+    }
 
+    const controller = new AbortController();
+
+    async function loadProgress() {
       try {
         setLoading(true);
         setError(null);
@@ -54,11 +118,13 @@ function AcademicProgressContent() {
           url += `&subjectId=${selectedSubjectId}`;
         }
 
-        const res = await apiRequest<any>(url);
+        const res = await fetchAPI<ChildProgressResponse>(url, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         if (res.success && res.data) {
           const cwList = res.data.coursework || [];
           setCoursework(cwList);
           setPhysicalExams(res.data.physicalExams || []);
+          setCambridgeResults(res.data.cambridgeQualificationResults || []);
           setTopicDiagnostics(res.data.topicDiagnostics || []);
           setSubjects(res.data.filterOptions?.subjects || []);
           setTerms(res.data.filterOptions?.terms || []);
@@ -66,17 +132,22 @@ function AcademicProgressContent() {
           if (cwList.length > 0 && !selectedAssessmentId) {
             setSelectedAssessmentId(cwList[0].id);
           }
-        } else {
+        } else if (res.error?.code !== 'ABORTED') {
           setError(res.error?.message || 'Failed to retrieve academic progress.');
         }
-      } catch (err: any) {
-        setError(err.message || 'Network error fetching academic progress.');
+      } catch (err: unknown) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Network error fetching academic progress.');
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     loadProgress();
+    return () => controller.abort();
   }, [selectedChildId, selectedSubjectId, selectedType]);
 
   const selectedAssessment = coursework.find((c) => c.id === selectedAssessmentId) || coursework[0] || null;
@@ -176,6 +247,13 @@ function AcademicProgressContent() {
           </button>
         </div>
 
+        {/* Error Banner */}
+        {error && (
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+            {error}
+          </div>
+        )}
+
         {/* Tab 1: Coursework (Master-Detail 2-Column Layout) */}
         {activeTab === 'COURSEWORK' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -204,8 +282,9 @@ function AcademicProgressContent() {
                 <div className="space-y-2.5">
                   {coursework.map((item) => {
                     const isSelected = item.id === selectedAssessment?.id;
-                    const isWeak = item.percentage < 50;
-                    const isVeryGood = item.percentage >= 75;
+                    const pct = item.percentage ?? 0;
+                    const isWeak = pct < 50;
+                    const isVeryGood = pct >= 75;
 
                     return (
                       <div
@@ -307,7 +386,7 @@ function AcademicProgressContent() {
                     </div>
 
                     <div className="text-[10px] text-gray-400 pt-1">
-                      Graded on {new Date(selectedAssessment.gradedAt || selectedAssessment.submittedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} • Available in student permanent record
+                      Graded on {new Date(selectedAssessment.gradedAt || selectedAssessment.submittedAt || 0).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} • Available in student permanent record
                     </div>
                   </div>
                 ) : (
@@ -354,7 +433,14 @@ function AcademicProgressContent() {
 
                     <div className="flex items-baseline justify-between pt-2 border-t border-gray-100">
                       <div>
-                        <span className="text-2xl font-black text-[#1F2937]">{exam.percentage}%</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-2xl font-black text-[#1F2937]">{exam.percentage}%</span>
+                          {exam.awardedGrade && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#F4F0FF] text-[#7655C9] text-xs font-black">
+                              Grade {exam.awardedGrade}
+                            </span>
+                          )}
+                        </div>
                         <span className="text-xs text-gray-400 block mt-0.5">
                           Score: {exam.awardedMark} / {exam.maxMark}
                         </span>
@@ -370,6 +456,8 @@ function AcademicProgressContent() {
             )}
           </div>
         )}
+
+        <CambridgeResultsSection results={cambridgeResults} />
       </main>
     </div>
   );

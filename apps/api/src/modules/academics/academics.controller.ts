@@ -8,14 +8,19 @@ import {
   AcademicsClassesService,
   academicsClassesService,
 } from './academics.classes.service';
+import {
+  AcademicsCambridgeService,
+  academicsCambridgeService,
+} from './academics.cambridge.service';
 
 /**
- * HTTP Transport Layer for Admin Academic Structure, Classes, Subjects, and Calendar.
+ * HTTP Transport Layer for Admin Academic Structure, Classes, Subjects, Calendar & Cambridge Assessments.
  */
 export class AcademicsController extends BaseController {
   constructor(
     private readonly structureService: AcademicsStructureService,
-    private readonly classesService: AcademicsClassesService
+    private readonly classesService: AcademicsClassesService,
+    private readonly cambridgeService: AcademicsCambridgeService = academicsCambridgeService
   ) {
     super();
   }
@@ -153,7 +158,7 @@ export class AcademicsController extends BaseController {
 
   public enrolStudentInClass = this.handle(async (req: Request, res: Response): Promise<void> => {
     const result = await this.classesService.enrolStudentInClass(String(req.params.id), req.body);
-    res.status(201).json({ success: true, message: result.message });
+    res.status(201).json({ success: true, message: result.message, data: result.data });
   });
 
   public unmapStudentFromClass = this.handle(
@@ -211,10 +216,32 @@ export class AcademicsController extends BaseController {
     const result = await this.classesService.addSubjectToClass(
       String(req.params.id),
       req.body.subjectId,
-      req.body.teacherId
+      req.body.teacherId,
+      req.body.studentIds
     );
     res.status(201).json({ success: true, message: result.message, data: result.data });
   });
+
+  public updateClassSubjectStudents = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const result = await this.classesService.updateClassSubjectStudents(
+        String(req.params.id),
+        String(req.params.subjectId),
+        req.body.studentIds
+      );
+      res.status(200).json({ success: true, message: result.message, data: result.data });
+    }
+  );
+
+  public updateClassStudentsSubjects = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const result = await this.classesService.updateClassStudentsSubjects(
+        String(req.params.id),
+        req.body
+      );
+      res.status(200).json({ success: true, message: result.message, data: result.data });
+    }
+  );
 
   public updateClassSubjectTeacher = this.handle(
     async (req: Request, res: Response): Promise<void> => {
@@ -236,9 +263,85 @@ export class AcademicsController extends BaseController {
       res.status(200).json({ success: true, message: result.message });
     }
   );
+
+  // --- Cambridge Grading Schemes, Syllabus Options, Series, Thresholds & Release ---
+  public listGradingSchemes = this.handle(async (_req: Request, res: Response): Promise<void> => {
+    this.ok(res, await this.cambridgeService.listGradingSchemes());
+  });
+
+  public updateGradingSchemeBoundaries = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const result = await this.cambridgeService.updateGradingSchemeBoundaries(
+        String(req.params.id),
+        req.body.boundaries
+      );
+      this.ok(res, result);
+    }
+  );
+
+  public listSyllabusOptions = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const subjectId = req.query.subjectId ? String(req.query.subjectId) : undefined;
+    this.ok(res, await this.cambridgeService.listSyllabusOptions(subjectId));
+  });
+
+  public createSyllabusOption = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const result = await this.cambridgeService.createSyllabusOption(req.body);
+    this.created(res, result);
+  });
+
+  public addSyllabusComponent = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const result = await this.cambridgeService.addComponent(String(req.params.id), req.body);
+    this.created(res, result);
+  });
+
+  public listExaminationSeries = this.handle(
+    async (_req: Request, res: Response): Promise<void> => {
+      this.ok(res, await this.cambridgeService.listSeries());
+    }
+  );
+
+  public createExaminationSeries = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const result = await this.cambridgeService.createSeries(req.body);
+      this.created(res, result);
+    }
+  );
+
+  public getGradeThresholds = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const seriesId = String(req.query.seriesId || '');
+    const optionId = String(req.query.optionId || '');
+    this.ok(res, await this.cambridgeService.getThresholds(seriesId, optionId));
+  });
+
+  public saveGradeThresholds = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const result = await this.cambridgeService.saveThresholds(req.body);
+    this.ok(res, result);
+  });
+
+  public listExamEntries = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const seriesId = String(req.query.seriesId || '');
+    const optionId = String(req.query.optionId || '');
+    this.ok(res, await this.cambridgeService.listEntries(seriesId, optionId));
+  });
+
+  public createOrUpdateExamEntry = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const result = await this.cambridgeService.createOrUpdateEntry(req.body);
+      this.created(res, result);
+    }
+  );
+
+  public releaseCambridgeResults = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const adminId = this.requireUserId(req);
+      const result = await this.cambridgeService.releaseCambridgeResults(adminId, req.body);
+      this.ok(res, result);
+    }
+  );
 }
 
 export const academicsController = new AcademicsController(
   academicsStructureService,
-  academicsClassesService
+  academicsClassesService,
+  academicsCambridgeService
 );

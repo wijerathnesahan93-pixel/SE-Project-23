@@ -121,7 +121,6 @@ export const StudentQrBadgeModal: React.FC<StudentQrBadgeModalProps> = ({
           {/* Real Scannable Visual QR Code */}
           <div className="mt-4 p-3.5 bg-white rounded-2xl border-2 border-dashed border-[#EAE7F0] shadow-2xs relative flex flex-col items-center">
             {qrDataUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={qrDataUrl}
                 alt={`QR Code for ${student.first_name} ${student.last_name}`}

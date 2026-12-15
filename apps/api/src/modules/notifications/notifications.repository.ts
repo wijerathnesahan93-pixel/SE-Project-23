@@ -1,6 +1,8 @@
-import { pool, query } from '../../db';
+import type { NotificationType } from '@lpf/shared';
+import { query, withTransaction } from '../../db';
+import { generateId } from '../../lib/id';
 
-export type NotificationType = 'ASSIGNMENT' | 'RESULT' | 'ATTENDANCE' | 'REPORT' | 'ANNOUNCEMENT';
+export type { NotificationType };
 
 export class NotificationsRepository {
   async findUserNotifications(userId: string) {
@@ -57,10 +59,8 @@ export class NotificationsRepository {
     const uniqueRecipients = Array.from(new Set(params.recipientIds.filter(Boolean)));
     if (uniqueRecipients.length === 0) return null;
 
-    const notifId = `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    const notifId = generateId('ntf');
+    await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO notifications (id, title, message, type, link_url, created_by)
          VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -76,8 +76,8 @@ export class NotificationsRepository {
 
       const recIds: string[] = [];
       const userIds: string[] = [];
-      uniqueRecipients.forEach((uid, idx) => {
-        recIds.push(`nr_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`);
+      uniqueRecipients.forEach((uid) => {
+        recIds.push(generateId('nr'));
         userIds.push(uid);
       });
 
@@ -88,15 +88,8 @@ export class NotificationsRepository {
          ON CONFLICT (notification_id, user_id) DO NOTHING`,
         [notifId, recIds, userIds]
       );
-
-      await client.query('COMMIT');
-      return notifId;
-    } catch {
-      await client.query('ROLLBACK');
-      return null;
-    } finally {
-      client.release();
-    }
+    });
+    return notifId;
   }
 
   async resolveAudienceUserIds(
@@ -172,6 +165,16 @@ export class NotificationsRepository {
       [studentId]
     );
     return [studentId, ...res.rows.map((r) => r.parent_id)];
+  }
+
+  async findStudentsAndParentsBatch(studentIds: string[]): Promise<string[]> {
+    const clean = Array.from(new Set(studentIds.filter(Boolean)));
+    if (clean.length === 0) return [];
+    const res = await query(
+      `SELECT parent_id FROM parent_student_links WHERE student_id = ANY($1::text[])`,
+      [clean]
+    );
+    return Array.from(new Set([...clean, ...res.rows.map((r) => String(r.parent_id))]));
   }
 
   async findAssignmentTeacherId(assignmentId: string): Promise<string | null> {

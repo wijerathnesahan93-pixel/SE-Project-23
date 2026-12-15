@@ -7,17 +7,15 @@ import {
   ChevronLeft,
   CheckCircle2,
   XCircle,
-  FileText,
   Award,
   Sparkles,
-  HelpCircle,
   Clock,
   Download,
   Pencil,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser, getStoredToken } from '@/lib/auth';
+import { getStoredUser } from '@/lib/auth';
 
 interface ResultData {
   assignment: {
@@ -62,12 +60,12 @@ function StudentAssessmentResultContent() {
 
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   });
 
   const [data, setData] = useState<ResultData | null>(null);
@@ -352,14 +350,33 @@ function StudentAssessmentResultContent() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={`/api/v1/student/assignments/${assignmentId}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
-                    download={submission.submittedFileName || 'Coursework.pdf'}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch(
+                          `/api/v1/student/assignments/${assignmentId}/download`,
+                          { credentials: 'include' }
+                        );
+                        if (!res.ok) return;
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = submission.submittedFileName || 'Coursework.pdf';
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(url);
+                      } catch (err) {
+                        console.error('Download failed:', err);
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-[#F4F0FF] hover:text-[#7655C9] hover:border-[#7655C9] transition-all cursor-pointer"
                   >
                     <Download size={13} />
                     <span>Download</span>
-                  </a>
+                  </button>
                   {!isGraded && (
                     <Link
                       href="/student/assignments"

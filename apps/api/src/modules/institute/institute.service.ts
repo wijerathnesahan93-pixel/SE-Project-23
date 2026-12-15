@@ -1,5 +1,5 @@
 import { BadRequestError } from '../../core/AppError';
-import { clearInstituteCache } from '../auth/auth.service';
+import { clearInstituteCache } from '../../lib/cache';
 import {
   InstituteRepository,
   InstituteUpdateInput,
@@ -53,7 +53,7 @@ export class InstituteService {
         activeYearName: institute.active_year_name,
         updatedAt: institute.updated_at,
       },
-      academicYears: academicYears.map((y: any) => ({
+      academicYears: (academicYears as Array<{ id: string; year_name: string; is_active: boolean }>).map((y) => ({
         id: y.id,
         yearName: y.year_name,
         isActive: y.is_active,
@@ -61,7 +61,7 @@ export class InstituteService {
     };
   }
 
-  async updateProfile(rawBody: Record<string, any>, actorUserId: string) {
+  async updateProfile(rawBody: Record<string, unknown>, actorUserId: string) {
     const {
       name,
       logoUrl,
@@ -84,7 +84,7 @@ export class InstituteService {
 
     const normalized: InstituteUpdateInput = {
       name: name.trim(),
-      logoUrl: logoUrl || null,
+      logoUrl: logoUrl ? String(logoUrl).trim() : null,
       primaryColor: primaryColor ? String(primaryColor).trim() : '#7655C9',
       address: address ? String(address).trim() : null,
       telephone: telephone ? String(telephone).trim() : null,
@@ -95,7 +95,7 @@ export class InstituteService {
       signatoryName: signatoryName ? String(signatoryName).trim() : null,
       signatoryTitle: signatoryTitle ? String(signatoryTitle).trim() : null,
       motto: motto ? String(motto).trim() : null,
-      activeAcademicYearId: activeAcademicYearId || null,
+      activeAcademicYearId: activeAcademicYearId ? String(activeAcademicYearId).trim() : null,
     };
 
     await this.repository.upsertProfileWithAudit(normalized, actorUserId);

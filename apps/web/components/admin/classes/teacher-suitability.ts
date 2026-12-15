@@ -2,6 +2,12 @@
  * Cambridge Stage & Teacher Suitability Engine for Frontend Admin Modals
  */
 
+import {
+  checkTeacherSuitability,
+  getSubjectDiscipline,
+  resolveKeyStageFromStage,
+  STAGE_TO_KEY_STAGE,
+} from '@lpf/shared';
 import { CambridgeStage } from './types';
 
 export interface TeacherOption {
@@ -13,14 +19,17 @@ export interface TeacherOption {
   specializationCode?: string | null;
 }
 
-export const STAGE_KEY_MAP: Record<CambridgeStage, string> = {
-  PRIMARY: 'KS1_KS2',
-  LOWER_SECONDARY: 'KS3',
-  IGCSE: 'KS4',
-  ADVANCED: 'KS5',
-};
+export const STAGE_KEY_MAP: Record<string, string> = STAGE_TO_KEY_STAGE;
 
-export const STAGE_LABELS: Record<CambridgeStage, { title: string; subtitle: string; keyStage: string }> = {
+export const STAGE_LABELS: Record<
+  CambridgeStage,
+  { title: string; subtitle: string; keyStage: string }
+> = {
+  EARLY_YEARS: {
+    title: 'Cambridge Early Years',
+    subtitle: 'Ages 3–6 (EY)',
+    keyStage: 'EY',
+  },
   PRIMARY: {
     title: 'Cambridge Primary',
     subtitle: 'Years 1–6 (Ages 5–11)',
@@ -31,8 +40,18 @@ export const STAGE_LABELS: Record<CambridgeStage, { title: string; subtitle: str
     subtitle: 'Years 7–9 (Ages 11–14)',
     keyStage: 'KS3',
   },
+  UPPER_SECONDARY: {
+    title: 'Cambridge Upper Secondary / IGCSE / O Level',
+    subtitle: 'Years 10–11 (Ages 14–16)',
+    keyStage: 'KS4',
+  },
   IGCSE: {
     title: 'Cambridge Upper Secondary / IGCSE',
+    subtitle: 'Years 10–11 (Ages 14–16)',
+    keyStage: 'KS4',
+  },
+  O_LEVEL: {
+    title: 'Cambridge O Level',
     subtitle: 'Years 10–11 (Ages 14–16)',
     keyStage: 'KS4',
   },
@@ -41,22 +60,32 @@ export const STAGE_LABELS: Record<CambridgeStage, { title: string; subtitle: str
     subtitle: 'Years 12–13 (Ages 16–19)',
     keyStage: 'KS5',
   },
+  AS_LEVEL: {
+    title: 'Cambridge International AS Level',
+    subtitle: 'Year 12 (Ages 16–17)',
+    keyStage: 'KS5',
+  },
+  A_LEVEL: {
+    title: 'Cambridge International A Level',
+    subtitle: 'Years 12–13 (Ages 16–19)',
+    keyStage: 'KS5',
+  },
 };
 
 /**
- * Determine the exact Cambridge Stage of a cohort from any available signal
+ * Determine the exact Cambridge Stage key used in UI tabs ('PRIMARY' | 'LOWER_SECONDARY' | 'IGCSE' | 'ADVANCED')
  */
 export function resolveCambridgeStage(
   stage?: string | null,
   cohortName?: string | null,
   classCode?: string | null,
   yearGroup?: string | null
-): CambridgeStage {
-  const norm = (stage || '').toUpperCase().trim();
-  if (norm === 'PRIMARY' || norm === 'KS1_KS2') return 'PRIMARY';
-  if (norm === 'LOWER_SECONDARY' || norm === 'KS3') return 'LOWER_SECONDARY';
-  if (norm === 'IGCSE' || norm === 'KS4' || norm === 'UPPER_SECONDARY') return 'IGCSE';
-  if (norm === 'ADVANCED' || norm === 'KS5' || norm === 'SIXTH_FORM') return 'ADVANCED';
+): 'PRIMARY' | 'LOWER_SECONDARY' | 'IGCSE' | 'ADVANCED' {
+  const keyStage = resolveKeyStageFromStage(stage);
+  if (keyStage === 'KS1_KS2') return 'PRIMARY';
+  if (keyStage === 'KS3') return 'LOWER_SECONDARY';
+  if (keyStage === 'KS4') return 'IGCSE';
+  if (keyStage === 'KS5') return 'ADVANCED';
 
   const combined = `${cohortName || ''} ${classCode || ''} ${yearGroup || ''}`.toUpperCase();
   if (
@@ -107,16 +136,7 @@ export function resolveCambridgeStage(
 }
 
 export function getDiscipline(name: string): string {
-  const s = name.toLowerCase();
-  if (s.includes('comput') || s.includes('robot') || s.includes('technology') || s.includes('ai')) return 'Computing & ICT';
-  if (s.includes('math') || s.includes('algebra') || s.includes('calculus') || s.includes('mechanics') || s.includes('statistic')) return 'Mathematics';
-  if (s.includes('physic') || s.includes('chemist')) return 'Physical Sciences';
-  if (s.includes('biolog') || s.includes('medical') || s.includes('life science')) return 'Biological Sciences';
-  if (s.includes('science')) return 'General Science';
-  if (s.includes('english') || s.includes('language') || s.includes('literature') || s.includes('french') || s.includes('spanish') || s.includes('sinhala') || s.includes('tamil')) return 'Languages & Literature';
-  if (s.includes('business') || s.includes('econom') || s.includes('account') || s.includes('commerce')) return 'Business & Commerce';
-  if (s.includes('global') || s.includes('history') || s.includes('geography') || s.includes('humanities')) return 'Humanities';
-  return 'General Academic';
+  return getSubjectDiscipline(name);
 }
 
 export function checkSuitability(
@@ -124,6 +144,21 @@ export function checkSuitability(
   targetSubjectName: string,
   targetSubjectId?: string
 ): { isSuitable: boolean; isExact: boolean; badgeText: string; badgeColor: string; reason?: string } {
+  const res = checkTeacherSuitability(
+    {
+      id: teacher.id,
+      name: teacher.name,
+      email: teacher.email,
+      specialization_subject_id: teacher.specializationSubjectId,
+      spec_name: teacher.specializationName,
+      spec_code: teacher.specializationCode,
+    },
+    {
+      id: targetSubjectId || '',
+      name: targetSubjectName,
+    }
+  );
+
   if (!teacher.specializationSubjectId || !teacher.specializationName) {
     return {
       isSuitable: true,
@@ -133,7 +168,7 @@ export function checkSuitability(
     };
   }
 
-  if (targetSubjectId && teacher.specializationSubjectId === targetSubjectId) {
+  if (res.isExactMatch) {
     return {
       isSuitable: true,
       isExact: true,
@@ -142,20 +177,11 @@ export function checkSuitability(
     };
   }
 
-  const specDisc = getDiscipline(teacher.specializationName);
-  const targetDisc = getDiscipline(targetSubjectName);
-
-  if (
-    specDisc === targetDisc ||
-    (specDisc === 'General Science' && (targetDisc === 'Physical Sciences' || targetDisc === 'Biological Sciences')) ||
-    (targetDisc === 'General Science' && (specDisc === 'Physical Sciences' || specDisc === 'Biological Sciences')) ||
-    (specDisc === 'Computing & ICT' && targetDisc === 'Mathematics') ||
-    (specDisc === 'Mathematics' && targetDisc === 'Computing & ICT')
-  ) {
+  if (res.isSuitable) {
     return {
       isSuitable: true,
       isExact: false,
-      badgeText: `Qualified (${specDisc})`,
+      badgeText: `Qualified (${res.discipline})`,
       badgeColor: 'bg-blue-50 text-blue-800 border-blue-200',
     };
   }
@@ -165,7 +191,7 @@ export function checkSuitability(
     isExact: false,
     badgeText: `Specializes in ${teacher.specializationName} (Unsuitable)`,
     badgeColor: 'bg-rose-50 text-rose-800 border-rose-200',
-    reason: `Teacher ${teacher.name} specializes in "${teacher.specializationName}" and is not qualified to teach "${targetSubjectName}".`,
+    reason: res.reason,
   };
 }
 

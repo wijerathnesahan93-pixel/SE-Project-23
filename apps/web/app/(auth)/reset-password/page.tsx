@@ -3,27 +3,88 @@
 import React, { Suspense, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Lock, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  Lock,
+  Mail,
+  CheckCircle2,
+  AlertCircle,
+  Eye,
+  EyeOff,
+  RotateCw,
+} from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [token, setToken] = useState('');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const qToken = searchParams.get('token');
-    if (qToken) setToken(qToken);
+    const qEmail = searchParams.get('email');
+    if (qEmail) setEmail(qEmail);
   }, [searchParams]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const handleResendCode = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      setError('Please enter your email address first to resend the code.');
+      return;
+    }
+
+    setResending(true);
+    setError(null);
+    setInfoMsg(null);
+    try {
+      const res = await fetchAPI<{ message: string }>('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      if (res.success && res.data) {
+        setInfoMsg(res.data.message);
+        setResendCooldown(30);
+      } else {
+        setError(res.error?.message || 'Unable to resend verification code.');
+      }
+    } catch {
+      setError('Network error resending verification code.');
+    } finally {
+      setResending(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMsg(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanCode = code.trim();
+
+    if (!cleanEmail) {
+      setError('Please enter your registered email address.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Please enter the 6-digit verification code sent to your Gmail.');
+      return;
+    }
     if (newPassword.length < 8) {
       setError('New password must be at least 8 characters long.');
       return;
@@ -37,7 +98,11 @@ function ResetPasswordForm() {
     try {
       const res = await fetchAPI<{ message: string }>('/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ token: token.trim(), newPassword }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          code: cleanCode,
+          newPassword,
+        }),
       });
       if (res.success && res.data) {
         setSuccessMsg(res.data.message);
@@ -60,8 +125,8 @@ function ResetPasswordForm() {
             <Lock size={20} />
           </div>
           <div>
-            <h1 className="text-lg font-extrabold text-[#24212D]">Set New Password</h1>
-            <p className="text-xs text-[#777386]">Complete your account recovery</p>
+            <h1 className="text-lg font-extrabold text-[#24212D]">Verify Code & Reset Password</h1>
+            <p className="text-xs text-[#777386]">Enter the 6-digit OTP sent to your Gmail</p>
           </div>
         </div>
 
@@ -69,6 +134,13 @@ function ResetPasswordForm() {
           <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
             <AlertCircle size={15} className="shrink-0 mt-0.5" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {infoMsg && !successMsg && (
+          <div className="p-3 rounded-xl bg-[#F0EBFA] border border-[#D9CDF3] text-[#5436A3] text-xs font-semibold flex items-start gap-2">
+            <Mail size={15} className="shrink-0 mt-0.5" />
+            <span>{infoMsg}</span>
           </div>
         )}
 
@@ -81,14 +153,54 @@ function ResetPasswordForm() {
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
-            <label className="block text-xs font-bold text-[#24212D] mb-1">Recovery Token</label>
+            <label className="block text-xs font-bold text-[#24212D] mb-1">Email Address</label>
+            <div className="relative">
+              <Mail
+                size={15}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#777386]"
+              />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@gmail.com"
+                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#EAE7F0] bg-[#F7F6FA] text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-[#24212D]">
+                6-Digit Verification Code
+              </label>
+              <button
+                type="button"
+                onClick={handleResendCode}
+                disabled={resending || resendCooldown > 0 || Boolean(successMsg)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#7655C9] hover:underline disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <RotateCw size={11} className={resending ? 'animate-spin' : ''} />
+                <span>
+                  {resendCooldown > 0
+                    ? `Resend in ${resendCooldown}s`
+                    : resending
+                      ? 'Sending...'
+                      : 'Resend Code'}
+                </span>
+              </button>
+            </div>
             <input
               type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
               required
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste recovery token..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE7F0] bg-[#F7F6FA] text-xs font-mono text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9]"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="000000"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE7F0] bg-[#F7F6FA] text-center text-base font-mono font-bold tracking-[0.4em] text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9]"
             />
           </div>
 
@@ -96,15 +208,25 @@ function ResetPasswordForm() {
             <label className="block text-xs font-bold text-[#24212D] mb-1">
               New Password (min. 8 characters)
             </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Enter new password"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE7F0] bg-[#F7F6FA] text-xs text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9]"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+                className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#EAE7F0] bg-[#F7F6FA] text-xs text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777386] hover:text-[#24212D] cursor-pointer"
+              >
+                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </div>
           </div>
 
           <div>
@@ -112,7 +234,7 @@ function ResetPasswordForm() {
               Confirm New Password
             </label>
             <input
-              type="password"
+              type={showPassword ? 'text' : 'password'}
               required
               minLength={8}
               value={confirmPassword}
@@ -127,17 +249,23 @@ function ResetPasswordForm() {
             disabled={loading || Boolean(successMsg)}
             className="w-full py-2.5 rounded-xl bg-[#7655C9] hover:bg-[#6344B5] text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-60"
           >
-            {loading ? 'Updating Password...' : 'Reset Password'}
+            {loading ? 'Updating Password...' : 'Verify Code & Reset Password'}
           </button>
         </form>
 
-        <div className="pt-2 border-t border-[#EAE7F0]">
+        <div className="pt-2 border-t border-[#EAE7F0] flex items-center justify-between text-xs">
           <Link
             href="/login"
-            className="text-xs text-[#7655C9] font-bold hover:underline inline-flex items-center gap-1.5"
+            className="text-[#7655C9] font-bold hover:underline inline-flex items-center gap-1.5"
           >
             <ArrowLeft size={14} />
             <span>Back to Sign In</span>
+          </Link>
+          <Link
+            href="/forgot-password"
+            className="text-[#777386] hover:text-[#24212D] font-medium"
+          >
+            Change email
           </Link>
         </div>
       </div>

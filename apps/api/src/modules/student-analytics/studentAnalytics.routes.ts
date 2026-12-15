@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { USER_ROLES } from '@lpf/shared';
 import { requireAuth, requireRole } from '../../middleware/auth.middleware';
+import { validateRequest } from '../../middleware/validate.middleware';
 import { studentAnalyticsController } from './studentAnalytics.controller';
+import { releaseTermReportsBodySchema } from './studentAnalytics.schema';
 
 export const studentAnalyticsModuleRouter = Router();
 
@@ -24,6 +26,7 @@ studentAnalyticsModuleRouter.get('/reports/pdf', studentAnalyticsController.down
 studentAnalyticsModuleRouter.post(
   '/reports/release',
   requireRole([USER_ROLES.ADMIN]),
+  validateRequest(releaseTermReportsBodySchema),
   studentAnalyticsController.releaseTermReports
 );
 studentAnalyticsModuleRouter.get(

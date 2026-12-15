@@ -2,22 +2,19 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import type { AdminDashboardOverviewDto } from '@lpf/shared';
 import {
-  AdminSidebar,
-  AdminHeader,
+  useAdminLayout,
   KpiStatsGrid,
   AttendanceTable,
   DEFAULT_KPI_STATS,
   DEFAULT_ATTENDANCE_GROUPS,
-  DEFAULT_ADMIN_USER,
-  AdminUserProfile,
   KpiStat,
   AttendanceGroupRow,
 } from '../../../components/admin';
 import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '../../../lib/api';
-import { getStoredUser, getStoredToken, clearAuthSession } from '../../../lib/auth';
 
-function parseOverviewData(d: any) {
+function parseOverviewData(d: AdminDashboardOverviewDto) {
   let period = '2026 - Term 1';
   let badge = 'LPF Academy - Academic Year 2026 Active';
   if (d.activePeriod) {
@@ -74,7 +71,7 @@ function parseOverviewData(d: any) {
 
   let groups: AttendanceGroupRow[] = DEFAULT_ATTENDANCE_GROUPS;
   if (d.academicGroups && Array.isArray(d.academicGroups)) {
-    groups = d.academicGroups.map((g: any) => {
+    groups = d.academicGroups.map((g) => {
       const students = Number(g.studentCount || 0);
       const present = Number(g.presentCount || 0);
       const pct = students > 0 ? Math.round((present / students) * 1000) / 10 : 0;
@@ -98,53 +95,23 @@ function parseOverviewData(d: any) {
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [adminUser, setAdminUser] = useState<AdminUserProfile>(DEFAULT_ADMIN_USER);
+  const { setAcademicPeriodText } = useAdminLayout();
   // Real data states initialized with standard defaults for SSR parity, then hydrated in useEffect
-  const [academicPeriod, setAcademicPeriod] = useState<string>('2026 - Term 1');
-  const [instituteActiveBadge, setInstituteActiveBadge] = useState<string>('LPF Academy - Academic Year 2026 Active');
   const [kpiStats, setKpiStats] = useState<KpiStat[]>(DEFAULT_KPI_STATS);
   const [attendanceGroups, setAttendanceGroups] = useState<AttendanceGroupRow[]>(DEFAULT_ATTENDANCE_GROUPS);
   const [totalGroupsCount, setTotalGroupsCount] = useState<number>(0);
   const [hasData, setHasData] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Check session, route protection, and fast-load cache + background revalidation
+  // Fast-load cache + background revalidation (route protection handled by AdminLayout)
   useEffect(() => {
     let isMounted = true;
 
-    if (typeof window !== 'undefined') {
-      const token = getStoredToken();
-      const parsed = getStoredUser();
-
-      const isPreview = window.location.search.includes('preview=true');
-      if (!isPreview && (!token || parsed?.role !== 'ADMIN')) {
-        clearAuthSession();
-        router.replace('/login');
-        return;
-      }
-
-      if (parsed) {
-        const firstName = parsed.firstName || 'System';
-        const lastName = parsed.lastName || 'Administrator';
-        const initials = `${firstName[0] || 'A'}${lastName[0] || 'D'}`.toUpperCase();
-        const fullName = `${firstName} ${lastName}`.trim();
-
-        setAdminUser({
-          initials,
-          fullName,
-          roleTitle: 'System Administrator',
-          portalRole: 'Admin',
-        });
-      }
-    }
-
     // Step 1: Immediately read client memory cache for 0ms instantaneous render
-    const cached = getCachedApiResponse<any>('/admin/dashboard-overview');
+    const cached = getCachedApiResponse<AdminDashboardOverviewDto>('/admin/dashboard-overview');
     if (cached && cached.data) {
       const parsedData = parseOverviewData(cached.data);
-      setAcademicPeriod(parsedData.period);
-      setInstituteActiveBadge(parsedData.badge);
+      setAcademicPeriodText(parsedData.period);
       setKpiStats(parsedData.stats);
       setAttendanceGroups(parsedData.groups);
       setTotalGroupsCount(parsedData.groupsCount);
@@ -155,13 +122,12 @@ export default function AdminDashboardPage() {
     // Step 2: Concurrently fetch fresh live metrics from backend (Stale-While-Revalidate)
     async function loadRealMetrics() {
       try {
-        const res = await fetchAPI<any>('/admin/dashboard-overview');
+        const res = await fetchAPI<AdminDashboardOverviewDto>('/admin/dashboard-overview');
         if (!isMounted) return;
 
         if (res.success && res.data) {
           const parsedData = parseOverviewData(res.data);
-          setAcademicPeriod(parsedData.period);
-          setInstituteActiveBadge(parsedData.badge);
+          setAcademicPeriodText(parsedData.period);
           setKpiStats(parsedData.stats);
           setAttendanceGroups(parsedData.groups);
           setTotalGroupsCount(parsedData.groupsCount);
@@ -182,38 +148,9 @@ export default function AdminDashboardPage() {
     return () => {
       isMounted = false;
     };
-  }, [router]);
-
-  const handleLogout = async () => {
-    try {
-      await fetchAPI('/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore network errors on signout
-    }
-    clearAuthSession();
-    router.replace('/login');
-  };
+  }, [setAcademicPeriodText]);
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] text-[#24212D] font-sans antialiased flex w-full max-w-full overflow-x-clip">
-      {/* 1. Left Fixed Sidebar (240px) */}
-      <AdminSidebar
-        user={adminUser}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        onLogout={handleLogout}
-      />
-
-      {/* 2. Main Page Area (Offset by 240px on desktop) */}
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px] w-full max-w-full">
-        {/* Top Sticky Header (72px) */}
-        <AdminHeader
-          user={adminUser}
-          academicPeriodText={academicPeriod}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
-
-        {/* Dashboard Main Workspace */}
         <main className="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto flex flex-col gap-6 min-w-0">
           {/* Page Overview Title */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -240,7 +177,5 @@ export default function AdminDashboardPage() {
             }}
           />
         </main>
-      </div>
-    </div>
   );
 }

@@ -1,5 +1,5 @@
-import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
+import { hashPassword } from '../../lib/passwordHash';
 import {
   BadRequestError,
   ConflictError,
@@ -7,13 +7,102 @@ import {
   NotFoundError,
 } from '../../core/AppError';
 import { invalidateUserSessionsCache } from '../../middleware/auth.middleware';
+import { generateId } from '../../lib/id';
 import { UsersRepository, usersRepository } from './users.repository';
+
+export interface UsersSecurityPorts {
+  invalidateUserSessionsCache?: (userId: string) => void;
+}
+
+interface UserDbRow {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  group_name?: string | null;
+  level_name?: string | null;
+  rfid_card_uid?: string | null;
+  specialization_subject_id?: string | null;
+  specialization_name?: string | null;
+  specialization_code?: string | null;
+  teacher_subjects?: string | null;
+  linked_child_name?: string | null;
+  created_at?: string | null;
+}
+
+interface CohortDbRow {
+  id: string;
+  class_code: string;
+  name: string;
+  stream: string;
+  level_name?: string | null;
+  cambridge_stage?: string | null;
+  year_group?: string | null;
+  badge_color?: string | null;
+}
+
+interface ParentLinkDbRow {
+  link_id: string;
+  link_created_at: string;
+  parent_id: string;
+  parent_first_name: string;
+  parent_last_name: string;
+  parent_email: string;
+  student_id: string;
+  student_first_name: string;
+  student_last_name: string;
+  student_email: string;
+  academic_group_name?: string | null;
+  academic_level_name?: string | null;
+}
+
+interface ParentLinkGroupItem {
+  id: string;
+  parentId: string;
+  parentName: string;
+  parentInitials: string;
+  parentEmail: string;
+  parentPhone: string;
+  linkedStudents: Array<{
+    linkId: string;
+    studentId: string;
+    studentCode: string;
+    studentName: string;
+    studentEmail: string;
+    studentInitials: string;
+    academicGroup: string;
+  }>;
+  academicGroupDisplay: string;
+  linkStatus: string;
+  verified: boolean;
+  createdAt: string;
+}
+
+interface CandidateParentDto {
+  id: string;
+  userCode: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+}
+
+interface CandidateStudentDto extends CandidateParentDto {
+  academicGroup: string;
+}
 
 /**
  * Business Logic Layer for Admin User Governance & Parent-Student Relationship Links.
  */
 export class UsersService {
-  constructor(private readonly repository: UsersRepository) {}
+  constructor(
+    private readonly repository: UsersRepository,
+    private readonly securityPorts: UsersSecurityPorts = {
+      invalidateUserSessionsCache,
+    }
+  ) {}
 
   private aggregateStats(rows: Array<{ role: string; is_active: boolean; count: number }>) {
     const stats = {
@@ -35,7 +124,7 @@ export class UsersService {
     return stats;
   }
 
-  private mapUserRow(u: any, includeInitFields = false) {
+  private mapUserRow(u: UserDbRow, includeInitFields = false) {
     const rolePrefix =
       u.role === 'STUDENT' ? 'ST' : u.role === 'TEACHER' ? 'T' : u.role === 'PARENT' ? 'P' : 'ADM';
 
@@ -106,8 +195,8 @@ export class UsersService {
   async getUsersInitData() {
     const raw = await this.repository.fetchUsersInitData();
     const stats = this.aggregateStats(raw.stats);
-    const users = raw.users.map((u: any) => this.mapUserRow(u, true));
-    const cohorts = raw.cohorts.map((grp: any, idx: number) => ({
+    const users = (raw.users as UserDbRow[]).map((u) => this.mapUserRow(u, true));
+    const cohorts = (raw.cohorts as CohortDbRow[]).map((grp, idx: number) => ({
       id: grp.id,
       classCode: grp.class_code,
       name: grp.name,
@@ -144,7 +233,7 @@ export class UsersService {
     });
 
     const stats = this.aggregateStats(raw.stats);
-    const users = raw.users.map((u: any) => this.mapUserRow(u, false));
+    const users = (raw.users as UserDbRow[]).map((u) => this.mapUserRow(u, false));
 
     return {
       users,
@@ -153,19 +242,18 @@ export class UsersService {
     };
   }
 
-  async createUser(body: Record<string, any>, actorUserId: string) {
-    const {
-      firstName,
-      lastName,
-      email,
-      role,
-      password,
-      allocationPrimary,
-      allocationSecondary,
-      classId,
-      subjectId,
-      linkedStudentId,
-    } = body;
+  async createUser(body: Record<string, unknown>, actorUserId: string) {
+    const firstName = body.firstName as string | undefined;
+    const lastName = body.lastName as string | undefined;
+    const email = body.email as string | undefined;
+    const role = body.role as string | undefined;
+    const password = body.password as string | undefined;
+    const allocationPrimary = body.allocationPrimary as string | undefined;
+    const allocationSecondary = body.allocationSecondary as string | undefined;
+    const classId = body.classId as string | undefined;
+    const subjectId = body.subjectId as string | undefined;
+    const linkedStudentId = body.linkedStudentId as string | undefined;
+    const specializationSubjectId = body.specializationSubjectId as string | undefined;
 
     if (!firstName || !lastName || !email || !role) {
       throw new BadRequestError(
@@ -191,11 +279,17 @@ export class UsersService {
       );
     }
 
+    if (password !== undefined && String(password).trim().length > 0 && String(password).trim().length < 8) {
+      throw new BadRequestError(
+        'Password must be at least 8 characters long.',
+        'WEAK_PASSWORD'
+      );
+    }
     const rawPassword =
-      password && String(password).trim().length >= 6
+      password && String(password).trim().length >= 8
         ? String(password)
-        : `LPF@${crypto.randomBytes(4).toString('hex')}!2026`;
-    const passwordHash = await bcrypt.hash(rawPassword, 10);
+        : `LPF@${crypto.randomBytes(6).toString('hex')}!2026`;
+    const passwordHash = await hashPassword(rawPassword);
     const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
     let qrToken = '';
@@ -208,7 +302,7 @@ export class UsersService {
         }
       }
       if (!qrToken) {
-        const randNum = Math.floor(1000 + Math.random() * 9000);
+        const randNum = crypto.randomInt(1000, 10000);
         const randSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
         qrToken = `QR-2026-ST-${randNum}-${randSuffix}`;
       }
@@ -221,7 +315,7 @@ export class UsersService {
       firstName: String(firstName).trim(),
       lastName: String(lastName).trim(),
       role,
-      subjectId,
+      subjectId: specializationSubjectId || subjectId,
       qrToken,
       classId,
       linkedStudentId,
@@ -249,16 +343,14 @@ export class UsersService {
     };
   }
 
-  async updateUser(id: string, body: Record<string, any>, actorUserId: string) {
-    const {
-      firstName,
-      lastName,
-      email,
-      role,
-      allocationPrimary,
-      allocationSecondary,
-      specializationSubjectId,
-    } = body;
+  async updateUser(id: string, body: Record<string, unknown>, actorUserId: string) {
+    const firstName = body.firstName as string | undefined;
+    const lastName = body.lastName as string | undefined;
+    const email = body.email as string | undefined;
+    const role = body.role as string | undefined;
+    const allocationPrimary = body.allocationPrimary as string | undefined;
+    const allocationSecondary = body.allocationSecondary as string | undefined;
+    const specializationSubjectId = body.specializationSubjectId as string | null | undefined;
 
     const existing = await this.repository.findUserById(id);
     if (!existing) {
@@ -286,7 +378,7 @@ export class UsersService {
 
     const nextRole = role ? String(role).toUpperCase() : existing.role;
     if (nextRole !== existing.role) {
-      invalidateUserSessionsCache(String(id));
+      (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
     }
 
     await this.repository.updateUserWithAudit({
@@ -295,7 +387,10 @@ export class UsersService {
       lastName,
       cleanEmail,
       role: nextRole,
-      specializationSubjectId,
+      specializationSubjectId:
+        specializationSubjectId === undefined
+          ? undefined
+          : specializationSubjectId || null,
       actorUserId,
     });
 
@@ -326,7 +421,7 @@ export class UsersService {
 
     const newStatus = !existing.is_active;
     if (!newStatus) {
-      invalidateUserSessionsCache(String(id));
+      (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
     }
 
     await this.repository.toggleUserStatusWithAudit({
@@ -343,7 +438,7 @@ export class UsersService {
     };
   }
 
-  async deleteUser(id: string, actorUserId = 'usr_admin_01') {
+  async deleteUser(id: string, actorUserId: string) {
     if (id === 'usr_admin_01') {
       throw new ForbiddenError(
         'Primary System Administrator cannot be deleted.',
@@ -363,7 +458,7 @@ export class UsersService {
       );
     }
 
-    invalidateUserSessionsCache(String(id));
+    (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
     await this.repository.deleteUserWithAudit(id, existing.email, actorUserId);
 
     return { message: 'User account permanently deleted from database.' };
@@ -371,9 +466,9 @@ export class UsersService {
 
   async getParentStudentLinks() {
     const raw = await this.repository.fetchParentStudentLinksData();
-    const parentMap = new Map<string, any>();
+    const parentMap = new Map<string, ParentLinkGroupItem>();
 
-    raw.links.forEach((r: any) => {
+    (raw.links as ParentLinkDbRow[]).forEach((r) => {
       const pId = r.parent_id;
       if (!parentMap.has(pId)) {
         const pName = `${r.parent_first_name} ${r.parent_last_name}`;
@@ -390,14 +485,14 @@ export class UsersService {
           parentPhone: '+94 77 123 4567',
           linkedStudents: [],
           academicGroupDisplay:
-            r.academic_group_name || r.academic_level_name || 'Year 10-A Cambridge IGCSE',
+            r.academic_group_name || r.academic_level_name || 'Assigned Cohort',
           linkStatus: 'Verified Link',
           verified: true,
           createdAt: r.link_created_at,
         });
       }
 
-      const pObj = parentMap.get(pId);
+      const pObj = parentMap.get(pId)!;
       const sName = `${r.student_first_name} ${r.student_last_name}`;
       const sParts = sName.split(' ');
       const sInitials = ((sParts[0]?.[0] || 'S') + (sParts[1]?.[0] || '')).toUpperCase();
@@ -415,8 +510,8 @@ export class UsersService {
       }
     });
 
-    const candidateParents: any[] = [];
-    const candidateStudents: any[] = [];
+    const candidateParents: CandidateParentDto[] = [];
+    const candidateStudents: CandidateStudentDto[] = [];
 
     for (const u of raw.candidates) {
       if (u.role === 'PARENT') {
@@ -445,22 +540,24 @@ export class UsersService {
       relationships: Array.from(parentMap.values()),
       candidateParents,
       candidateStudents,
-      availableGroups: raw.groups.map((g: any) => g.name).filter(Boolean),
+      availableGroups: (raw.groups as Array<{ name: string }>).map((g) => g.name).filter(Boolean),
     };
   }
 
-  async createParentStudentLink(body: Record<string, any>) {
+  async createParentStudentLink(body: Record<string, unknown>) {
     const { parentId, parentName, parentEmail, studentIds } = body;
-    let actualParentId = parentId;
+    let actualParentId = parentId ? String(parentId) : '';
 
-    if (!actualParentId || String(actualParentId).startsWith('parent_manual_')) {
-      actualParentId = `usr_p_${Date.now()}`;
+    if (!actualParentId || actualParentId.startsWith('parent_manual_')) {
+      actualParentId = generateId('usr_p');
       const nameParts = String(parentName || 'Parent User').split(' ');
       const fName = nameParts[0] || 'Parent';
       const lName = nameParts.slice(1).join(' ') || 'User';
       const email =
-        parentEmail || `${fName.toLowerCase()}.${lName.toLowerCase() || 'parent'}@gmail.com`;
-      const tempHash = await bcrypt.hash('Parent@LPF2026!', 10);
+        typeof parentEmail === 'string' && parentEmail.trim()
+          ? parentEmail.trim()
+          : `${fName.toLowerCase()}.${lName.toLowerCase() || 'parent'}@gmail.com`;
+      const tempHash = await hashPassword('Parent@LPF2026!');
 
       actualParentId = await this.repository.createManualParent(
         actualParentId,
@@ -472,7 +569,7 @@ export class UsersService {
     }
 
     const studentsToLink: string[] = Array.isArray(studentIds)
-      ? [...studentIds].filter(Boolean)
+      ? studentIds.map(String).filter(Boolean)
       : [];
     await this.repository.linkStudentsToParent(actualParentId, studentsToLink);
 
@@ -482,7 +579,7 @@ export class UsersService {
     };
   }
 
-  async updateParentStudentLink(parentId: string, body: Record<string, any>) {
+  async updateParentStudentLink(parentId: string, body: Record<string, unknown>) {
     const { unlinkStudentId, addStudentId, addStudentIds } = body;
 
     if (unlinkStudentId) {

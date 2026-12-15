@@ -23,6 +23,16 @@ export const TOPIC_PERFORMANCE_CATEGORIES = {
   VERY_GOOD: 'Very Good',
 } as const;
 
+export const NOTIFICATION_TYPES = [
+  'ASSIGNMENT',
+  'RESULT',
+  'ATTENDANCE',
+  'REPORT',
+  'ANNOUNCEMENT',
+] as const;
+
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
 export type TopicPerformanceCategory =
   (typeof TOPIC_PERFORMANCE_CATEGORIES)[keyof typeof TOPIC_PERFORMANCE_CATEGORIES];
 

@@ -5,12 +5,22 @@ import {
   NotificationType,
 } from './notifications.repository';
 
+interface NotificationRow {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  link_url: string | null;
+  is_read: boolean;
+  created_at: Date | string;
+}
+
 export class NotificationsService {
   constructor(private readonly repository: NotificationsRepository) {}
 
   async getMyNotifications(userId: string) {
-    const rows = await this.repository.findUserNotifications(userId);
-    const notifications = rows.map((row: any) => ({
+    const rows = (await this.repository.findUserNotifications(userId)) as NotificationRow[];
+    const notifications = rows.map((row) => ({
       id: row.id,
       title: row.title,
       message: row.message,
@@ -96,7 +106,9 @@ export class NotificationsService {
         createdBy: params.teacherId,
         recipientIds,
       });
-    } catch {}
+    } catch (err) {
+      console.error('[NotificationsService] notifyAssignmentPublished error:', err);
+    }
   }
 
   async notifySubmissionReceived(params: {
@@ -116,7 +128,9 @@ export class NotificationsService {
         createdBy: params.studentId,
         recipientIds: [teacherId],
       });
-    } catch {}
+    } catch (err) {
+      console.error('[NotificationsService] notifySubmissionReceived error:', err);
+    }
   }
 
   async notifyResultAvailable(params: {
@@ -135,7 +149,9 @@ export class NotificationsService {
         createdBy: params.actorId,
         recipientIds,
       });
-    } catch {}
+    } catch (err) {
+      console.error('[NotificationsService] notifyResultAvailable error:', err);
+    }
   }
 
   async notifyAttendanceRecorded(params: {
@@ -154,7 +170,9 @@ export class NotificationsService {
         createdBy: params.actorId,
         recipientIds,
       });
-    } catch {}
+    } catch (err) {
+      console.error('[NotificationsService] notifyAttendanceRecorded error:', err);
+    }
   }
 
   async notifyTermReportsReleased(params: {
@@ -163,20 +181,67 @@ export class NotificationsService {
     termId: string;
   }) {
     try {
-      const allRecipients: string[] = [];
-      for (const sid of params.studentIds) {
-        const ids = await this.repository.findStudentAndParents(sid);
-        allRecipients.push(...ids);
-      }
+      const allRecipients =
+        typeof this.repository.findStudentsAndParentsBatch === 'function'
+          ? await this.repository.findStudentsAndParentsBatch(params.studentIds)
+          : (
+              await Promise.all(
+                params.studentIds.map((sid) => this.repository.findStudentAndParents(sid))
+              )
+            ).flat();
       await this.repository.createNotificationWithRecipients({
         title: 'Official Term Academic Report Released',
         message: 'Your certified Term Academic Report is now ready to view and download.',
         type: 'REPORT',
         linkUrl: '/student/reports',
         createdBy: params.adminId,
-        recipientIds: allRecipients,
+        recipientIds: Array.from(new Set(allRecipients)),
       });
-    } catch {}
+    } catch (err) {
+      console.error('[NotificationsService] notifyTermReportsReleased error:', err);
+    }
+  }
+
+  async notifyRemedialAssigned(params: {
+    teacherId: string;
+    subjectId: string;
+    academicGroupId: string;
+    studentIds?: string[];
+    title: string;
+  }) {
+    try {
+      let recipientIds: string[] = [];
+      if (Array.isArray(params.studentIds) && params.studentIds.length > 0) {
+        recipientIds =
+          typeof this.repository.findStudentsAndParentsBatch === 'function'
+            ? await this.repository.findStudentsAndParentsBatch(params.studentIds)
+            : Array.from(
+                new Set(
+                  (
+                    await Promise.all(
+                      params.studentIds.map((sid) => this.repository.findStudentAndParents(sid))
+                    )
+                  ).flat()
+                )
+              );
+      } else {
+        recipientIds = await this.repository.findStudentsAndParentsForGroupSubject(
+          params.academicGroupId,
+          params.subjectId
+        );
+      }
+
+      await this.repository.createNotificationWithRecipients({
+        title: `Remedial Practice Assigned: ${params.title}`,
+        message: `Targeted topic reinforcement "${params.title}" has been assigned.`,
+        type: 'ASSIGNMENT',
+        linkUrl: '/student/assignments',
+        createdBy: params.teacherId,
+        recipientIds,
+      });
+    } catch (err) {
+      console.error('[NotificationsService] notifyRemedialAssigned error:', err);
+    }
   }
 }
 

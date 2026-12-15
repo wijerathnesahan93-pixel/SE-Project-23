@@ -1,10 +1,6 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { AdminHeader } from '@/components/admin/AdminHeader';
-import { AdminSidebar } from '@/components/admin/AdminSidebar';
-import { AdminUserProfile } from '@/components/admin/types';
 import {
   InstituteProfile,
   AcademicYearOption,
@@ -13,22 +9,11 @@ import {
   InstituteSignatoryCard,
 } from '@/components/admin/institute';
 import { fetchAPI } from '@/lib/api';
-import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
-import { Save, CheckCircle2, AlertCircle, Building, Loader2 } from 'lucide-react';
+import { Save, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { useInstitute } from '@/context/InstituteContext';
 
 export default function InstituteProfilePage() {
-  const router = useRouter();
   const { updateInstituteBranding } = useInstitute();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  // Admin user state for header
-  const [adminUser, setAdminUser] = useState<AdminUserProfile>({
-    initials: 'AD',
-    fullName: 'A. Dharmasiri',
-    roleTitle: 'System Administrator',
-    portalRole: 'Admin',
-  });
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -90,7 +75,7 @@ export default function InstituteProfilePage() {
           setAcademicYears(res.data.academicYears);
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to load institute profile:', err);
       showFeedback('Failed to load institute profile from server.', 'error');
     } finally {
@@ -99,44 +84,8 @@ export default function InstituteProfilePage() {
   };
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const token = getStoredToken();
-      const parsed = getStoredUser();
-      const isPreview = window.location.search.includes('preview=true');
-
-      if (!isPreview && (!token || parsed?.role !== 'ADMIN')) {
-        clearAuthSession();
-        router.replace('/login');
-        return;
-      }
-
-      if (parsed) {
-        const firstName = parsed.firstName || 'System';
-        const lastName = parsed.lastName || 'Administrator';
-        const initials = `${firstName[0] || 'A'}${lastName[0] || 'D'}`.toUpperCase();
-        const fullName = `${firstName} ${lastName}`.trim();
-
-        setAdminUser({
-          initials,
-          fullName,
-          roleTitle: 'System Administrator',
-          portalRole: 'Admin',
-        });
-      }
-    }
-
     loadData();
   }, []);
-
-  const handleLogout = async () => {
-    try {
-      await fetchAPI('/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore network errors on signout
-    }
-    clearAuthSession();
-    router.replace('/login');
-  };
 
   const handleFieldChange = (field: keyof InstituteProfile, value: string) => {
     setProfile((prev) => {
@@ -168,7 +117,7 @@ export default function InstituteProfilePage() {
 
     try {
       setSaving(true);
-      const res = await fetchAPI<any>('/admin/institute-profile', {
+      const res = await fetchAPI<unknown>('/admin/institute-profile', {
         method: 'PUT',
         body: JSON.stringify(profile),
       });
@@ -184,30 +133,18 @@ export default function InstituteProfilePage() {
       } else {
         showFeedback(res.error?.message || 'Failed to update institute profile.', 'error');
       }
-    } catch (err: any) {
-      showFeedback(err.message || 'Error updating institute profile.', 'error');
+    } catch (err: unknown) {
+      showFeedback(
+        err instanceof Error && err.message ? err.message : 'Error updating institute profile.',
+        'error'
+      );
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-clip">
-      {/* 1. Global Navigation Sidebar */}
-      <AdminSidebar
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        activeRoute="/admin/institute-profile"
-        onLogout={handleLogout}
-      />
-
-      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0">
-        {/* 2. Global Header */}
-        <AdminHeader
-          user={adminUser}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
-
+    <>
         {/* Transient Feedback Banner */}
         {feedbackMessage && (
           <div className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-4 duration-200">
@@ -290,7 +227,6 @@ export default function InstituteProfilePage() {
             </div>
           </form>
         </main>
-      </div>
-    </div>
+    </>
   );
 }

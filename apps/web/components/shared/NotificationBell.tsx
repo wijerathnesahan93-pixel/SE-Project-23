@@ -2,17 +2,8 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Bell, CheckCheck, Send, Plus, X } from 'lucide-react';
+import { BroadcastAudience, NotificationSummaryDto } from '@lpf/shared';
 import { fetchAPI } from '@/lib/api';
-
-interface NotificationItem {
-  id: string;
-  title: string;
-  message: string;
-  type: string;
-  linkUrl?: string | null;
-  isRead: boolean;
-  createdAt: string;
-}
 
 interface NotificationBellProps {
   allowBroadcast?: boolean;
@@ -20,19 +11,19 @@ interface NotificationBellProps {
 
 export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadcast = false }) => {
   const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationSummaryDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showCompose, setShowCompose] = useState(false);
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
-  const [audience, setAudience] = useState<'ALL' | 'STUDENTS' | 'TEACHERS' | 'PARENTS'>('ALL');
+  const [audience, setAudience] = useState<BroadcastAudience>('ALL');
   const [sending, setSending] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const loadNotifications = useCallback(async () => {
     try {
-      const res = await fetchAPI<{ unreadCount: number; notifications: NotificationItem[] }>(
+      const res = await fetchAPI<{ unreadCount: number; notifications: NotificationSummaryDto[] }>(
         '/notifications',
         { cache: 'no-store' }
       );
@@ -40,7 +31,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
         setNotifications(res.data.notifications || []);
         setUnreadCount(res.data.unreadCount || 0);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[NotificationBell] Failed to load notifications:', err);
+    }
   }, []);
 
   useEffect(() => {
@@ -74,7 +67,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
         );
         setUnreadCount((prev) => Math.max(0, prev - 1));
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[NotificationBell] Failed to mark notification as read:', err);
+    }
   };
 
   const handleBroadcast = async (e: React.FormEvent) => {
@@ -88,16 +83,17 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
         body: JSON.stringify({ title, message, audience, type: 'ANNOUNCEMENT' }),
       });
       if (res.success) {
-        setStatusMsg(res.data?.message || 'Announcement sent.');
+        setStatusMsg({ text: res.data?.message || 'Announcement sent.', type: 'success' });
         setTitle('');
         setMessage('');
         setShowCompose(false);
         loadNotifications();
       } else {
-        setStatusMsg(res.error?.message || 'Failed to send announcement.');
+        setStatusMsg({ text: res.error?.message || 'Failed to send announcement.', type: 'error' });
       }
-    } catch {
-      setStatusMsg('Network error sending announcement.');
+    } catch (err) {
+      console.error('[NotificationBell] Network error sending announcement:', err);
+      setStatusMsg({ text: 'Network error sending announcement.', type: 'error' });
     } finally {
       setSending(false);
     }
@@ -160,8 +156,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
           </div>
 
           {statusMsg && (
-            <div className="px-4 py-2 bg-emerald-50 text-emerald-700 text-[11px] font-semibold border-b border-emerald-100">
-              {statusMsg}
+            <div
+              className={`px-4 py-2 text-[11px] font-semibold border-b ${
+                statusMsg.type === 'error'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-100'
+              }`}
+            >
+              {statusMsg.text}
             </div>
           )}
 
@@ -171,7 +173,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
                 <span className="text-[11px] font-bold text-[#24212D]">Broadcast Academy Notice</span>
                 <select
                   value={audience}
-                  onChange={(e) => setAudience(e.target.value as any)}
+                  onChange={(e) => setAudience(e.target.value as BroadcastAudience)}
                   className="text-[11px] font-semibold border border-[#EAE7F0] rounded-lg px-2 py-1 bg-white text-[#24212D]"
                 >
                   <option value="ALL">All Portals</option>

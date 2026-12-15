@@ -7,20 +7,29 @@ import { CreateClassPayload, CambridgeStage } from './types';
 interface CreateClassModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (payload: CreateClassPayload) => void;
+  onSubmit: (payload: CreateClassPayload) => void | boolean | Promise<void | boolean>;
 }
 
-const STAGE_YEARS: Record<CambridgeStage, string[]> = {
+const STAGE_YEARS: Record<string, string[]> = {
   PRIMARY: ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5', 'Year 6'],
   LOWER_SECONDARY: ['Year 7', 'Year 8', 'Year 9'],
+  UPPER_SECONDARY: ['Year 10 (IGCSE / O Level)', 'Year 11 (IGCSE / O Level Final)'],
   IGCSE: ['Year 10 (IGCSE Year 1)', 'Year 11 (IGCSE Final)'],
+  O_LEVEL: ['Year 10 (O Level Year 1)', 'Year 11 (O Level Final)'],
   ADVANCED: ['Year 12 (AS Level)', 'Year 13 (A2 Level)'],
 };
 
-const STAGE_STREAMS: Record<CambridgeStage, string[]> = {
+const STAGE_STREAMS: Record<string, string[]> = {
   PRIMARY: ['General Foundation (No Stream)'],
   LOWER_SECONDARY: ['General Bridging (No Stream)'],
+  UPPER_SECONDARY: [
+    'Cambridge ICE Curriculum',
+    'Cambridge O Level Pathway',
+    'Extended Academic Stream',
+    'Core Foundation Stream',
+  ],
   IGCSE: ['Cambridge ICE Curriculum', 'Extended Academic Stream', 'Core Foundation Stream'],
+  O_LEVEL: ['Cambridge O Level Pathway', 'Extended Academic Stream', 'Core Foundation Stream'],
   ADVANCED: [
     'STEM & Physical Sciences',
     'Biological & Medical Sciences',
@@ -30,10 +39,12 @@ const STAGE_STREAMS: Record<CambridgeStage, string[]> = {
   ],
 };
 
-const STAGE_LEVEL_NAMES: Record<CambridgeStage, string> = {
+const STAGE_LEVEL_NAMES: Record<string, string> = {
   PRIMARY: 'Cambridge Primary (Years 1–6)',
   LOWER_SECONDARY: 'Cambridge Lower Secondary (Years 7–9)',
+  UPPER_SECONDARY: 'Cambridge Upper Secondary / IGCSE (Years 10–11)',
   IGCSE: 'Cambridge Upper Secondary / IGCSE (Years 10–11)',
+  O_LEVEL: 'Cambridge O Level (Years 10–11)',
   ADVANCED: 'Cambridge Advanced / Sixth Form (Years 12–13)',
 };
 
@@ -55,6 +66,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
   const [stage, setStage] = useState<CambridgeStage>('IGCSE');
   const [yearGroup, setYearGroup] = useState<string>('Year 10 (IGCSE Year 1)');
   const [stream, setStream] = useState<string>('Cambridge ICE Curriculum');
+  const [levelName, setLevelName] = useState<string>(STAGE_LEVEL_NAMES.IGCSE);
   const [name, setName] = useState('');
   const [classCode, setClassCode] = useState('');
   const [error, setError] = useState('');
@@ -66,13 +78,16 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
     const firstYear = years[0] || 'Year 1';
     setYearGroup(firstYear);
     setStream(streams[0] || 'General');
+    setLevelName(STAGE_LEVEL_NAMES[stage] || 'Cambridge Programme');
 
     const shortStage =
       stage === 'PRIMARY'
         ? 'Pri'
         : stage === 'LOWER_SECONDARY'
         ? 'LS'
-        : stage === 'IGCSE'
+        : stage === 'O_LEVEL'
+        ? 'OL'
+        : stage === 'IGCSE' || stage === 'UPPER_SECONDARY'
         ? 'IGCSE'
         : 'AL';
 
@@ -92,12 +107,14 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
     setError('');
 
     try {
-      const result: any = await onSubmit({
+      const normalizedBackendStage: CambridgeStage =
+        stage === 'IGCSE' || stage === 'O_LEVEL' ? 'UPPER_SECONDARY' : stage;
+      const result = await onSubmit({
         name: name.trim(),
         classCode: classCode.trim().toUpperCase(),
         stream,
-        levelName: STAGE_LEVEL_NAMES[stage],
-        cambridgeStage: stage,
+        levelName: levelName.trim() || STAGE_LEVEL_NAMES[stage],
+        cambridgeStage: normalizedBackendStage,
         yearGroup,
         selectedSubjectIds: [],
       });
@@ -106,8 +123,8 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
         return;
       }
       onClose();
-    } catch (err: any) {
-      setError(err?.message || 'Failed to create class cohort.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to create class cohort.');
     }
   };
 
@@ -152,7 +169,8 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                 { key: 'PRIMARY', title: 'Primary', desc: 'Years 1–6 (Ages 5–11)' },
                 { key: 'LOWER_SECONDARY', title: 'Lower Secondary', desc: 'Years 7–9 (Ages 11–14)' },
                 { key: 'IGCSE', title: 'Upper Secondary / IGCSE', desc: 'Years 10–11 (Ages 14–16)' },
-                { key: 'ADVANCED', title: 'Advanced / Sixth Form', desc: 'Years 12–13 (Ages 16–19)' },
+                { key: 'O_LEVEL', title: 'Cambridge O Level', desc: 'Years 10–11 (Syllabus A*–E)' },
+                { key: 'ADVANCED', title: 'Advanced / Sixth Form', desc: 'Years 12–13 (AS & A Level)' },
               ].map((stg) => {
                 const isSelected = stage === stg.key;
                 return (
@@ -202,13 +220,26 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({
                 onChange={(e) => setStream(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all"
               >
-                {STAGE_STREAMS[stage].map((s) => (
+                {(STAGE_STREAMS[stage] || []).map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">
+              Academic Level Label
+            </label>
+            <input
+              type="text"
+              value={levelName}
+              onChange={(e) => setLevelName(e.target.value)}
+              placeholder="e.g. Cambridge Upper Secondary / IGCSE (Years 10–11)"
+              className="w-full px-3.5 py-2 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] outline-none transition-all"
+            />
           </div>
 
           {/* Class Cohort Name & Code */}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { fetchAPI } from '@/lib/api';
 import { applyThemeVariables } from '@/lib/colorUtils';
 
@@ -151,15 +151,18 @@ export const InstituteProvider: React.FC<{ children: ReactNode }> = ({ children 
     };
   }, [fetchBranding]);
 
+  const contextValue = useMemo(
+    () => ({
+      institute,
+      isLoading,
+      refreshInstitute: fetchBranding,
+      updateInstituteBranding,
+    }),
+    [institute, isLoading, fetchBranding, updateInstituteBranding]
+  );
+
   return (
-    <InstituteContext.Provider
-      value={{
-        institute,
-        isLoading,
-        refreshInstitute: fetchBranding,
-        updateInstituteBranding,
-      }}
-    >
+    <InstituteContext.Provider value={contextValue}>
       {children}
     </InstituteContext.Provider>
   );

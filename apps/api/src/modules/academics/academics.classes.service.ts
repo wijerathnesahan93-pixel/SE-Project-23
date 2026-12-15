@@ -1,22 +1,81 @@
 import crypto from 'node:crypto';
 import {
+  normalizeCambridgeStage,
+  resolveKeyStageFromStage,
+} from '@lpf/shared';
+import {
   AppError,
   BadRequestError,
   ConflictError,
   NotFoundError,
 } from '../../core/AppError';
 import { checkTeacherSuitability } from '../../lib/teacher-suitability';
+import { generateId } from '../../lib/id';
 import {
   AcademicsClassesRepository,
   academicsClassesRepository,
 } from './academics.classes.repository';
 
-const STAGE_KEY_MAP: Record<string, string> = {
-  PRIMARY: 'KS1_KS2',
-  LOWER_SECONDARY: 'KS3',
-  IGCSE: 'KS4',
-  ADVANCED: 'KS5',
-};
+interface SubjectSuitabilityTarget {
+  id: string;
+  name: string;
+  code?: string | null;
+  key_stage?: string | null;
+  pathway?: string | null;
+}
+
+interface ClassTermRow {
+  id: string;
+  academic_group_id: string;
+  term_number: number | string;
+  term_name: string;
+  cycle_code: string;
+  date_range: string;
+  date_note: string;
+  status: string;
+  is_current_session: boolean;
+}
+
+interface ClassStudentRow {
+  id: string;
+  academic_group_id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  rfid_uid?: string | null;
+  status: string;
+}
+
+interface ClassStudentSubjectRow {
+  academic_group_id: string;
+  student_id: string;
+  subject_id: string;
+}
+
+interface ClassSubjectRow {
+  id: string;
+  academic_group_id: string;
+  name: string;
+  code: string;
+  key_stage?: string | null;
+  exam_board?: string | null;
+  pathway?: string | null;
+  assignment_id?: string | null;
+  teacher_id?: string | null;
+  teacher_name?: string | null;
+  teacher_email?: string | null;
+}
+
+interface ClassGroupRow {
+  id: string;
+  class_code: string;
+  name: string;
+  stream: string;
+  level_name?: string | null;
+  cambridge_stage?: string | null;
+  year_group?: string | null;
+  badge_color?: string | null;
+}
 
 /**
  * Business Logic Layer for Academic Groups/Classes, Class Terms, Subjects, and Teacher Assignments.
@@ -24,7 +83,10 @@ const STAGE_KEY_MAP: Record<string, string> = {
 export class AcademicsClassesService {
   constructor(private readonly repository: AcademicsClassesRepository) {}
 
-  private async assertTeacherSuitableForSubject(teacherId: string, subject: any): Promise<void> {
+  private async assertTeacherSuitableForSubject(
+    teacherId: string,
+    subject: SubjectSuitabilityTarget
+  ): Promise<void> {
     const teacher = await this.repository.findTeacherForSuitability(teacherId);
     if (!teacher) {
       throw new NotFoundError('Teacher not found or is not a registered teacher.');
@@ -61,11 +123,24 @@ export class AcademicsClassesService {
   async listClasses() {
     const raw = await this.repository.listClassesWithDetails();
 
-    const termsByGroup: Record<string, any[]> = {};
-    const studentsByGroup: Record<string, any[]> = {};
-    const subjectsByGroup: Record<string, any[]> = {};
+    const termsByGroup: Record<string, Array<Record<string, unknown>>> = {};
+    const studentsByGroup: Record<string, Array<Record<string, unknown>>> = {};
+    const subjectsByGroup: Record<string, Array<Record<string, unknown>>> = {};
+    const studentSubjectsMap = new Map<string, string[]>();
+    const subjectStudentCounts = new Map<string, number>();
 
-    raw.terms.forEach((t: any) => {
+    ((raw.studentSubjects || []) as ClassStudentSubjectRow[]).forEach((row) => {
+      const stuKey = `${row.academic_group_id}:${row.student_id}`;
+      const existing = studentSubjectsMap.get(stuKey) || [];
+      if (!existing.includes(row.subject_id)) {
+        existing.push(row.subject_id);
+        studentSubjectsMap.set(stuKey, existing);
+        const subKey = `${row.academic_group_id}:${row.subject_id}`;
+        subjectStudentCounts.set(subKey, (subjectStudentCounts.get(subKey) || 0) + 1);
+      }
+    });
+
+    (raw.terms as ClassTermRow[]).forEach((t) => {
       if (!termsByGroup[t.academic_group_id]) termsByGroup[t.academic_group_id] = [];
       termsByGroup[t.academic_group_id].push({
         id: t.id,
@@ -80,7 +155,7 @@ export class AcademicsClassesService {
     });
 
     const colors = ['purple', 'indigo', 'pink', 'blue'];
-    raw.students.forEach((s: any, sIdx: number) => {
+    (raw.students as ClassStudentRow[]).forEach((s, sIdx: number) => {
       if (!studentsByGroup[s.academic_group_id]) studentsByGroup[s.academic_group_id] = [];
       studentsByGroup[s.academic_group_id].push({
         id: s.id,
@@ -90,12 +165,13 @@ export class AcademicsClassesService {
         email: s.email,
         rfidUid: s.rfid_uid,
         status: s.status,
+        enrolledSubjectIds: studentSubjectsMap.get(`${s.academic_group_id}:${s.id}`) || [],
         initials: `${s.first_name?.[0] || ''}${s.last_name?.[0] || ''}`.toUpperCase(),
         avatarBg: colors[sIdx % colors.length] || 'purple',
       });
     });
 
-    raw.subjects.forEach((s: any) => {
+    (raw.subjects as ClassSubjectRow[]).forEach((s) => {
       if (!subjectsByGroup[s.academic_group_id]) subjectsByGroup[s.academic_group_id] = [];
       subjectsByGroup[s.academic_group_id].push({
         id: s.id,
@@ -108,10 +184,11 @@ export class AcademicsClassesService {
         teacherId: s.teacher_id,
         teacherName: s.teacher_name?.trim() ? s.teacher_name : null,
         teacherEmail: s.teacher_email || null,
+        enrolledCount: subjectStudentCounts.get(`${s.academic_group_id}:${s.id}`) || 0,
       });
     });
 
-    const cohorts = raw.groups.map((grp: any, idx: number) => {
+    const cohorts = (raw.groups as ClassGroupRow[]).map((grp, idx: number) => {
       const terms = termsByGroup[grp.id] || [];
       const students = studentsByGroup[grp.id] || [];
       const subjects = subjectsByGroup[grp.id] || [];
@@ -153,26 +230,47 @@ export class AcademicsClassesService {
       throw new BadRequestError('Class name and code are required.');
     }
 
-    const cStage = cambridgeStage || 'ADVANCED';
-    const yGroup = yearGroup || 'Year 12';
+    const rawStage = String(cambridgeStage || 'ADVANCED').trim().toUpperCase();
+    const cStage = normalizeCambridgeStage(rawStage);
+    const yGroup =
+      yearGroup ||
+      (cStage === 'EARLY_YEARS'
+        ? 'Early Years'
+        : cStage === 'PRIMARY'
+          ? 'Year 6'
+          : cStage === 'LOWER_SECONDARY'
+            ? 'Year 9'
+            : cStage === 'UPPER_SECONDARY'
+              ? 'Year 10'
+              : 'Year 12');
     const cStream =
       stream ||
-      (cStage === 'PRIMARY'
-        ? 'General Foundation'
-        : cStage === 'LOWER_SECONDARY'
-          ? 'General Bridging'
-          : cStage === 'IGCSE'
-            ? 'Cambridge ICE Curriculum'
-            : 'STEM & Physical Sciences');
+      (cStage === 'EARLY_YEARS'
+        ? 'Early Years Foundation'
+        : cStage === 'PRIMARY'
+          ? 'General Foundation'
+          : cStage === 'LOWER_SECONDARY'
+            ? 'General Bridging'
+            : rawStage === 'O_LEVEL'
+              ? 'Cambridge O Level Pathway'
+              : cStage === 'UPPER_SECONDARY'
+                ? 'Cambridge ICE Curriculum'
+                : rawStage === 'AS_LEVEL'
+                  ? 'Cambridge AS Level Pathway'
+                  : 'STEM & Physical Sciences');
     const lvlName =
       levelName ||
-      (cStage === 'PRIMARY'
-        ? 'Cambridge Primary (Years 1–6)'
-        : cStage === 'LOWER_SECONDARY'
-          ? 'Cambridge Lower Secondary (Years 7–9)'
-          : cStage === 'IGCSE'
-            ? 'Cambridge Upper Secondary / IGCSE (Years 10–11)'
-            : 'Cambridge Advanced / Sixth Form (Years 12–13)');
+      (cStage === 'EARLY_YEARS'
+        ? 'Cambridge Early Years'
+        : cStage === 'PRIMARY'
+          ? 'Cambridge Primary (Years 1–6)'
+          : cStage === 'LOWER_SECONDARY'
+            ? 'Cambridge Lower Secondary (Years 7–9)'
+            : rawStage === 'O_LEVEL'
+              ? 'Cambridge O Level (Years 10–11)'
+              : cStage === 'UPPER_SECONDARY'
+                ? 'Cambridge Upper Secondary / IGCSE (Years 10–11)'
+                : 'Cambridge Advanced / Sixth Form (Years 12–13)');
 
     const groupId = `grp_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const { nextIdx, badgeColor, initialSubjects } =
@@ -211,7 +309,7 @@ export class AcademicsClassesService {
       name: name || null,
       classCode: classCode ? String(classCode).toUpperCase() : null,
       stream: stream || null,
-      cambridgeStage: cambridgeStage || null,
+      cambridgeStage: cambridgeStage ? normalizeCambridgeStage(cambridgeStage) : null,
       yearGroup: yearGroup || null,
     });
     if (!updated) {
@@ -259,7 +357,7 @@ export class AcademicsClassesService {
       );
     }
 
-    const termId = `term_${Date.now()}`;
+    const termId = generateId('term');
     await this.repository.createClassTerm({
       termId,
       yearId,
@@ -312,27 +410,34 @@ export class AcademicsClassesService {
   }
 
   async enrolStudentInClass(classId: string, body: Record<string, any>) {
-    const { firstName, lastName, email, rfidUid } = body;
+    const { firstName, lastName, email, rfidUid, subjectIds } = body;
     if (!email || !String(email).trim()) {
       throw new BadRequestError('Student email is required.');
     }
 
-    const status = await this.repository.enrolStudentInClassTransaction({
+    const result = await this.repository.enrolStudentInClassTransaction({
       classId,
       cleanEmail: String(email).trim().toLowerCase(),
       firstName,
       lastName,
       rfidUid,
+      subjectIds: Array.isArray(subjectIds) ? subjectIds : undefined,
     });
 
-    if (status === 'NOT_FOUND_GROUP') {
+    if (result.status === 'NOT_FOUND_GROUP') {
       throw new NotFoundError('Class cohort not found.');
     }
-    if (status === 'MISSING_NAME') {
+    if (result.status === 'MISSING_NAME') {
       throw new BadRequestError('First name and last name are required for a new student.');
     }
 
-    return { message: 'Student enrolled successfully.' };
+    return {
+      message: 'Student enrolled successfully.',
+      data: {
+        id: result.studentId,
+        enrolledSubjectIds: result.enrolledSubjectIds || [],
+      },
+    };
   }
 
   async unmapStudentFromClass(classId: string, studentId: string) {
@@ -357,7 +462,7 @@ export class AcademicsClassesService {
       throw new ConflictError(`Subject code '${cleanCode}' already exists.`);
     }
 
-    const id = `sbj_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const id = generateId('sbj');
     const row = await this.repository.createSubject({
       id,
       name: String(name).trim(),
@@ -373,36 +478,23 @@ export class AcademicsClassesService {
 
   async updateSubject(id: string, body: Record<string, any>) {
     const { name, description, coverImageUrl, keyStage, examBoard } = body;
-    const fields: string[] = [];
-    const values: any[] = [];
-
-    if (name) {
-      values.push(String(name).trim());
-      fields.push(`name = $${values.length}`);
-    }
-    if (description !== undefined) {
-      values.push(description);
-      fields.push(`description = $${values.length}`);
-    }
-    if (coverImageUrl !== undefined) {
-      values.push(coverImageUrl);
-      fields.push(`cover_image_url = $${values.length}`);
-    }
-    if (keyStage) {
-      values.push(keyStage);
-      fields.push(`key_stage = $${values.length}`);
-    }
-    if (examBoard) {
-      values.push(examBoard);
-      fields.push(`exam_board = $${values.length}`);
-    }
-
-    if (fields.length === 0) {
+    if (
+      !name &&
+      description === undefined &&
+      coverImageUrl === undefined &&
+      !keyStage &&
+      !examBoard
+    ) {
       throw new BadRequestError('No fields provided to update.');
     }
 
-    values.push(id);
-    const row = await this.repository.updateSubjectFields(id, fields, values);
+    const row = await this.repository.updateSubjectFields(id, {
+      name: name ? String(name).trim() : undefined,
+      description,
+      coverImageUrl,
+      keyStage,
+      examBoard,
+    });
     if (!row) {
       throw new NotFoundError('Subject not found.');
     }
@@ -414,11 +506,21 @@ export class AcademicsClassesService {
     if (!teacherId) {
       throw new BadRequestError('teacherId is required.');
     }
+    const subject = await this.repository.findSubjectBasic(subjectId);
+    if (!subject) {
+      throw new NotFoundError('Subject not found.');
+    }
+    await this.assertTeacherSuitableForSubject(teacherId, subject);
     await this.repository.assignTeacherToSubject(subjectId, teacherId, classId);
     return { message: 'Teacher assigned to subject successfully.' };
   }
 
-  async addSubjectToClass(classId: string, subjectId?: string, teacherId?: string) {
+  async addSubjectToClass(
+    classId: string,
+    subjectId?: string,
+    teacherId?: string,
+    studentIds?: string[]
+  ) {
     if (!subjectId) {
       throw new BadRequestError('subjectId is required.');
     }
@@ -434,7 +536,7 @@ export class AcademicsClassesService {
     }
 
     if (cohort.cambridge_stage && subject.key_stage) {
-      const expectedKeyStage = STAGE_KEY_MAP[cohort.cambridge_stage];
+      const expectedKeyStage = resolveKeyStageFromStage(cohort.cambridge_stage);
       if (expectedKeyStage && subject.key_stage !== expectedKeyStage) {
         throw new BadRequestError(
           `Subject "${subject.name}" (${subject.key_stage}) does not belong to Cambridge Stage "${cohort.cambridge_stage}" (expected ${expectedKeyStage}).`,
@@ -450,9 +552,64 @@ export class AcademicsClassesService {
     const data = await this.repository.addSubjectToClassTransaction(
       classId,
       subjectId,
-      teacherId
+      teacherId,
+      Array.isArray(studentIds) ? studentIds : undefined
     );
     return { message: 'Subject added to class successfully.', data };
+  }
+
+  async updateClassSubjectStudents(classId: string, subjectId: string, studentIds: string[]) {
+    const result = await this.repository.updateClassSubjectStudentsTransaction(
+      classId,
+      subjectId,
+      studentIds
+    );
+    if (!result.found) {
+      throw new NotFoundError('Subject assignment not found for this class cohort.');
+    }
+    return {
+      message: 'Class subject student enrollments updated successfully.',
+      data: { enrolledStudentIds: result.enrolledStudentIds },
+    };
+  }
+
+  async updateClassStudentsSubjects(
+    classId: string,
+    body: {
+      studentIds: string[];
+      exactSubjectIds?: string[];
+      addSubjectIds?: string[];
+      removeSubjectIds?: string[];
+    }
+  ) {
+    if (!Array.isArray(body.studentIds) || body.studentIds.length === 0) {
+      throw new BadRequestError('Select at least one student.');
+    }
+    const hasMutation =
+      body.exactSubjectIds !== undefined ||
+      (Array.isArray(body.addSubjectIds) && body.addSubjectIds.length > 0) ||
+      (Array.isArray(body.removeSubjectIds) && body.removeSubjectIds.length > 0);
+    if (!hasMutation) {
+      throw new BadRequestError('Provide subject selections to apply.');
+    }
+
+    const result = await this.repository.updateClassStudentsSubjectsTransaction({
+      classId,
+      studentIds: body.studentIds,
+      exactSubjectIds: body.exactSubjectIds,
+      addSubjectIds: body.addSubjectIds,
+      removeSubjectIds: body.removeSubjectIds,
+    });
+    if (result.status === 'NOT_FOUND_GROUP') {
+      throw new NotFoundError('Class cohort not found.');
+    }
+    if (result.status === 'NO_VALID_STUDENTS') {
+      throw new BadRequestError('No selected students are active in this class cohort.');
+    }
+    return {
+      message: 'Student class subject selections updated successfully.',
+      data: { updatedStudentIds: result.updatedStudentIds },
+    };
   }
 
   async updateClassSubjectTeacher(classId: string, subjectId: string, teacherId?: string) {

@@ -1,16 +1,17 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import Link from 'next/link';
 import {
   Info,
-  Award,
   BarChart2,
-  CheckCircle2,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
+import {
+  CambridgeResultsSection,
+  type CambridgeQualificationResultItem,
+} from '@/components/academic/CambridgeResultsSection';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser } from '@/lib/auth';
 
 interface TopicEvidence {
   topicId: string;
@@ -51,6 +52,14 @@ interface AcademicTermInfo {
   year?: number;
 }
 
+interface StudentPerformanceResponse {
+  topicEvidence?: TopicEvidence[];
+  terms?: AcademicTermInfo[];
+  currentTerm?: AcademicTermInfo | null;
+  progressions?: SubjectProgression[];
+  cambridgeQualificationResults?: CambridgeQualificationResultItem[];
+}
+
 export default function StudentPerformancePage() {
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'WEAK'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -70,6 +79,7 @@ export default function StudentPerformancePage() {
   const [subjectProgressions, setSubjectProgressions] = useState<SubjectProgression[]>([]);
   const [academicTerms, setAcademicTerms] = useState<AcademicTermInfo[]>([]);
   const [currentTerm, setCurrentTerm] = useState<AcademicTermInfo | null>(null);
+  const [cambridgeResults, setCambridgeResults] = useState<CambridgeQualificationResultItem[]>([]);
 
   useEffect(() => {
     let isMounted = true;
@@ -84,13 +94,13 @@ export default function StudentPerformancePage() {
           fullName: `${stored.firstName || 'Student'} ${stored.lastName || ''}`.trim(),
           email: stored.email || 'student@lpf.lk',
           initials: `${(stored.firstName || 'S')[0]}${(stored.lastName || 'T')[0] || ''}`.toUpperCase(),
-          studentCode: (stored as any).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          studentCode: (stored as AuthUser & { classCode?: string }).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
 
     // Fetch real performance data
-    fetchAPI<any>('/student/performance')
+    fetchAPI<StudentPerformanceResponse>('/student/performance')
       .then((res) => {
         if (isMounted && res?.success && res?.data) {
           if (Array.isArray(res.data.topicEvidence)) {
@@ -104,6 +114,9 @@ export default function StudentPerformancePage() {
           }
           if (Array.isArray(res.data.progressions)) {
             setSubjectProgressions(res.data.progressions);
+          }
+          if (Array.isArray(res.data.cambridgeQualificationResults)) {
+            setCambridgeResults(res.data.cambridgeQualificationResults);
           }
         }
       })
@@ -449,6 +462,8 @@ export default function StudentPerformancePage() {
             </div>
           </div>
         </div>
+
+        <CambridgeResultsSection results={cambridgeResults} />
       </main>
     </>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   BookOpen,
@@ -64,14 +64,27 @@ interface FilterOption {
   code?: string;
 }
 
+interface TeacherPerformanceResponse {
+  kpis?: PerformanceKPIs;
+  topics?: TopicPerformance[];
+  filterOptions?: {
+    academicGroups?: FilterOption[];
+    subjects?: FilterOption[];
+  };
+  selectedFilters?: {
+    subjectId?: string;
+    academicGroupId?: string;
+  };
+}
+
 export default function TeacherPerformancePage() {
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
     roleTitle: 'Teacher Account',
   });
 
@@ -100,21 +113,125 @@ export default function TeacherPerformancePage() {
 
   // Interactive Student Drill-down Drawer
   const [selectedTopicForDrilldown, setSelectedTopicForDrilldown] = useState<TopicPerformance | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  // Remedial Assign Modal (SD-04)
+  const [assignTarget, setAssignTarget] = useState<{
+    topic: TopicPerformance;
+    student?: StrugglingStudent;
+  } | null>(null);
+  const [remedialTitle, setRemedialTitle] = useState('');
+  const [remedialType, setRemedialType] = useState<'ESSAY' | 'MCQ'>('ESSAY');
+  const [remedialInstructions, setRemedialInstructions] = useState('');
+  const [remedialMaxMark, setRemedialMaxMark] = useState('50');
+  const [assigning, setAssigning] = useState(false);
+
+  const openAssignModal = (topic: TopicPerformance, student?: StrugglingStudent) => {
+    setAssignTarget({ topic, student });
+    setRemedialTitle(`Remedial Practice: ${topic.name}`);
+    setRemedialType('ESSAY');
+    setRemedialInstructions(
+      student
+        ? `Targeted topic revision on ${topic.name} prepared for ${student.name} (current score ${student.score.toFixed(1)}%).`
+        : `Cohort reinforcement practice on ${topic.name} (current mastery ${topic.masteryPercentage}%).`
+    );
+    setRemedialMaxMark('50');
+  };
+
+  const handleConfirmAssignRemedial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignTarget || !selectedSubject) return;
+    const targetGroupId =
+      selectedGroup || academicGroups[0]?.id || '';
+    if (!targetGroupId) {
+      showToast('Select a specific class group first before publishing a remedial task.', 'error');
+      return;
+    }
+
+    setAssigning(true);
+    try {
+      const res = await fetchAPI<{ assignmentId?: string; message?: string }>(
+        '/teacher/performance/assign',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: remedialTitle.trim(),
+            subjectId: selectedSubject,
+            academicGroupId: targetGroupId,
+            topicId: assignTarget.topic.id,
+            topicName: assignTarget.topic.name,
+            assignmentType: remedialType,
+            instructions: remedialInstructions.trim(),
+            maxMark: Number(remedialMaxMark) || 50,
+            studentIds: assignTarget.student ? [assignTarget.student.id] : undefined,
+          }),
+        }
+      );
+      if (res.success) {
+        showToast(
+          res.data?.message ||
+            `Remedial assignment published for ${assignTarget.student ? assignTarget.student.name : assignTarget.topic.name}.`
+        );
+        setAssignTarget(null);
+      } else {
+        showToast(res.error?.message || 'Unable to assign remedial practice.', 'error');
+      }
+    } finally {
+      setAssigning(false);
+    }
+  };
+
+  const handleExportSummaryPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const params = new URLSearchParams();
+      if (selectedGroup) params.set('academicGroupId', selectedGroup);
+      if (selectedSubject) params.set('subjectId', selectedSubject);
+      if (selectedDiagnosticStatus) params.set('diagnosticStatus', selectedDiagnosticStatus);
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+
+      const res = await fetch(`/api/v1/teacher/performance/export-pdf?${params.toString()}`, {
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        showToast('Failed to export Diagnostic Summary PDF.', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Diagnostic_Summary_${new Date().toISOString().split('T')[0]}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Diagnostic Summary PDF downloaded.');
+    } catch {
+      showToast('Network error while exporting Diagnostic Summary PDF.', 'error');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   // Trigger feedback toast
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setToastMessage({ text, type });
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  const perfRequestSeqRef = useRef(0);
 
   // Fetch real performance diagnostic data
   const loadPerformanceData = async (
     isManualRefresh = false,
     subjectOverride?: string,
     groupOverride?: string,
-    statusOverride?: string
+    statusOverride?: string,
+    signal?: AbortSignal
   ) => {
+    const requestSeq = ++perfRequestSeqRef.current;
     if (isManualRefresh) setRefreshing(true);
     else setLoading(true);
 
@@ -129,7 +246,11 @@ export default function TeacherPerformancePage() {
       if (st) params.append('diagnosticStatus', st);
       if (searchQuery.trim()) params.append('search', searchQuery.trim());
 
-      const res = await fetchAPI<any>(`/teacher/performance?${params.toString()}`);
+      const res = await fetchAPI<TeacherPerformanceResponse>(
+        `/teacher/performance?${params.toString()}`,
+        signal ? { signal } : {}
+      );
+      if (signal?.aborted || requestSeq !== perfRequestSeqRef.current) return;
       if (res.success && res.data) {
         if (res.data.kpis) setKpis(res.data.kpis);
         if (res.data.topics) setTopics(res.data.topics);
@@ -148,12 +269,18 @@ export default function TeacherPerformancePage() {
         if (!selectedGroup && res.data.selectedFilters?.academicGroupId) {
           setSelectedGroup(res.data.selectedFilters.academicGroupId);
         }
+      } else if (res.error?.code !== 'ABORTED') {
+        showToast(res.error?.message || 'Unable to load performance diagnostics.', 'error');
       }
     } catch (err) {
-      console.warn('Failed to load performance diagnostics:', err);
+      if (!signal?.aborted) {
+        console.warn('Failed to load performance diagnostics:', err);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!signal?.aborted && requestSeq === perfRequestSeqRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -176,7 +303,9 @@ export default function TeacherPerformancePage() {
       }
     }
 
-    loadPerformanceData();
+    const controller = new AbortController();
+    loadPerformanceData(false, undefined, undefined, undefined, controller.signal);
+    return () => controller.abort();
   }, []);
 
   // Filter apply handler
@@ -246,9 +375,19 @@ export default function TeacherPerformancePage() {
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 max-w-[1600px] w-full mx-auto space-y-6">
         {/* Toast Alert */}
         {toastMessage && (
-          <div className="fixed bottom-6 right-6 z-50 bg-[#1E1B4B] text-white px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 border border-white/10 animate-in fade-in slide-in-from-bottom-3 duration-200">
-            <CheckCircle2 size={18} className="text-[#10B981] shrink-0" />
-            <span className="text-xs font-semibold">{toastMessage}</span>
+          <div
+            className={`fixed bottom-6 right-6 z-50 text-white px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 border animate-in fade-in slide-in-from-bottom-3 duration-200 ${
+              toastMessage.type === 'error'
+                ? 'bg-rose-950 border-rose-500/40'
+                : 'bg-[#1E1B4B] border-white/10'
+            }`}
+          >
+            {toastMessage.type === 'error' ? (
+              <AlertCircle size={18} className="text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2 size={18} className="text-[#10B981] shrink-0" />
+            )}
+            <span className="text-xs font-semibold">{toastMessage.text}</span>
             <button
               onClick={() => setToastMessage(null)}
               className="ml-2 text-white/60 hover:text-white"
@@ -271,6 +410,15 @@ export default function TeacherPerformancePage() {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+            <button
+              onClick={handleExportSummaryPdf}
+              disabled={topics.length === 0 || exportingPdf}
+              className="px-3.5 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6544B5] text-white font-bold text-xs flex items-center gap-2 shadow-sm transition-all disabled:opacity-50"
+              title="Export official diagnostic summary PDF"
+            >
+              <FileSpreadsheet size={14} />
+              <span>{exportingPdf ? 'Exporting PDF...' : 'Export Summary PDF'}</span>
+            </button>
             <button
               onClick={handleExportCSV}
               disabled={topics.length === 0}
@@ -760,11 +908,8 @@ export default function TeacherPerformancePage() {
                           </div>
 
                           <button
-                            onClick={() =>
-                              showToast(
-                                `Remedial practice notification assigned to ${std.name} for ${selectedTopicForDrilldown.name}.`
-                              )
-                            }
+                            type="button"
+                            onClick={() => openAssignModal(selectedTopicForDrilldown, std)}
                             className="px-2.5 py-1.5 rounded-lg border border-[#EAE7F0] hover:bg-[#F0EBFA] hover:text-[#7655C9] text-[#64748B] font-semibold text-xs transition-colors flex items-center gap-1"
                             title="Assign extra revision work"
                           >
@@ -779,18 +924,27 @@ export default function TeacherPerformancePage() {
               </div>
 
               {/* Drawer Footer Actions */}
-              <div className="px-6 py-4 bg-[#FAF9FD] border-t border-[#EAE7F0] flex items-center justify-between gap-3">
+              <div className="px-6 py-4 bg-[#FAF9FD] border-t border-[#EAE7F0] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={exportingPdf}
+                    onClick={handleExportSummaryPdf}
+                    className="px-4 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6544B5] text-white font-bold text-xs flex items-center gap-2 shadow-sm transition-all disabled:opacity-50"
+                  >
+                    <FileSpreadsheet size={14} />
+                    <span>{exportingPdf ? 'Exporting...' : 'Export Diagnostic Summary'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAssignModal(selectedTopicForDrilldown)}
+                    className="px-3.5 py-2 rounded-xl border border-[#7655C9] bg-white hover:bg-[#F4F0FF] text-[#7655C9] font-bold text-xs transition-colors"
+                  >
+                    Assign Cohort Task
+                  </button>
+                </div>
                 <button
-                  onClick={() => {
-                    showToast(`Diagnostic action report generated for ${selectedTopicForDrilldown.name}.`);
-                    setSelectedTopicForDrilldown(null);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6544B5] text-white font-bold text-xs flex items-center gap-2 shadow-sm transition-all"
-                >
-                  <FileSpreadsheet size={14} />
-                  <span>Export Diagnostic Summary</span>
-                </button>
-                <button
+                  type="button"
                   onClick={() => setSelectedTopicForDrilldown(null)}
                   className="px-4 py-2 rounded-xl border border-[#EAE7F0] bg-white hover:bg-[#F8F9FC] text-[#64748B] font-bold text-xs transition-colors"
                 >
@@ -798,6 +952,113 @@ export default function TeacherPerformancePage() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Assigning Remedial Practice (SD-04) */}
+      {assignTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-[#EAE7F0] shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EAE7F0] flex items-center justify-between bg-[#FAF9FD]">
+              <h3 className="text-sm font-bold text-[#1E1B4B]">
+                Confirm Remedial Assignment
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAssignTarget(null)}
+                className="p-1 text-[#64748B] hover:text-[#1E1B4B]"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmAssignRemedial} className="p-5 space-y-3.5">
+              <div className="p-3 rounded-xl bg-[#F4F0FF] border border-[#DDD4F4] text-xs text-[#4C1D95]">
+                Target Topic: <strong>{assignTarget.topic.name}</strong>
+                {assignTarget.student ? (
+                  <>
+                    <br />
+                    Student: <strong>{assignTarget.student.name}</strong> ({assignTarget.student.score.toFixed(1)}%)
+                  </>
+                ) : (
+                  <>
+                    <br />
+                    Audience: Entire assigned class cohort
+                  </>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#334155] uppercase mb-1">
+                  Assignment Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={remedialTitle}
+                  onChange={(e) => setRemedialTitle(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-[#EAE7F0] rounded-xl"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155] uppercase mb-1">
+                    Type
+                  </label>
+                  <select
+                    value={remedialType}
+                    onChange={(e) => setRemedialType(e.target.value as 'ESSAY' | 'MCQ')}
+                    className="w-full px-3 py-2 text-xs border border-[#EAE7F0] rounded-xl bg-white"
+                  >
+                    <option value="ESSAY">ESSAY / Structured Task</option>
+                    <option value="MCQ">MCQ Revision Quiz</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155] uppercase mb-1">
+                    Max Mark
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={remedialMaxMark}
+                    onChange={(e) => setRemedialMaxMark(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-[#EAE7F0] rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#334155] uppercase mb-1">
+                  Instructions
+                </label>
+                <textarea
+                  rows={3}
+                  value={remedialInstructions}
+                  onChange={(e) => setRemedialInstructions(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-[#EAE7F0] rounded-xl resize-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#EAE7F0]">
+                <button
+                  type="button"
+                  onClick={() => setAssignTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-[#EAE7F0] text-xs font-semibold text-[#64748B]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={assigning}
+                  className="px-4 py-2 rounded-xl bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6544B5] disabled:opacity-50"
+                >
+                  {assigning ? 'Assigning...' : 'Publish & Notify'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -1,28 +1,77 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import {
-  ChevronDown,
-  Search,
-  Plus,
-  FileText,
-  Download,
-  Folder,
-  BookOpen,
-  AlertCircle,
-  Pencil,
-  Trash2,
-  X,
-  CheckCircle2,
-  Image as ImageIcon,
-  Camera,
-  Upload,
-} from 'lucide-react';
-import { TeacherHeader, TeacherProfile, TopicItem, LearningMaterial, Subtopic } from '@/components/teacher';
+import { Search, Plus, BookOpen, AlertCircle, CheckCircle2, Camera } from 'lucide-react';
+import { TeacherHeader, TeacherProfile, TopicItem } from '@/components/teacher';
+import { AddTopicModal, AddTopicModalState } from '@/components/teacher/subjects/AddTopicModal';
+import { DeleteConfirmModal, DeleteModalState } from '@/components/teacher/subjects/DeleteConfirmModal';
+import { EditMaterialModal, EditMaterialModalState } from '@/components/teacher/subjects/EditMaterialModal';
+import { EditNameModal, EditNameModalState } from '@/components/teacher/subjects/EditNameModal';
+import { CoverModalState, SubjectCoverModal } from '@/components/teacher/subjects/SubjectCoverModal';
+import { TopicAccordionList } from '@/components/teacher/subjects/TopicAccordionList';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
+
+interface SubjectSummary {
+  id: string;
+  name: string;
+  code: string;
+  coverImageUrl?: string | null;
+  cover_image_url?: string | null;
+}
+
+interface AcademicGroupOption {
+  id: string;
+  name: string;
+}
+
+interface SubjectsCurriculumResponse {
+  subjects?: SubjectSummary[];
+  academicGroups?: AcademicGroupOption[];
+  selectedGroup?: string;
+  topics?: TopicItem[];
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+const INITIAL_DELETE_MODAL: DeleteModalState = {
+  isOpen: false,
+  type: 'topic',
+  id: '',
+  title: '',
+  name: '',
+};
+
+const INITIAL_EDIT_NAME_MODAL: EditNameModalState = {
+  isOpen: false,
+  entityType: 'topic',
+  id: '',
+  name: '',
+};
+
+const INITIAL_EDIT_MATERIAL_MODAL: EditMaterialModalState = {
+  isOpen: false,
+  id: '',
+  title: '',
+  description: '',
+};
+
+const INITIAL_ADD_TOPIC_MODAL: AddTopicModalState = {
+  isOpen: false,
+  name: '',
+  weekNumber: '',
+};
+
+const INITIAL_COVER_MODAL: CoverModalState = {
+  isOpen: false,
+  subjectId: '',
+  subjectName: '',
+  currentCoverUrl: null,
+};
 
 function TeacherSubjectsContent() {
   const searchParams = useSearchParams();
@@ -30,16 +79,16 @@ function TeacherSubjectsContent() {
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
     roleTitle: 'Teacher Account',
   });
 
   const [subjects, setSubjects] = useState<{ id: string; name: string; code: string; coverImageUrl?: string | null }[]>([]);
-  const [academicGroups, setAcademicGroups] = useState<{ id: string; name: string }[]>([]);
+  const [academicGroups, setAcademicGroups] = useState<AcademicGroupOption[]>([]);
   const [selectedSubjectCode, setSelectedSubjectCode] = useState(initialSubjectCode);
   const [selectedGroup, setSelectedGroup] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,102 +96,18 @@ function TeacherSubjectsContent() {
   const [topics, setTopics] = useState<TopicItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Notifications
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Subject Cover Image Upload Modal state
-  const [coverModal, setCoverModal] = useState<{
-    isOpen: boolean;
-    subjectId: string;
-    subjectName: string;
-    currentCoverUrl?: string | null;
-  }>({
-    isOpen: false,
-    subjectId: '',
-    subjectName: '',
-    currentCoverUrl: null,
-  });
+  const [coverModal, setCoverModal] = useState<CoverModalState>(INITIAL_COVER_MODAL);
   const [selectedCoverFile, setSelectedCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [uploadingCover, setUploadingCover] = useState(false);
 
-  // Modals state
-  const [deleteModal, setDeleteModal] = useState<{
-    isOpen: boolean;
-    type: 'topic' | 'subtopic' | 'material' | 'file';
-    id: string;
-    title: string;
-    name: string;
-    parentId?: string;
-  }>({
-    isOpen: false,
-    type: 'topic',
-    id: '',
-    title: '',
-    name: '',
-  });
-
-  const [addTopicModal, setAddTopicModal] = useState<{
-    isOpen: boolean;
-    name: string;
-    weekNumber: string;
-  }>({
-    isOpen: false,
-    name: '',
-    weekNumber: '',
-  });
-
-  const [addSubtopicModal, setAddSubtopicModal] = useState<{
-    isOpen: boolean;
-    topicId: string;
-    topicName: string;
-    name: string;
-  }>({
-    isOpen: false,
-    topicId: '',
-    topicName: '',
-    name: '',
-  });
-
-  const [previewFile, setPreviewFile] = useState<{
-    fileName: string;
-    fileUrl: string;
-    fileSizeFormatted?: string;
-  } | null>(null);
-
-  const [editTopicModal, setEditTopicModal] = useState<{
-    isOpen: boolean;
-    id: string;
-    name: string;
-  }>({
-    isOpen: false,
-    id: '',
-    name: '',
-  });
-
-  const [editSubtopicModal, setEditSubtopicModal] = useState<{
-    isOpen: boolean;
-    id: string;
-    name: string;
-  }>({
-    isOpen: false,
-    id: '',
-    name: '',
-  });
-
-  const [editMaterialModal, setEditMaterialModal] = useState<{
-    isOpen: boolean;
-    id: string;
-    title: string;
-    description: string;
-  }>({
-    isOpen: false,
-    id: '',
-    title: '',
-    description: '',
-  });
-
+  const [deleteModal, setDeleteModal] = useState<DeleteModalState>(INITIAL_DELETE_MODAL);
+  const [addTopicModal, setAddTopicModal] = useState<AddTopicModalState>(INITIAL_ADD_TOPIC_MODAL);
+  const [editNameModal, setEditNameModal] = useState<EditNameModalState>(INITIAL_EDIT_NAME_MODAL);
+  const [editMaterialModal, setEditMaterialModal] = useState<EditMaterialModalState>(INITIAL_EDIT_MATERIAL_MODAL);
   const [actionLoading, setActionLoading] = useState(false);
 
   const showToast = (msg: string) => {
@@ -155,34 +120,37 @@ function TeacherSubjectsContent() {
     setTimeout(() => setErrorMessage(null), 4000);
   };
 
-  const skipNextSubjectsEffectRef = React.useRef(false);
+  const skipNextSubjectsEffectRef = useRef(false);
+  const subjectsReqSeqRef = useRef(0);
 
-  // Load curriculum topics for the selected subject
-  const loadSubjectsData = async () => {
+  const loadSubjectsData = async (signal?: AbortSignal) => {
+    const requestSeq = ++subjectsReqSeqRef.current;
     setLoading(true);
     try {
       const url = selectedSubjectCode
         ? `/teacher/subjects?subjectCode=${encodeURIComponent(selectedSubjectCode)}&classGroup=${encodeURIComponent(selectedGroup)}`
         : '/teacher/subjects';
-      const res = await fetchAPI<any>(url);
+      const res = await fetchAPI<SubjectsCurriculumResponse>(url, signal ? { signal } : {});
+      if (signal?.aborted || requestSeq !== subjectsReqSeqRef.current) return;
       if (res.success && res.data) {
-        const fetchedSubjects = (res.data.subjects || []).map((s: any) => ({
+        const fetchedSubjects = (res.data.subjects || []).map((s) => ({
           ...s,
           coverImageUrl: s.coverImageUrl || s.cover_image_url || null,
         }));
         const fetchedGroups = res.data.academicGroups || [];
+        const fetchedTopics = res.data.topics || [];
         setSubjects(fetchedSubjects);
         setAcademicGroups(fetchedGroups);
-        const fetchedTopics = res.data.topics || [];
         setTopics(fetchedTopics);
 
-        // Auto-expand all topics by default so teacher sees contents
         if (fetchedTopics.length > 0 && expandedTopicIds.length === 0) {
-          setExpandedTopicIds(fetchedTopics.map((t: any) => t.id));
+          setExpandedTopicIds(fetchedTopics.map((t) => t.id));
         }
 
         const needsSubjectDefault = !selectedSubjectCode && fetchedSubjects.length > 0;
-        const isSelectedGroupValid = fetchedGroups.some((g: any) => g.name === selectedGroup || g.id === selectedGroup);
+        const isSelectedGroupValid = fetchedGroups.some(
+          (g) => g.name === selectedGroup || g.id === selectedGroup
+        );
         const needsGroupDefault = (!selectedGroup || !isSelectedGroupValid) && fetchedGroups.length > 0;
 
         if (needsSubjectDefault || needsGroupDefault) {
@@ -191,34 +159,35 @@ function TeacherSubjectsContent() {
             setSelectedSubjectCode(fetchedSubjects[0].code);
           }
           if (needsGroupDefault) {
-            const defaultGroup = res.data?.selectedGroup || fetchedGroups[0].name;
-            setSelectedGroup(defaultGroup);
+            setSelectedGroup(res.data?.selectedGroup || fetchedGroups[0].name);
           }
         }
       }
     } catch (err) {
-      console.warn('Failed to load subjects curriculum:', err);
+      if (!signal?.aborted) {
+        console.warn('Failed to load subjects curriculum:', err);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && requestSeq === subjectsReqSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const u = getStoredUser();
-      if (u) {
-        const firstName = u.firstName || 'Teacher';
-        const lastName = u.lastName || 'User';
-        setTeacher({
-          id: u.id || 'usr_teacher',
-          firstName,
-          lastName,
-          fullName: `${firstName} ${lastName}`.trim(),
-          email: u.email || 'teacher@lpf.lk',
-          initials: `${firstName[0] || 'T'}${lastName[0] || 'U'}`.toUpperCase(),
-          roleTitle: u.role === 'ADMIN' ? 'Administrator (Preview)' : 'Teacher Account',
-        });
-      }
+    const u = getStoredUser();
+    if (u) {
+      const firstName = u.firstName || 'Teacher';
+      const lastName = u.lastName || 'User';
+      setTeacher({
+        id: u.id || 'usr_teacher',
+        firstName,
+        lastName,
+        fullName: `${firstName} ${lastName}`.trim(),
+        email: u.email || 'teacher@lpf.lk',
+        initials: `${firstName[0] || 'T'}${lastName[0] || 'U'}`.toUpperCase(),
+        roleTitle: u.role === 'ADMIN' ? 'Administrator (Preview)' : 'Teacher Account',
+      });
     }
   }, []);
 
@@ -227,17 +196,17 @@ function TeacherSubjectsContent() {
       skipNextSubjectsEffectRef.current = false;
       return;
     }
-    loadSubjectsData();
+    const controller = new AbortController();
+    loadSubjectsData(controller.signal);
+    return () => controller.abort();
   }, [selectedSubjectCode, selectedGroup]);
 
-  // Toggle accordion expand
   const toggleTopic = (topicId: string) => {
     setExpandedTopicIds((prev) =>
       prev.includes(topicId) ? prev.filter((id) => id !== topicId) : [...prev, topicId]
     );
   };
 
-  // Filter topics based on search query
   const filteredTopics = topics.filter((t) => {
     if (searchQuery.trim() === '') return true;
     const q = searchQuery.toLowerCase();
@@ -253,9 +222,6 @@ function TeacherSubjectsContent() {
   const activeSubjectObj =
     subjects.find((s) => s.code === selectedSubjectCode || s.id === selectedSubjectCode) || subjects[0];
 
-  // ==========================================
-  // SUBJECT COVER IMAGE ACTIONS
-  // ==========================================
   const handleOpenCoverModal = (subj: { id: string; name: string; coverImageUrl?: string | null }) => {
     setCoverModal({
       isOpen: true,
@@ -286,7 +252,7 @@ function TeacherSubjectsContent() {
     if (!coverModal.subjectId || !coverPreview) return;
     setUploadingCover(true);
     try {
-      const res = await fetchAPI<any>(`/teacher/subjects/${coverModal.subjectId}/cover`, {
+      const res = await fetchAPI<{ coverImageUrl?: string }>(`/teacher/subjects/${coverModal.subjectId}/cover`, {
         method: 'POST',
         body: JSON.stringify({
           imageBase64: coverPreview,
@@ -300,80 +266,82 @@ function TeacherSubjectsContent() {
           prev.map((s) => (s.id === coverModal.subjectId ? { ...s, coverImageUrl: newCoverUrl } : s))
         );
         showToast('Subject cover image updated successfully!');
-        setCoverModal({ isOpen: false, subjectId: '', subjectName: '', currentCoverUrl: null });
+        setCoverModal(INITIAL_COVER_MODAL);
         setSelectedCoverFile(null);
         setCoverPreview(null);
       } else {
         showError(res.error?.message || 'Failed to update cover image.');
       }
-    } catch (err: any) {
-      showError(err.message || 'Error updating cover image.');
+    } catch (err: unknown) {
+      showError(getErrorMessage(err, 'Error updating cover image.'));
     } finally {
       setUploadingCover(false);
     }
   };
 
-  // ==========================================
-  // TOPIC ACTIONS
-  // ==========================================
-  const handleEditTopicSubmit = async (e: React.FormEvent) => {
+  const handleAddTopicSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editTopicModal.name.trim()) return;
+    if (!activeSubjectObj?.id || !addTopicModal.name.trim()) return;
     setActionLoading(true);
     try {
-      const res = await fetchAPI<any>(`/teacher/topics/${editTopicModal.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ name: editTopicModal.name.trim() }),
+      const parsedWeek = addTopicModal.weekNumber.trim()
+        ? Number.parseInt(addTopicModal.weekNumber.trim(), 10)
+        : undefined;
+      const res = await fetchAPI<unknown>('/teacher/topics', {
+        method: 'POST',
+        body: JSON.stringify({
+          subjectId: activeSubjectObj.id,
+          name: addTopicModal.name.trim(),
+          ...(parsedWeek && !Number.isNaN(parsedWeek) ? { weekNumber: parsedWeek } : {}),
+        }),
       });
       if (res.success) {
-        showToast('Topic name updated successfully.');
-        setEditTopicModal({ isOpen: false, id: '', name: '' });
+        showToast('Syllabus topic created successfully.');
+        setAddTopicModal(INITIAL_ADD_TOPIC_MODAL);
         loadSubjectsData();
       } else {
-        showError(res.error?.message || 'Failed to update topic.');
+        showError(res.error?.message || 'Failed to create topic.');
       }
-    } catch (err: any) {
-      showError(err.message || 'Error updating topic.');
+    } catch (err: unknown) {
+      showError(getErrorMessage(err, 'Error creating topic.'));
     } finally {
       setActionLoading(false);
     }
   };
 
-  // ==========================================
-  // SUBTOPIC ACTIONS
-  // ==========================================
-  const handleEditSubtopicSubmit = async (e: React.FormEvent) => {
+  const handleEditNameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editSubtopicModal.name.trim()) return;
+    if (!editNameModal.name.trim()) return;
     setActionLoading(true);
+    const isTopic = editNameModal.entityType === 'topic';
+    const endpoint = isTopic
+      ? `/teacher/topics/${editNameModal.id}`
+      : `/teacher/subtopics/${editNameModal.id}`;
     try {
-      const res = await fetchAPI<any>(`/teacher/subtopics/${editSubtopicModal.id}`, {
+      const res = await fetchAPI<unknown>(endpoint, {
         method: 'PUT',
-        body: JSON.stringify({ name: editSubtopicModal.name.trim() }),
+        body: JSON.stringify({ name: editNameModal.name.trim() }),
       });
       if (res.success) {
-        showToast('Subtopic updated successfully.');
-        setEditSubtopicModal({ isOpen: false, id: '', name: '' });
+        showToast(isTopic ? 'Topic name updated successfully.' : 'Subtopic updated successfully.');
+        setEditNameModal(INITIAL_EDIT_NAME_MODAL);
         loadSubjectsData();
       } else {
-        showError(res.error?.message || 'Failed to update subtopic.');
+        showError(res.error?.message || `Failed to update ${editNameModal.entityType}.`);
       }
-    } catch (err: any) {
-      showError(err.message || 'Error updating subtopic.');
+    } catch (err: unknown) {
+      showError(getErrorMessage(err, `Error updating ${editNameModal.entityType}.`));
     } finally {
       setActionLoading(false);
     }
   };
 
-  // ==========================================
-  // MATERIAL ACTIONS
-  // ==========================================
   const handleEditMaterialSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editMaterialModal.title.trim()) return;
     setActionLoading(true);
     try {
-      const res = await fetchAPI<any>(`/teacher/materials/${editMaterialModal.id}`, {
+      const res = await fetchAPI<unknown>(`/teacher/materials/${editMaterialModal.id}`, {
         method: 'PUT',
         body: JSON.stringify({
           title: editMaterialModal.title.trim(),
@@ -382,45 +350,37 @@ function TeacherSubjectsContent() {
       });
       if (res.success) {
         showToast('Learning material updated successfully.');
-        setEditMaterialModal({ isOpen: false, id: '', title: '', description: '' });
+        setEditMaterialModal(INITIAL_EDIT_MATERIAL_MODAL);
         loadSubjectsData();
       } else {
         showError(res.error?.message || 'Failed to update material.');
       }
-    } catch (err: any) {
-      showError(err.message || 'Error updating material.');
+    } catch (err: unknown) {
+      showError(getErrorMessage(err, 'Error updating material.'));
     } finally {
       setActionLoading(false);
     }
   };
 
-  // ==========================================
-  // CONFIRM DELETE DISPATCHER
-  // ==========================================
   const handleConfirmDelete = async () => {
     setActionLoading(true);
+    const deletePaths: Record<DeleteModalState['type'], string> = {
+      topic: `/teacher/topics/${deleteModal.id}`,
+      subtopic: `/teacher/subtopics/${deleteModal.id}`,
+      material: `/teacher/materials/${deleteModal.id}`,
+      file: `/teacher/materials/files/${deleteModal.id}`,
+    };
     try {
-      let endpoint = '';
-      if (deleteModal.type === 'topic') {
-        endpoint = `/teacher/topics/${deleteModal.id}`;
-      } else if (deleteModal.type === 'subtopic') {
-        endpoint = `/teacher/subtopics/${deleteModal.id}`;
-      } else if (deleteModal.type === 'material') {
-        endpoint = `/teacher/materials/${deleteModal.id}`;
-      } else if (deleteModal.type === 'file') {
-        endpoint = `/teacher/materials/files/${deleteModal.id}`;
-      }
-
-      const res = await fetchAPI<any>(endpoint, { method: 'DELETE' });
+      const res = await fetchAPI<unknown>(deletePaths[deleteModal.type], { method: 'DELETE' });
       if (res.success) {
         showToast(`${deleteModal.title} deleted successfully.`);
-        setDeleteModal({ isOpen: false, type: 'topic', id: '', title: '', name: '' });
+        setDeleteModal(INITIAL_DELETE_MODAL);
         loadSubjectsData();
       } else {
         showError(res.error?.message || 'Failed to delete.');
       }
-    } catch (err: any) {
-      showError(err.message || 'Error occurred during deletion.');
+    } catch (err: unknown) {
+      showError(getErrorMessage(err, 'Error occurred during deletion.'));
     } finally {
       setActionLoading(false);
     }
@@ -428,14 +388,9 @@ function TeacherSubjectsContent() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      {/* Top Header */}
-      <TeacherHeader
-        teacher={teacher}
-        breadcrumbCurrent="My Subjects & Academic Groups"
-      />
+      <TeacherHeader teacher={teacher} breadcrumbCurrent="My Subjects & Academic Groups" />
 
       <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-        {/* Toast / Notification Banners */}
         {toastMessage && (
           <div className="p-3.5 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] text-xs font-semibold flex items-center gap-2.5 animate-in fade-in duration-200">
             <CheckCircle2 size={16} className="shrink-0 text-[#059669]" />
@@ -450,7 +405,6 @@ function TeacherSubjectsContent() {
           </div>
         )}
 
-        {/* Title & Description Banner */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--brand-primary,#7655C9)] mb-1">
@@ -489,7 +443,6 @@ function TeacherSubjectsContent() {
           )}
         </div>
 
-        {/* When teacher has NO subjects assigned yet */}
         {subjects.length === 0 && !loading && (
           <div className="bg-white rounded-2xl border border-dashed border-[#D1CADF] p-10 sm:p-14 text-center max-w-xl mx-auto shadow-xs">
             <div className="w-16 h-16 rounded-2xl bg-[#F0EBFA] text-[var(--brand-primary,#7655C9)] flex items-center justify-center mx-auto mb-4">
@@ -499,9 +452,7 @@ function TeacherSubjectsContent() {
               <AlertCircle size={13} />
               <span>No Subjects Allocated</span>
             </span>
-            <h3 className="text-base sm:text-lg font-bold text-[#24212D]">
-              No Assigned Subjects Found
-            </h3>
+            <h3 className="text-base sm:text-lg font-bold text-[#24212D]">No Assigned Subjects Found</h3>
             <p className="text-xs sm:text-sm text-[#777386] mt-2 mb-6 leading-relaxed">
               Your profile currently does not have any assigned subjects or classes.
               Please allocate a subject to this teacher via the <strong>Admin Dashboard &gt; Classes &amp; Enrolments</strong>.
@@ -515,18 +466,12 @@ function TeacherSubjectsContent() {
           </div>
         )}
 
-        {/* Active Subject Banner with Square Cover Preview */}
         {activeSubjectObj && subjects.length > 0 && (
           <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
-              {/* Square Subject Cover Preview */}
               <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-[#F4F0FF] border border-[#EAE7F0] shrink-0 group shadow-2xs">
                 {activeSubjectObj.coverImageUrl ? (
-                  <img
-                    src={activeSubjectObj.coverImageUrl}
-                    alt={activeSubjectObj.name}
-                    className="w-full h-full object-cover"
-                  />
+                  <img src={activeSubjectObj.coverImageUrl} alt={activeSubjectObj.name} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#7655C9] to-[#5A3DA0] text-white">
                     <BookOpen size={24} />
@@ -554,9 +499,7 @@ function TeacherSubjectsContent() {
                     </span>
                   )}
                 </div>
-                <h2 className="text-base sm:text-lg font-bold text-[#24212D] truncate">
-                  {activeSubjectObj.name}
-                </h2>
+                <h2 className="text-base sm:text-lg font-bold text-[#24212D] truncate">{activeSubjectObj.name}</h2>
                 <p className="text-xs text-gray-400 mt-0.5">
                   {activeSubjectObj.coverImageUrl
                     ? 'Cover image active for student and teacher portals'
@@ -576,35 +519,31 @@ function TeacherSubjectsContent() {
           </div>
         )}
 
-        {/* Filter Toolbar & Add Topic Action */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-bold text-[#24212D]">Curriculum Topics & Study Materials</h3>
+            <h3 className="text-sm font-bold text-[#24212D]">Curriculum Topics &amp; Study Materials</h3>
             <span className="text-xs font-semibold text-gray-400">({filteredTopics.length} topics)</span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAddTopicModal({ isOpen: true, name: '', weekNumber: '' })}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#EAE7F0] text-xs font-bold text-[#24212D] hover:bg-[#F7F6FA] hover:text-[#7655C9] transition-all shadow-2xs"
-            >
-              <Plus size={14} className="text-[#7655C9]" />
-              <span>Add Topic</span>
-            </button>
-          </div>
+          {activeSubjectObj && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAddTopicModal({ isOpen: true, name: '', weekNumber: '' })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#EAE7F0] text-xs font-bold text-[#24212D] hover:bg-[#F7F6FA] hover:text-[#7655C9] transition-all shadow-2xs"
+              >
+                <Plus size={14} className="text-[#7655C9]" />
+                <span>Add Topic</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Filter Toolbar Matching User Screenshot */}
         {subjects.length > 0 && (
           <>
             <div className="bg-white p-4 rounded-2xl border border-[#EAE7F0] shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-              {/* Search Materials */}
               <div className="relative flex-1">
-                <Search
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#777386]"
-                />
+                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#777386]" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -614,9 +553,7 @@ function TeacherSubjectsContent() {
                 />
               </div>
 
-              {/* Filter Dropdowns */}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-                {/* Subject Selector */}
                 <div className="flex items-center gap-2">
                   <select
                     value={selectedSubjectCode}
@@ -634,7 +571,6 @@ function TeacherSubjectsContent() {
                   </select>
                 </div>
 
-                {/* Class Selector */}
                 {academicGroups.length > 0 && (
                   <div className="flex items-center gap-2">
                     <select
@@ -653,673 +589,64 @@ function TeacherSubjectsContent() {
               </div>
             </div>
 
-            {/* Topics Accordion Section */}
-            {filteredTopics.length > 0 ? (
-              <div className="space-y-3">
-                {filteredTopics.map((topic) => {
-                  const isExpanded = expandedTopicIds.includes(topic.id);
-
-                  return (
-                    <div
-                      key={topic.id}
-                      className="bg-white rounded-2xl border border-[#EAE7F0] overflow-hidden shadow-xs transition-all hover:border-[#DDD4F4]"
-                    >
-                      {/* Accordion Header */}
-                      <div
-                        onClick={() => toggleTopic(topic.id)}
-                        className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAF9FD] transition-colors cursor-pointer select-none"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                              isExpanded
-                                ? 'bg-[var(--brand-primary,#7655C9)] text-white'
-                                : 'bg-[#F0EBFA] text-[var(--brand-primary,#7655C9)]'
-                            }`}
-                          >
-                            <Folder size={18} />
-                          </div>
-
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-bold text-[#24212D] truncate">
-                              {topic.name}
-                            </h3>
-                            <div className="flex items-center gap-2 text-[11px] text-[#777386] mt-0.5">
-                              <span>{topic.subtopics?.length || topic.subtopicsCount || 0} subtopics</span>
-                              <span>•</span>
-                              <span>{topic.filesCount || 0} attached files</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Topic Controls: Edit, Delete, Unit Badge & Chevron */}
-                        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-                          {/* Edit Topic Button */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditTopicModal({ isOpen: true, id: topic.id, name: topic.name });
-                            }}
-                            className="p-1.5 text-[#777386] hover:text-[var(--brand-primary,#7655C9)] hover:bg-[#F0EBFA] rounded-lg transition-colors"
-                            title="Edit Topic Name"
-                          >
-                            <Pencil size={14} />
-                          </button>
-
-                          {/* Delete Topic Button */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeleteModal({
-                                isOpen: true,
-                                type: 'topic',
-                                id: topic.id,
-                                title: 'Topic',
-                                name: topic.name,
-                              });
-                            }}
-                            className="p-1.5 text-[#777386] hover:text-[#DC2626] hover:bg-[#FEE2E2] rounded-lg transition-colors"
-                            title="Delete Topic"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-
-                          <span className="hidden sm:inline-flex px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#F7F6FA] text-[#4D495A] border border-[#EAE7F0]">
-                            Unit Curriculum
-                          </span>
-
-                          <div
-                            className={`p-1.5 rounded-lg text-[#777386] transition-transform duration-200 ${
-                              isExpanded ? 'rotate-180 bg-[#F0EBFA] text-[var(--brand-primary,#7655C9)]' : ''
-                            }`}
-                          >
-                            <ChevronDown size={18} />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Expanded Accordion Body */}
-                      {isExpanded && (
-                        <div className="px-5 pb-5 pt-2 border-t border-[#EAE7F0]/60 bg-[#FAFAFC] space-y-4 animate-in fade-in-50 duration-150">
-                          {topic.subtopics && topic.subtopics.length > 0 ? (
-                            topic.subtopics.map((subtopic) => (
-                              <div
-                                key={subtopic.id}
-                                className="bg-white rounded-xl border border-[#EAE7F0] p-4 space-y-3 shadow-2xs"
-                              >
-                                <div className="flex items-center justify-between gap-3">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="w-2 h-2 rounded-full bg-[var(--brand-primary,#7655C9)] shrink-0" />
-                                    <h4 className="text-xs sm:text-sm font-bold text-[#24212D] truncate">
-                                      {subtopic.name}
-                                    </h4>
-                                  </div>
-
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <Link
-                                      href={`/teacher/materials/upload?subjectId=${activeSubjectObj?.id}&topicName=${encodeURIComponent(
-                                        topic.name
-                                      )}&subtopicName=${encodeURIComponent(subtopic.name)}`}
-                                      className="text-[11px] font-bold text-[var(--brand-primary,#7655C9)] hover:underline"
-                                    >
-                                      + Add File
-                                    </Link>
-
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setEditSubtopicModal({
-                                          isOpen: true,
-                                          id: subtopic.id,
-                                          name: subtopic.name,
-                                        })
-                                      }
-                                      className="p-1 text-[#777386] hover:text-[var(--brand-primary,#7655C9)] rounded-md hover:bg-[#F0EBFA] transition-colors"
-                                      title="Edit Subtopic Name"
-                                    >
-                                      <Pencil size={13} />
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setDeleteModal({
-                                          isOpen: true,
-                                          type: 'subtopic',
-                                          id: subtopic.id,
-                                          title: 'Subtopic',
-                                          name: subtopic.name,
-                                        })
-                                      }
-                                      className="p-1 text-[#777386] hover:text-[#DC2626] rounded-md hover:bg-[#FEE2E2] transition-colors"
-                                      title="Delete Subtopic"
-                                    >
-                                      <Trash2 size={13} />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {/* Attached Learning Materials */}
-                                {subtopic.materials && subtopic.materials.length > 0 ? (
-                                  subtopic.materials.map((material) => (
-                                    <div
-                                      key={material.id}
-                                      className="bg-[#F8F9FD] rounded-xl border border-[#EAE7F0] p-3.5 space-y-2.5"
-                                    >
-                                      <div className="flex items-start justify-between gap-3">
-                                        <div className="space-y-1 min-w-0">
-                                          <h5 className="text-xs font-bold text-[#24212D] truncate">
-                                            {material.title}
-                                          </h5>
-                                          {material.description && (
-                                            <p className="text-[11px] text-[#777386] leading-relaxed whitespace-pre-line">
-                                              {material.description}
-                                            </p>
-                                          )}
-                                        </div>
-
-                                        <div className="flex items-center gap-1 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setEditMaterialModal({
-                                                isOpen: true,
-                                                id: material.id,
-                                                title: material.title,
-                                                description: material.description || '',
-                                              })
-                                            }
-                                            className="p-1.5 text-[#777386] hover:text-[var(--brand-primary,#7655C9)] hover:bg-[#F0EBFA] rounded-lg transition-colors"
-                                            title="Edit Learning Material"
-                                          >
-                                            <Pencil size={13} />
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setDeleteModal({
-                                                isOpen: true,
-                                                type: 'material',
-                                                id: material.id,
-                                                title: 'Learning Material',
-                                                name: material.title,
-                                              })
-                                            }
-                                            className="p-1.5 text-[#777386] hover:text-[#DC2626] hover:bg-[#FEE2E2] rounded-lg transition-colors"
-                                            title="Delete Learning Material"
-                                          >
-                                            <Trash2 size={13} />
-                                          </button>
-                                        </div>
-                                      </div>
-
-                                      {/* Attached Files List */}
-                                      {material.files && material.files.length > 0 && (
-                                        <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-1">
-                                          {material.files.map((file) => {
-                                            const isPdf = file.fileName.toLowerCase().endsWith('.pdf');
-
-                                            return (
-                                              <div
-                                                key={file.id}
-                                                className="inline-flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-white border border-[#EAE7F0] hover:border-[#DDD4F4] transition-colors text-xs flex-1 sm:flex-initial min-w-[240px]"
-                                              >
-                                                <div className="flex items-center gap-2.5 min-w-0">
-                                                  <div
-                                                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                                      isPdf
-                                                        ? 'bg-[#FEE2E2] text-[#DC2626]'
-                                                        : 'bg-[#EFF6FF] text-[#2563EB]'
-                                                    }`}
-                                                  >
-                                                    <FileText size={15} />
-                                                  </div>
-                                                  <div className="flex flex-col min-w-0">
-                                                    <span className="font-semibold text-[#24212D] text-xs truncate max-w-[180px]">
-                                                      {file.fileName}
-                                                    </span>
-                                                    <span className="text-[10px] text-[#777386]">
-                                                      {file.fileSizeFormatted}
-                                                    </span>
-                                                  </div>
-                                                </div>
-
-                                                <div className="flex items-center gap-1 shrink-0">
-                                                  <a
-                                                    href={file.fileUrl}
-                                                    download={file.fileName}
-                                                    className="p-1 text-[#777386] hover:text-[var(--brand-primary,#7655C9)] rounded-md hover:bg-[#F0EBFA] transition-colors"
-                                                    title="Download file"
-                                                  >
-                                                    <Download size={14} />
-                                                  </a>
-
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      setDeleteModal({
-                                                        isOpen: true,
-                                                        type: 'file',
-                                                        id: file.id,
-                                                        title: 'File',
-                                                        name: file.fileName,
-                                                      })
-                                                    }
-                                                    className="p-1 text-[#777386] hover:text-[#DC2626] rounded-md hover:bg-[#FEE2E2] transition-colors"
-                                                    title="Delete file"
-                                                  >
-                                                    <Trash2 size={13} />
-                                                  </button>
-                                                </div>
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))
-                                ) : (
-                                  <div className="text-[11px] text-[#777386] italic py-1">
-                                    No learning materials attached to this subtopic yet.
-                                  </div>
-                                )}
-                              </div>
-                            ))
-                          ) : (
-                            <div className="bg-white rounded-xl border border-dashed border-[#EAE7F0] p-6 text-center">
-                              <p className="text-xs text-[#777386]">
-                                No subtopics defined yet for this syllabus unit.
-                              </p>
-                            </div>
-                          )}
-
-                          <div className="pt-2 flex justify-end">
-                            <Link
-                              href={`/teacher/materials/upload?subjectId=${activeSubjectObj?.id}&topicName=${encodeURIComponent(
-                                topic.name
-                              )}`}
-                              className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--brand-primary,#7655C9)] hover:text-[#5B3BAE] transition-colors bg-white px-3.5 py-2 rounded-xl border border-[#DDD4F4] shadow-2xs hover:shadow-xs"
-                            >
-                              <Plus size={14} className="stroke-[2.5]" />
-                              <span>Add Material to {topic.name}</span>
-                            </Link>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="bg-white rounded-2xl border border-dashed border-[#EAE7F0] p-10 text-center max-w-md mx-auto">
-                <Folder size={36} className="mx-auto text-[#777386] mb-3 opacity-60" />
-                <h4 className="text-sm font-bold text-[#24212D]">No Topics Created Yet</h4>
-                <p className="text-xs text-[#777386] mt-1 mb-4 leading-relaxed">
-                  No syllabus units or study topics exist for <strong>{activeSubjectObj?.name}</strong> yet.
-                </p>
-                <Link
-                  href={`/teacher/materials/upload?subjectId=${activeSubjectObj?.id}`}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] text-white text-xs font-bold hover:bg-[#6342B5] transition-all"
-                >
-                  <Plus size={14} />
-                  <span>Create First Topic &amp; Upload</span>
-                </Link>
-              </div>
-            )}
+            <TopicAccordionList
+              topics={filteredTopics}
+              expandedTopicIds={expandedTopicIds}
+              activeSubjectId={activeSubjectObj?.id}
+              activeSubjectName={activeSubjectObj?.name}
+              onToggleTopic={toggleTopic}
+              onRequestEditName={setEditNameModal}
+              onRequestEditMaterial={setEditMaterialModal}
+              onRequestDelete={setDeleteModal}
+            />
           </>
         )}
 
-        {/* ========================================================= */}
-        {/* MODAL 1: CONFIRM DELETE MODAL                             */}
-        {/* ========================================================= */}
-        {deleteModal.isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="bg-white rounded-2xl w-full max-w-md shadow-xl border border-[#EAE7F0] p-6 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[#EAE7F0]">
-                <div className="flex items-center gap-2.5 text-red-600">
-                  <div className="w-9 h-9 rounded-xl bg-[#FEE2E2] flex items-center justify-center shrink-0">
-                    <Trash2 size={18} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#24212D]">
-                    Delete {deleteModal.title}
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setDeleteModal({ isOpen: false, type: 'topic', id: '', title: '', name: '' })}
-                  className="p-1.5 rounded-lg text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+        <AddTopicModal
+          modal={addTopicModal}
+          subjectName={activeSubjectObj?.name || ''}
+          actionLoading={actionLoading}
+          onChange={(patch) => setAddTopicModal((prev) => ({ ...prev, ...patch }))}
+          onClose={() => setAddTopicModal(INITIAL_ADD_TOPIC_MODAL)}
+          onSubmit={handleAddTopicSubmit}
+        />
 
-              <div className="space-y-2">
-                <p className="text-xs sm:text-sm text-[#4D495A] leading-relaxed">
-                  Are you sure you want to delete <strong className="text-[#24212D]">"{deleteModal.name}"</strong>?
-                </p>
-                {deleteModal.type === 'topic' && (
-                  <p className="text-xs text-red-600 bg-[#FEF2F2] p-2.5 rounded-xl border border-[#FCA5A5]">
-                    ⚠️ Warning: All subtopics, materials, and attached files under this topic will be permanently deleted.
-                  </p>
-                )}
-                {deleteModal.type === 'material' && (
-                  <p className="text-xs text-[#777386]">
-                    This will delete this learning material and all its uploaded attachments.
-                  </p>
-                )}
-              </div>
+        <DeleteConfirmModal
+          modal={deleteModal}
+          actionLoading={actionLoading}
+          onClose={() => setDeleteModal(INITIAL_DELETE_MODAL)}
+          onConfirm={handleConfirmDelete}
+        />
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EAE7F0]">
-                <button
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={() => setDeleteModal({ isOpen: false, type: 'topic', id: '', title: '', name: '' })}
-                  className="px-4 py-2 rounded-xl border border-[#EAE7F0] text-xs font-semibold text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={handleConfirmDelete}
-                  className="px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50"
-                >
-                  {actionLoading ? 'Deleting...' : `Yes, Delete ${deleteModal.title}`}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <EditNameModal
+          modal={editNameModal}
+          actionLoading={actionLoading}
+          onChangeName={(name) => setEditNameModal((prev) => ({ ...prev, name }))}
+          onClose={() => setEditNameModal(INITIAL_EDIT_NAME_MODAL)}
+          onSubmit={handleEditNameSubmit}
+        />
 
-        {/* ========================================================= */}
-        {/* MODAL 2: EDIT TOPIC MODAL                                 */}
-        {/* ========================================================= */}
-        {editTopicModal.isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-            <form
-              onSubmit={handleEditTopicSubmit}
-              className="bg-white rounded-2xl w-full max-w-md shadow-xl border border-[#EAE7F0] p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-[#EAE7F0]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
-                    <Pencil size={16} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#24212D]">Edit Topic Name</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditTopicModal({ isOpen: false, id: '', name: '' })}
-                  className="p-1.5 rounded-lg text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+        <EditMaterialModal
+          modal={editMaterialModal}
+          actionLoading={actionLoading}
+          onChange={(patch) => setEditMaterialModal((prev) => ({ ...prev, ...patch }))}
+          onClose={() => setEditMaterialModal(INITIAL_EDIT_MATERIAL_MODAL)}
+          onSubmit={handleEditMaterialSubmit}
+        />
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#24212D]">
-                  Topic Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={editTopicModal.name}
-                  onChange={(e) => setEditTopicModal((prev) => ({ ...prev, name: e.target.value }))}
-                  required
-                  className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EAE7F0]">
-                <button
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={() => setEditTopicModal({ isOpen: false, id: '', name: '' })}
-                  className="px-4 py-2 rounded-xl border border-[#EAE7F0] text-xs font-semibold text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading || !editTopicModal.name.trim()}
-                  className="px-4 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[#6342B5] text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50"
-                >
-                  {actionLoading ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* ========================================================= */}
-        {/* MODAL 3: EDIT SUBTOPIC MODAL                              */}
-        {/* ========================================================= */}
-        {editSubtopicModal.isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-            <form
-              onSubmit={handleEditSubtopicSubmit}
-              className="bg-white rounded-2xl w-full max-w-md shadow-xl border border-[#EAE7F0] p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-[#EAE7F0]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
-                    <Pencil size={16} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#24212D]">Edit Subtopic Name</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditSubtopicModal({ isOpen: false, id: '', name: '' })}
-                  className="p-1.5 rounded-lg text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#24212D]">
-                  Subtopic Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={editSubtopicModal.name}
-                  onChange={(e) => setEditSubtopicModal((prev) => ({ ...prev, name: e.target.value }))}
-                  required
-                  className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EAE7F0]">
-                <button
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={() => setEditSubtopicModal({ isOpen: false, id: '', name: '' })}
-                  className="px-4 py-2 rounded-xl border border-[#EAE7F0] text-xs font-semibold text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading || !editSubtopicModal.name.trim()}
-                  className="px-4 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[#6342B5] text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50"
-                >
-                  {actionLoading ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* ========================================================= */}
-        {/* MODAL 4: EDIT MATERIAL MODAL                              */}
-        {/* ========================================================= */}
-        {editMaterialModal.isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-            <form
-              onSubmit={handleEditMaterialSubmit}
-              className="bg-white rounded-2xl w-full max-w-lg shadow-xl border border-[#EAE7F0] p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-[#EAE7F0]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[var(--brand-primary,#7655C9)] flex items-center justify-center shrink-0">
-                    <Pencil size={16} />
-                  </div>
-                  <h3 className="text-base font-bold text-[#24212D]">Edit Learning Material</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditMaterialModal({ isOpen: false, id: '', title: '', description: '' })}
-                  className="p-1.5 rounded-lg text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#24212D]">
-                  Document / Material Title <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={editMaterialModal.title}
-                  onChange={(e) => setEditMaterialModal((prev) => ({ ...prev, title: e.target.value }))}
-                  required
-                  className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-[#24212D]">
-                  Description / Notes for Students
-                </label>
-                <textarea
-                  rows={4}
-                  value={editMaterialModal.description}
-                  onChange={(e) => setEditMaterialModal((prev) => ({ ...prev, description: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs sm:text-sm text-[#24212D] focus:outline-none focus:border-[var(--brand-primary,#7655C9)] focus:bg-white transition-all resize-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EAE7F0]">
-                <button
-                  type="button"
-                  disabled={actionLoading}
-                  onClick={() => setEditMaterialModal({ isOpen: false, id: '', title: '', description: '' })}
-                  className="px-4 py-2 rounded-xl border border-[#EAE7F0] text-xs font-semibold text-[#777386] hover:bg-[#F7F6FA]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading || !editMaterialModal.title.trim()}
-                  className="px-4 py-2 rounded-xl bg-[var(--brand-primary,#7655C9)] hover:bg-[#6342B5] text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50"
-                >
-                  {actionLoading ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-        {/* Subject Cover Image Upload Modal */}
-        {coverModal.isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-5 animate-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                <div>
-                  <h3 className="text-base font-bold text-[#1F2937]">Upload Subject Cover Image</h3>
-                  <p className="text-xs text-gray-500 mt-0.5 truncate max-w-xs">{coverModal.subjectName}</p>
-                </div>
-                <button
-                  onClick={() => {
-                    setCoverModal({ isOpen: false, subjectId: '', subjectName: '', currentCoverUrl: null });
-                    setSelectedCoverFile(null);
-                    setCoverPreview(null);
-                  }}
-                  className="w-8 h-8 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Preview Area */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-gray-700 block">Cover Preview (Square 1:1)</label>
-                  <span className="text-[10px] text-gray-400">Visible to all enrolled students</span>
-                </div>
-                <div className="w-full aspect-square max-w-[220px] mx-auto rounded-2xl overflow-hidden bg-gray-50 border-2 border-dashed border-[#DDD6FE] flex items-center justify-center relative shadow-inner">
-                  {coverPreview ? (
-                    <img src={coverPreview} alt="Preview" className="w-full h-full object-cover" />
-                  ) : coverModal.currentCoverUrl ? (
-                    <img src={coverModal.currentCoverUrl} alt="Current Cover" className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="text-center p-4">
-                      <div className="w-12 h-12 rounded-xl bg-[#F4F0FF] text-[#7655C9] flex items-center justify-center mx-auto mb-2">
-                        <ImageIcon size={24} />
-                      </div>
-                      <p className="text-xs font-semibold text-gray-600">No image selected</p>
-                      <p className="text-[10px] text-gray-400 mt-0.5">PNG, JPG, or WebP</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* File input button */}
-                <div className="text-center pt-1">
-                  <input
-                    id="subject-cover-file-input"
-                    type="file"
-                    accept="image/png,image/jpeg,image/jpg,image/webp"
-                    className="hidden"
-                    onChange={handleCoverFileChange}
-                  />
-                  <label
-                    htmlFor="subject-cover-file-input"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F4F0FF] text-[#7655C9] hover:bg-[#EDE8FB] text-xs font-bold cursor-pointer transition-all border border-[#DDD6FE]"
-                  >
-                    <Upload size={14} />
-                    <span>{coverPreview ? 'Choose Another Image' : 'Select Image File'}</span>
-                  </label>
-                  {selectedCoverFile && (
-                    <p className="text-[11px] text-gray-500 mt-1.5 truncate max-w-xs mx-auto">
-                      {selectedCoverFile.name} ({(selectedCoverFile.size / 1024).toFixed(0)} KB)
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  disabled={uploadingCover}
-                  onClick={() => {
-                    setCoverModal({ isOpen: false, subjectId: '', subjectName: '', currentCoverUrl: null });
-                    setSelectedCoverFile(null);
-                    setCoverPreview(null);
-                  }}
-                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!coverPreview || uploadingCover}
-                  onClick={handleSaveCoverImage}
-                  className="px-5 py-2 rounded-xl bg-[#7655C9] hover:bg-[#6442B5] text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
-                >
-                  {uploadingCover ? (
-                    <span>Uploading...</span>
-                  ) : (
-                    <>
-                      <CheckCircle2 size={14} />
-                      <span>Save Cover Image</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <SubjectCoverModal
+          modal={coverModal}
+          coverPreview={coverPreview}
+          selectedCoverFile={selectedCoverFile}
+          uploadingCover={uploadingCover}
+          onClose={() => {
+            setCoverModal(INITIAL_COVER_MODAL);
+            setSelectedCoverFile(null);
+            setCoverPreview(null);
+          }}
+          onCoverFileChange={handleCoverFileChange}
+          onSaveCoverImage={handleSaveCoverImage}
+        />
       </main>
     </div>
   );

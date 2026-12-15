@@ -2,55 +2,77 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
-  Users,
-  BookOpen,
   ArrowRight,
   ShieldCheck,
-  CheckCircle2,
-  AlertCircle,
-  Mail,
-  GraduationCap,
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { ParentHeader } from '@/components/parent/ParentHeader';
-import { apiRequest } from '@/lib/api';
+import { fetchAPI } from '@/lib/api';
+
+interface ChildSubjectItem {
+  id: string;
+  name: string;
+  code: string;
+  codeBadge: string;
+  accentColor: string;
+  instructorName: string;
+  facultyId: string;
+  instructorEmail: string;
+  recentTopic: string;
+  lastScore: number;
+  lastScoreText: string;
+  topicPerformance: {
+    percentage: number;
+    tier: string;
+    tierLabel: string;
+    color: string;
+  };
+  assessmentsCount: number;
+}
 
 export default function MyChildrenPage() {
-  const router = useRouter();
-  const { children, selectedChild, selectedChildId, setSelectedChildId, isLoadingChildren } = useParentContext();
+  const { children, selectedChild, selectedChildId, setSelectedChildId } = useParentContext();
 
-  const [subjects, setSubjects] = useState<any[]>([]);
+  const [subjects, setSubjects] = useState<ChildSubjectItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadSubjects() {
-      if (!selectedChildId) {
-        setLoading(false);
-        return;
-      }
+    if (!selectedChildId) {
+      setLoading(false);
+      return;
+    }
 
+    const controller = new AbortController();
+
+    async function loadSubjects() {
       try {
         setLoading(true);
         setError(null);
-        const res = await apiRequest<{ total: number; subjects: any[] }>(
-          `/parent/children/${selectedChildId}/subjects`
+        const res = await fetchAPI<{ total: number; subjects: ChildSubjectItem[] }>(
+          `/parent/children/${selectedChildId}/subjects`,
+          { signal: controller.signal }
         );
+        if (controller.signal.aborted) return;
         if (res.success && res.data) {
           setSubjects(res.data.subjects || []);
-        } else {
+        } else if (res.error?.code !== 'ABORTED') {
           setError(res.error?.message || 'Failed to load enrolled subjects.');
         }
-      } catch (err: any) {
-        setError(err.message || 'Network error loading subjects.');
+      } catch (err: unknown) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Network error loading subjects.');
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     loadSubjects();
+    return () => controller.abort();
   }, [selectedChildId]);
 
   return (
@@ -69,6 +91,13 @@ export default function MyChildrenPage() {
             View enrolled subjects, classroom instructors, and access your child's academic portals.
           </p>
         </div>
+
+        {/* Error Alert */}
+        {error && (
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+            {error}
+          </div>
+        )}
 
         {/* Multi-Child Selection Tabs (If parent has 2+ children) */}
         {children.length > 1 && (

@@ -2,13 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
-import { AdminHeader } from '@/components/admin/AdminHeader';
-import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { UserTable } from '@/components/admin/users/UserTable';
 import { UserFilterBar } from '@/components/admin/users/UserFilterBar';
 import { UserStatsCards } from '@/components/admin/users/UserStatsCards';
 import type { UserAccount, UserStats } from '@/components/admin/users/types';
+import type { DropdownClassOption, DropdownSubjectOption } from '@/components/admin/users/CreateUserModal';
 
 const CreateUserModal = dynamic(
   () => import('@/components/admin/users/CreateUserModal').then((m) => m.CreateUserModal),
@@ -22,23 +20,23 @@ const DeleteUserConfirmModal = dynamic(
   () => import('@/components/admin/users/DeleteUserConfirmModal').then((m) => m.DeleteUserConfirmModal),
   { ssr: false }
 );
-import { AdminUserProfile } from '@/components/admin/types';
-import { fetchAPI, getCachedApiResponse, setCachedApiResponse, invalidateApiCache } from '@/lib/api';
-import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
-import { Plus, UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
+import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
+import { UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
+
+interface SubjectOption extends DropdownSubjectOption {
+  key_stage?: string;
+  exam_board?: string;
+  pathway?: string;
+}
+
+interface UsersInitDataResponse {
+  users?: UserAccount[];
+  stats?: UserStats;
+  cohorts?: DropdownClassOption[];
+  subjects?: SubjectOption[];
+}
 
 export default function UserManagementPage() {
-  const router = useRouter();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  // Admin user state for header
-  const [adminUser, setAdminUser] = useState<AdminUserProfile>({
-    initials: 'AD',
-    fullName: 'A. Dharmasiri',
-    roleTitle: 'System Administrator',
-    portalRole: 'Admin',
-  });
-
   // Modal dialog states
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedUserToEdit, setSelectedUserToEdit] = useState<UserAccount | null>(null);
@@ -55,8 +53,8 @@ export default function UserManagementPage() {
 
   // Users and auxiliary dropdown lists (initialized cleanly for SSR parity, then hydrated in loadPageData)
   const [usersList, setUsersList] = useState<UserAccount[]>([]);
-  const [classesList, setClassesList] = useState<any[]>([]);
-  const [subjectsList, setSubjectsList] = useState<any[]>([]);
+  const [classesList, setClassesList] = useState<DropdownClassOption[]>([]);
+  const [subjectsList, setSubjectsList] = useState<SubjectOption[]>([]);
   const [stats, setStats] = useState<UserStats>({
     studentsActive: 0,
     teachersActive: 0,
@@ -85,9 +83,9 @@ export default function UserManagementPage() {
 
   // 1. Fetch all page data in a SINGLE combined HTTP request (Eliminating waterfall delays)
   const loadPageData = async () => {
-    const cachedUsers = getCachedApiResponse<any>('/admin/users');
-    const cachedClasses = getCachedApiResponse<any>('/admin/classes');
-    const cachedSubjects = getCachedApiResponse<any>('/admin/subjects');
+    const cachedUsers = getCachedApiResponse<{ users: UserAccount[]; stats?: UserStats }>('/admin/users');
+    const cachedClasses = getCachedApiResponse<{ cohorts: DropdownClassOption[] }>('/admin/classes');
+    const cachedSubjects = getCachedApiResponse<{ subjects: SubjectOption[] }>('/admin/subjects');
 
     if (cachedUsers?.data?.users) {
       setUsersList(cachedUsers.data.users);
@@ -109,7 +107,7 @@ export default function UserManagementPage() {
     }
 
     try {
-      const res = await fetchAPI<any>('/admin/users-init-data');
+      const res = await fetchAPI<UsersInitDataResponse>('/admin/users-init-data');
       if (res.success && res.data) {
         const { users, stats: newStats, cohorts, subjects } = res.data;
         if (Array.isArray(users)) {
@@ -129,7 +127,7 @@ export default function UserManagementPage() {
           setCachedApiResponse('/admin/subjects', { success: true, data: { subjects } });
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to load user management init data:', err);
     } finally {
       setLoading(false);
@@ -137,47 +135,10 @@ export default function UserManagementPage() {
   };
 
   const loadUsers = loadPageData;
-  const loadAuxiliaryData = () => {};
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const token = getStoredToken();
-      const parsed = getStoredUser();
-      const isPreview = window.location.search.includes('preview=true');
-
-      if (!isPreview && (!token || parsed?.role !== 'ADMIN')) {
-        clearAuthSession();
-        router.replace('/login');
-        return;
-      }
-
-      if (parsed) {
-        const firstName = parsed.firstName || 'System';
-        const lastName = parsed.lastName || 'Administrator';
-        const initials = `${firstName[0] || 'A'}${lastName[0] || 'D'}`.toUpperCase();
-        const fullName = `${firstName} ${lastName}`.trim();
-
-        setAdminUser({
-          initials,
-          fullName,
-          roleTitle: 'System Administrator',
-          portalRole: 'Admin',
-        });
-      }
-    }
-
     loadPageData();
   }, []);
-
-  const handleLogout = async () => {
-    try {
-      await fetchAPI('/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore network errors on signout
-    }
-    clearAuthSession();
-    router.replace('/login');
-  };
 
   // 3. CREATE USER (POST /api/v1/admin/users)
   const handleCreateUser = async (newUser: Partial<UserAccount> & { 
@@ -187,7 +148,7 @@ export default function UserManagementPage() {
     linkedStudentId?: string;
   }) => {
     try {
-      const res = await fetchAPI<any>('/admin/users', {
+      const res = await fetchAPI<UserAccount>('/admin/users', {
         method: 'POST',
         body: JSON.stringify(newUser),
       });
@@ -199,15 +160,18 @@ export default function UserManagementPage() {
       } else {
         showFeedback(res.error?.message || 'Failed to create user in database.', 'error');
       }
-    } catch (err: any) {
-      showFeedback(err.message || 'Connection error with API server.', 'error');
+    } catch (err: unknown) {
+      showFeedback(
+        err instanceof Error && err.message ? err.message : 'Connection error with API server.',
+        'error'
+      );
     }
   };
 
   // 4. EDIT USER (PUT /api/v1/admin/users/:id)
   const handleSaveEditUser = async (updatedUser: UserAccount) => {
     try {
-      const res = await fetchAPI<any>(`/admin/users/${updatedUser.id}`, {
+      const res = await fetchAPI<Partial<UserAccount>>(`/admin/users/${updatedUser.id}`, {
         method: 'PUT',
         body: JSON.stringify(updatedUser),
       });
@@ -220,20 +184,23 @@ export default function UserManagementPage() {
       } else {
         showFeedback(res.error?.message || 'Failed to update user in database.', 'error');
       }
-    } catch (err: any) {
-      showFeedback(err.message || 'Error updating user.', 'error');
+    } catch (err: unknown) {
+      showFeedback(
+        err instanceof Error && err.message ? err.message : 'Error updating user.',
+        'error'
+      );
     }
   };
 
   // 5. TOGGLE STATUS (PATCH /api/v1/admin/users/:id/status)
   const handleToggleStatus = async (targetUser: UserAccount) => {
     try {
-      const res = await fetchAPI<any>(`/admin/users/${targetUser.id}/status`, {
+      const res = await fetchAPI<{ status: 'ACTIVE' | 'INACTIVE' }>(`/admin/users/${targetUser.id}/status`, {
         method: 'PATCH',
       });
 
       if (res.success && res.data) {
-        const newStatus = res.data.status as 'ACTIVE' | 'INACTIVE';
+        const newStatus = res.data.status;
         const updated = usersList.map((u) => (u.id === targetUser.id ? { ...u, status: newStatus } : u));
         setUsersList(updated);
         calculateStats(updated);
@@ -243,7 +210,7 @@ export default function UserManagementPage() {
       } else {
         showFeedback('Failed to change user status.', 'error');
       }
-    } catch (err: any) {
+    } catch {
       showFeedback('Network error while changing status.', 'error');
     }
   };
@@ -252,7 +219,7 @@ export default function UserManagementPage() {
   const handleDeleteUser = async (userId: string) => {
     try {
       setDeleteLoading(true);
-      const res = await fetchAPI<any>(`/admin/users/${userId}`, {
+      const res = await fetchAPI<unknown>(`/admin/users/${userId}`, {
         method: 'DELETE',
       });
 
@@ -268,8 +235,11 @@ export default function UserManagementPage() {
       } else {
         showFeedback(res.error?.message || 'Failed to delete user.', 'error');
       }
-    } catch (err: any) {
-      showFeedback(err.message || 'Error deleting user.', 'error');
+    } catch (err: unknown) {
+      showFeedback(
+        err instanceof Error && err.message ? err.message : 'Error deleting user.',
+        'error'
+      );
     } finally {
       setDeleteLoading(false);
     }
@@ -299,22 +269,7 @@ export default function UserManagementPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-clip">
-      {/* 1. Global Navigation Sidebar */}
-      <AdminSidebar
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        activeRoute="/admin/users"
-        onLogout={handleLogout}
-      />
-
-      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0">
-        {/* 2. Global Header */}
-        <AdminHeader
-          user={adminUser}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
-
+    <>
         {/* Transient Feedback Banner */}
         {feedbackMessage && (
           <div className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-4 duration-200">
@@ -381,7 +336,6 @@ export default function UserManagementPage() {
             onCreateClick={() => setIsCreateModalOpen(true)}
           />
         </main>
-      </div>
 
       {/* 6. Create User Modal Dialog */}
       <CreateUserModal
@@ -411,6 +365,6 @@ export default function UserManagementPage() {
         onConfirm={handleDeleteUser}
         loading={deleteLoading}
       />
-    </div>
+    </>
   );
 }

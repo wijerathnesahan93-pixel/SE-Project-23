@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { USER_ROLES } from '@lpf/shared';
 import { requireAuth, requireRole } from '../../middleware/auth.middleware';
+import { validateRequest } from '../../middleware/validate.middleware';
 import { parentController } from './parent.controller';
+import { markParentNotificationsReadBodySchema } from './parent.schema';
 
 export const parentModuleRouter = Router();
 
@@ -19,4 +21,4 @@ parentModuleRouter.get(
   parentController.downloadChildReportPdf
 );
 parentModuleRouter.get('/notifications', parentController.getNotifications);
-parentModuleRouter.post('/notifications/read', parentController.markNotificationsRead);
+parentModuleRouter.post('/notifications/read', validateRequest(markParentNotificationsReadBodySchema), parentController.markNotificationsRead);

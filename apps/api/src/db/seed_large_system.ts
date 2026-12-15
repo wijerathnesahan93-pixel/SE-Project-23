@@ -1,5 +1,4 @@
 import { query } from './index';
-import bcrypt from 'bcryptjs';
 
 const PASSWORD_HASH = '$2a$10$nr7xZyS6QIXcf8pJlxSpa.9YYLHvAtinEpAOYfhQzpizKOfdecbNK'; // Password123!
 

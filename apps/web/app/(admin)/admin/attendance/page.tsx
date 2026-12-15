@@ -1,14 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
-import { 
-  AdminSidebar 
-} from '@/components/admin/AdminSidebar';
-import { 
-  AdminHeader 
-} from '@/components/admin/AdminHeader';
 import { ClassSelectorSidebar } from '@/components/admin/attendance/ClassSelectorSidebar';
 import { AttendanceKpiStats } from '@/components/admin/attendance/AttendanceKpiStats';
 import { StudentAttendanceTable } from '@/components/admin/attendance/StudentAttendanceTable';
@@ -34,22 +27,35 @@ const StudentQrBadgeModal = dynamic(
   () => import('@/components/admin/attendance/StudentQrBadgeModal').then((m) => m.StudentQrBadgeModal),
   { ssr: false }
 );
-import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
-import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
+import { fetchAPI, getCachedApiResponse } from '@/lib/api';
 import { 
   GraduationCap, 
-  Radio, 
   Calendar, 
-  ChevronDown, 
-  ShieldCheck, 
   RefreshCw,
-  Camera,
-  QrCode
+  Camera
 } from 'lucide-react';
 
+interface AttendanceClassInfo {
+  id: string;
+  name: string;
+  level_name: string;
+  totalStudents: number;
+  eligibleCount: number;
+  atRiskCount: number;
+  averagePercentage: number;
+}
+
+interface AttendanceClassesResponse {
+  classes: AcademicClass[];
+  terms?: AcademicTerm[];
+}
+
+interface ClassRosterResponse {
+  classInfo: AttendanceClassInfo | null;
+  students: StudentAttendance[];
+}
+
 export default function AdminAttendancePage() {
-  const router = useRouter();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Prevent SSR/CSR hydration mismatch for dynamic selects
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => { setIsMounted(true); }, []);
@@ -61,7 +67,7 @@ export default function AdminAttendancePage() {
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   
   // Selected class data
-  const [selectedClassInfo, setSelectedClassInfo] = useState<any>(null);
+  const [, setSelectedClassInfo] = useState<AttendanceClassInfo | null>(null);
   const [students, setStudents] = useState<StudentAttendance[]>([]);
   
   // Filtering & Modal states
@@ -76,29 +82,21 @@ export default function AdminAttendancePage() {
   const [selectedStudentForQrBadge, setSelectedStudentForQrBadge] = useState<StudentAttendance | null>(null);
   const [isQrBadgeModalOpen, setIsQrBadgeModalOpen] = useState(false);
 
-  const handleLogout = async () => {
-    try {
-      await fetchAPI('/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore network errors on signout
-    }
-    clearAuthSession();
-    router.replace('/login');
-  };
-
   // 1. Fetch Classes List and Academic Terms
   const loadClasses = useCallback(async () => {
     try {
-      const res = await fetchAPI<any>('/admin/attendance/classes?preview=true');
+      const res = await fetchAPI<AttendanceClassesResponse>('/admin/attendance/classes');
       if (res.success && res.data?.classes) {
-        setClasses(res.data.classes);
-        if (res.data.terms?.length) {
-          setTerms(res.data.terms);
-          setSelectedTermId((prev) => prev || res.data.terms[0].id);
+        const fetchedClasses = res.data.classes;
+        const fetchedTerms = res.data.terms;
+        setClasses(fetchedClasses);
+        if (fetchedTerms?.length) {
+          setTerms(fetchedTerms);
+          setSelectedTermId((prev) => prev || fetchedTerms[0].id);
         }
         // Auto-select first class if none selected
-        if (res.data.classes.length > 0) {
-          setSelectedClassId((prev) => prev || res.data.classes[0].id);
+        if (fetchedClasses.length > 0) {
+          setSelectedClassId((prev) => prev || fetchedClasses[0].id);
         }
       }
     } catch (err) {
@@ -108,39 +106,49 @@ export default function AdminAttendancePage() {
     }
   }, []);
 
+  const rosterRequestSeqRef = useRef(0);
+
   // 2. Fetch Selected Class Roster and Detailed Attendance
-  const loadClassRoster = useCallback(async (classId: string) => {
+  const loadClassRoster = useCallback(async (classId: string, signal?: AbortSignal) => {
     if (!classId) return;
+    const requestSeq = ++rosterRequestSeqRef.current;
     try {
-      const res = await fetchAPI<any>(`/admin/attendance/class/${classId}?preview=true`);
+      const res = await fetchAPI<ClassRosterResponse>(
+        `/admin/attendance/class/${classId}`,
+        signal ? { signal } : {}
+      );
+      if (signal?.aborted || requestSeq !== rosterRequestSeqRef.current) return;
       if (res.success && res.data) {
         setSelectedClassInfo(res.data.classInfo);
         setStudents(res.data.students || []);
       }
     } catch (err) {
-      console.error('Failed to load class roster from API:', err);
+      if (!signal?.aborted) {
+        console.error('Failed to load class roster from API:', err);
+      }
     } finally {
-      setIsLoadingRoster(false);
+      if (!signal?.aborted && requestSeq === rosterRequestSeqRef.current) {
+        setIsLoadingRoster(false);
+      }
     }
   }, []);
 
   // Initial load: Hydrate immediately from persistent cache post-hydration, then revalidate via API
   useEffect(() => {
-    const cachedClasses = getCachedApiResponse<any>('/admin/attendance/classes?preview=true', { allowLocalStorage: true }) 
-      || getCachedApiResponse<any>('/admin/attendance/classes', { allowLocalStorage: true });
+    const cachedClasses = getCachedApiResponse<AttendanceClassesResponse>('/admin/attendance/classes', { allowLocalStorage: true });
     
     if (cachedClasses?.data?.classes && Array.isArray(cachedClasses.data.classes)) {
       setClasses(cachedClasses.data.classes);
       setIsLoadingClasses(false);
-      if (cachedClasses.data.terms?.length) {
-        setTerms(cachedClasses.data.terms);
-        setSelectedTermId(cachedClasses.data.terms[0].id);
+      const cachedTerms = cachedClasses.data.terms;
+      if (cachedTerms?.length) {
+        setTerms(cachedTerms);
+        setSelectedTermId(cachedTerms[0].id);
       }
       const firstClassId = cachedClasses.data.classes[0]?.id;
       if (firstClassId) {
         setSelectedClassId(firstClassId);
-        const cachedRoster = getCachedApiResponse<any>(`/admin/attendance/class/${firstClassId}?preview=true`, { allowLocalStorage: true })
-          || getCachedApiResponse<any>(`/admin/attendance/class/${firstClassId}`, { allowLocalStorage: true });
+        const cachedRoster = getCachedApiResponse<ClassRosterResponse>(`/admin/attendance/class/${firstClassId}`, { allowLocalStorage: true });
         if (cachedRoster?.data) {
           setSelectedClassInfo(cachedRoster.data.classInfo);
           setStudents(cachedRoster.data.students || []);
@@ -153,9 +161,10 @@ export default function AdminAttendancePage() {
 
   // Load roster whenever selected class changes
   useEffect(() => {
-    if (selectedClassId) {
-      loadClassRoster(selectedClassId);
-    }
+    if (!selectedClassId) return;
+    const controller = new AbortController();
+    loadClassRoster(selectedClassId, controller.signal);
+    return () => controller.abort();
   }, [selectedClassId, loadClassRoster]);
 
   // Support opening modal via query param for automated testing & deep preview
@@ -198,28 +207,7 @@ export default function AdminAttendancePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-clip">
-      {/* 1. Global Navigation Sidebar */}
-      <AdminSidebar
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        activeRoute="/admin/attendance"
-        onLogout={handleLogout}
-      />
-
-      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0">
-        {/* 2. Global Header */}
-        <AdminHeader
-          user={{
-            initials: 'AD',
-            fullName: 'A. Dharmasiri',
-            roleTitle: 'System Administrator',
-            portalRole: 'Admin',
-          }}
-          breadcrumbCurrent="Class Attendance"
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
-
+    <>
         {/* 3. Main Attendance Dashboard Content */}
         <main className="flex-1 p-4 sm:p-7 max-w-7xl w-full mx-auto flex flex-col gap-6 min-w-0">
           {/* Page Title */}
@@ -329,9 +317,13 @@ export default function AdminAttendancePage() {
                       <div className="text-right sm:border-r border-[#F0EDF5] sm:pr-4">
                         <div className="text-[11px] text-[#777386] font-medium">Batch Turnout Average</div>
                         <div className={`text-lg font-black ${
-                          currentClass.average_percentage >= 80 ? 'text-emerald-600' : 'text-amber-600'
+                          typeof currentClass.average_percentage !== 'number'
+                            ? 'text-[#777386]'
+                            : currentClass.average_percentage >= 80
+                            ? 'text-emerald-600'
+                            : 'text-amber-600'
                         }`}>
-                          {currentClass.average_percentage}%
+                          {typeof currentClass.average_percentage === 'number' ? `${currentClass.average_percentage}%` : 'No Data'}
                         </div>
                       </div>
                       <div className="text-right">
@@ -384,7 +376,6 @@ export default function AdminAttendancePage() {
             </div>
           </div>
         </main>
-      </div>
 
       {/* Student Daily Attendance Log Modal */}
       <StudentAttendanceLogModal
@@ -436,7 +427,7 @@ export default function AdminAttendancePage() {
         classNameTitle={currentClass?.name}
         onSimulateScan={async (student) => {
           try {
-            await fetchAPI<any>('/admin/attendance/mark', {
+            await fetchAPI<unknown>('/admin/attendance/mark', {
               method: 'POST',
               body: JSON.stringify({
                 studentId: student.student_id,
@@ -455,6 +446,6 @@ export default function AdminAttendancePage() {
           }
         }}
       />
-    </div>
+    </>
   );
 }

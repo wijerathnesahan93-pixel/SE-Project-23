@@ -2,41 +2,41 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, KeyRound, Mail, CheckCircle2, AlertCircle } from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
 import { useInstitute } from '@/context/InstituteContext';
 
 export default function ForgotPasswordPage() {
   const { institute } = useInstitute();
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [devToken, setDevToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) return;
+
     setLoading(true);
     setError(null);
     setMessage(null);
-    setDevToken(null);
 
     try {
-      const res = await fetchAPI<{ message: string; devResetToken?: string }>(
-        '/auth/forgot-password',
-        {
-          method: 'POST',
-          body: JSON.stringify({ email: email.trim() }),
-        }
-      );
+      const res = await fetchAPI<{ message: string }>('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+
       if (res.success && res.data) {
         setMessage(res.data.message);
-        if (res.data.devResetToken) {
-          setDevToken(res.data.devResetToken);
-        }
+        setTimeout(() => {
+          router.push(`/reset-password?email=${encodeURIComponent(cleanEmail)}`);
+        }, 900);
       } else {
-        setError(res.error?.message || 'Unable to process recovery request.');
+        setError(res.error?.message || 'Unable to send verification code.');
       }
     } catch {
       setError('Network error connecting to authentication service.');
@@ -60,7 +60,7 @@ export default function ForgotPasswordPage() {
 
         <p className="text-xs text-[#4D495A] leading-relaxed">
           Enter the email address registered with your Student, Teacher, Parent, or Administrator
-          account to generate a secure 30-minute recovery token.
+          account. We will send a 6-digit verification code to your Gmail inbox.
         </p>
 
         {error && (
@@ -71,24 +71,14 @@ export default function ForgotPasswordPage() {
         )}
 
         {message && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs space-y-2">
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs space-y-1.5">
             <div className="flex items-start gap-2 font-semibold">
               <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
               <span>{message}</span>
             </div>
-            {devToken && (
-              <div className="pt-2 border-t border-emerald-200 space-y-2">
-                <span className="block text-[11px] text-emerald-900 font-bold">
-                  Local Development Reset Link:
-                </span>
-                <Link
-                  href={`/reset-password?token=${encodeURIComponent(devToken)}`}
-                  className="inline-block w-full text-center py-2 px-3 rounded-lg bg-[#7655C9] text-white font-bold text-xs hover:bg-[#6344B5] transition-colors"
-                >
-                  Continue to Reset Password
-                </Link>
-              </div>
-            )}
+            <p className="text-[11px] text-emerald-700 pl-6">
+              Redirecting to enter your 6-digit code...
+            </p>
           </div>
         )}
 
@@ -105,7 +95,7 @@ export default function ForgotPasswordPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@lpf.lk"
+                placeholder="name@gmail.com"
                 className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#EAE7F0] bg-[#F7F6FA] text-xs font-medium text-[#24212D] outline-none focus:bg-white focus:border-[#7655C9]"
               />
             </div>
@@ -113,10 +103,10 @@ export default function ForgotPasswordPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || Boolean(message)}
             className="w-full py-2.5 rounded-xl bg-[#7655C9] hover:bg-[#6344B5] text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-60"
           >
-            {loading ? 'Requesting Recovery Link...' : 'Send Recovery Link'}
+            {loading ? 'Sending Verification Code...' : 'Send 6-Digit Code'}
           </button>
         </form>
 
@@ -128,8 +118,11 @@ export default function ForgotPasswordPage() {
             <ArrowLeft size={14} />
             <span>Back to Sign In</span>
           </Link>
-          <Link href="/reset-password" className="text-[#777386] hover:text-[#24212D] font-medium">
-            Have a token?
+          <Link
+            href="/reset-password"
+            className="text-[#777386] hover:text-[#24212D] font-medium"
+          >
+            Already have a code?
           </Link>
         </div>
       </div>

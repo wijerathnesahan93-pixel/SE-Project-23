@@ -31,12 +31,12 @@ interface StudentSidebarProps {
 export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   student = {
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   },
   mobileOpen = false,
   onCloseMobile,

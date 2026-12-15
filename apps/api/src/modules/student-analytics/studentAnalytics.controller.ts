@@ -1,10 +1,8 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
+import { studentAnalyticsService } from '../../core/composition';
 import { resolveTargetStudentId } from '../../core/studentContext';
-import {
-  StudentAnalyticsService,
-  studentAnalyticsService,
-} from './studentAnalytics.service';
+import { StudentAnalyticsService } from './studentAnalytics.service';
 
 /**
  * HTTP Transport Layer for Student Dashboard, Subjects, Attendance, Reports & Performance.
@@ -50,11 +48,13 @@ export class StudentAnalyticsController extends BaseController {
   });
 
   public releaseTermReports = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const adminId = this.requireUserId(req);
     const { academicTermId, academicGroupId, status } = req.body || {};
     const result = await this.service.releaseTermReports({
       academicTermId: String(academicTermId || ''),
       academicGroupId: academicGroupId ? String(academicGroupId) : undefined,
       status,
+      adminId,
     });
     this.ok(res, result);
   });

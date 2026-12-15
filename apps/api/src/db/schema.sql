@@ -2,8 +2,8 @@
 -- LPF IntelliLearn - Master Database Schema
 -- Database Name: LMS_SE_PROJECT (lms_se_project)
 -- Generated for PostgreSQL 18.x
--- Total Tables: 33 Normalized Tables
--- Strictly Aligned with 99 User Stories (US-001 to US-099)
+-- Total Tables: 44 Normalized Tables
+-- Strictly Aligned with 99 User Stories (US-001 to US-099) + Cambridge Grading Engine
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
     last_name VARCHAR(100) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'TEACHER', 'STUDENT', 'PARENT')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -35,13 +36,14 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Password Reset Tokens (US-003: Forgotten password recovery OTP/token)
+-- Password Reset Tokens (US-003: Forgotten password 6-digit OTP recovery)
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
     id VARCHAR(36) PRIMARY KEY,
     user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     token_hash VARCHAR(255) NOT NULL,
     expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
     used_at TIMESTAMP WITH TIME ZONE,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -78,6 +80,14 @@ CREATE TABLE IF NOT EXISTS institute_settings (
     address TEXT,
     telephone VARCHAR(50),
     email VARCHAR(255),
+    hotline VARCHAR(50) DEFAULT '+94 77 123 4567',
+    registration_number VARCHAR(100) DEFAULT 'W/GA/2021/489',
+    signatory_name VARCHAR(150) DEFAULT 'Dr. K. Liyanage',
+    signatory_title VARCHAR(150) DEFAULT 'Director of Academic Affairs & Examinations',
+    website VARCHAR(255) DEFAULT 'https://lpf.lk',
+    motto TEXT DEFAULT 'Inspiring Academic Excellence, Fostering Global Competence',
+    active_academic_year_id VARCHAR(36),
+    primary_color VARCHAR(30) DEFAULT '#7655C9',
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -99,11 +109,16 @@ CREATE TABLE IF NOT EXISTS academic_years (
 CREATE TABLE IF NOT EXISTS academic_terms (
     id VARCHAR(36) PRIMARY KEY,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    academic_group_id VARCHAR(36),
     name VARCHAR(100) NOT NULL,
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
+    status VARCHAR(50) DEFAULT 'in-progress',
+    cycle_code VARCHAR(50),
+    date_note VARCHAR(255),
+    is_current_session BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_year_term UNIQUE (academic_year_id, name)
+    CONSTRAINT uq_year_group_term UNIQUE (academic_year_id, academic_group_id, name)
 );
 
 -- Academic Weeks (US-020: Weekly Topic Management)
@@ -128,6 +143,7 @@ CREATE TABLE IF NOT EXISTS academic_categories (
     description TEXT,
     sort_order INT NOT NULL DEFAULT 1,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -138,6 +154,7 @@ CREATE TABLE IF NOT EXISTS academic_levels (
     category_id VARCHAR(36) REFERENCES academic_categories(id) ON DELETE SET NULL,
     custom_name VARCHAR(100) NOT NULL UNIQUE,
     display_name VARCHAR(150),
+    qualification_track VARCHAR(50),
     description TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -153,8 +170,10 @@ CREATE TABLE IF NOT EXISTS academic_groups (
     badge_color VARCHAR(30),
     cambridge_stage VARCHAR(50),
     year_group VARCHAR(100),
+    default_category_id VARCHAR(36) REFERENCES academic_categories(id) ON DELETE SET NULL,
     description TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_level_group UNIQUE (academic_level_id, custom_name)
 );
@@ -166,6 +185,7 @@ CREATE TABLE IF NOT EXISTS student_group_assignments (
     academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id)
 );
@@ -179,6 +199,10 @@ CREATE TABLE IF NOT EXISTS subjects (
     exam_board VARCHAR(50) DEFAULT 'CAIE',
     key_stage VARCHAR(50),
     pathway VARCHAR(100),
+    assessment_model VARCHAR(50) DEFAULT 'LINEAR',
+    grading_scale VARCHAR(50) DEFAULT 'A*_TO_G',
+    credit_hours INT DEFAULT 4,
+    cover_image_url TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -272,6 +296,9 @@ CREATE TABLE IF NOT EXISTS assignments (
     max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
     is_published BOOLEAN NOT NULL DEFAULT FALSE,
     published_at TIMESTAMP WITH TIME ZONE,
+    question_paper_name VARCHAR(255),
+    question_paper_url TEXT,
+    question_paper_size BIGINT,
     created_by VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -288,6 +315,11 @@ CREATE TABLE IF NOT EXISTS mcq_questions (
     option_d TEXT NOT NULL,
     correct_option CHAR(1) NOT NULL CHECK (correct_option IN ('A', 'B', 'C', 'D')),
     sort_order INT NOT NULL DEFAULT 1,
+    solution_rationale TEXT,
+    title VARCHAR(255),
+    allocated_marks NUMERIC(5, 2) DEFAULT 1.00,
+    image_url TEXT,
+    explanation TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -319,6 +351,7 @@ CREATE TABLE IF NOT EXISTS submission_versions (
     teacher_feedback TEXT,
     graded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     graded_at TIMESTAMP WITH TIME ZONE,
+    note_text TEXT,
     CONSTRAINT uq_submission_attempt UNIQUE (submission_id, attempt_number)
 );
 
@@ -359,6 +392,9 @@ CREATE TABLE IF NOT EXISTS physical_exam_marks (
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     awarded_mark NUMERIC(5, 2) NOT NULL,
     max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
+    grading_scheme_id VARCHAR(36),
+    awarded_grade_snapshot VARCHAR(16),
+    is_locked BOOLEAN NOT NULL DEFAULT FALSE,
     recorded_by VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -370,6 +406,7 @@ CREATE TABLE IF NOT EXISTS term_reports (
     id VARCHAR(36) PRIMARY KEY,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
     academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    academic_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE SET NULL,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     status VARCHAR(20) NOT NULL DEFAULT 'GENERATED' CHECK (status IN ('GENERATED', 'RELEASED')),
     pdf_file_url TEXT,
@@ -399,7 +436,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     id VARCHAR(64) PRIMARY KEY,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     date DATE NOT NULL,
-    status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'ABSENT')),
+    status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'ABSENT', 'EXCUSED', 'LATE')),
     source VARCHAR(50) NOT NULL DEFAULT 'DIGITAL_QR',
     remarks TEXT,
     external_event_id VARCHAR(100) UNIQUE, -- Idempotency: prevents duplicate webhook inserts
@@ -523,3 +560,159 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DE
 CREATE INDEX IF NOT EXISTS idx_student_group_active ON student_group_assignments(student_id, is_active) INCLUDE (academic_group_id);
 CREATE INDEX IF NOT EXISTS idx_teacher_assignments_teacher_covering ON teacher_assignments(teacher_id) INCLUDE (subject_id, academic_group_id);
 CREATE INDEX IF NOT EXISTS idx_academic_terms_year_created ON academic_terms(academic_year_id, created_at);
+
+-- ------------------------------------------------------------------------------
+-- 11. Configurable Grading Schemes & Official Cambridge Qualification Assessment
+-- ------------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS grading_schemes (
+    id VARCHAR(36) PRIMARY KEY,
+    code VARCHAR(64) NOT NULL UNIQUE,
+    name VARCHAR(150) NOT NULL,
+    scope VARCHAR(20) NOT NULL CHECK (scope IN ('INTERNAL', 'CAMBRIDGE')),
+    scale_type VARCHAR(40) NOT NULL,
+    version INT NOT NULL DEFAULT 1,
+    description TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS grading_scheme_boundaries (
+    id VARCHAR(36) PRIMARY KEY,
+    scheme_id VARCHAR(36) NOT NULL REFERENCES grading_schemes(id) ON DELETE CASCADE,
+    grade_label VARCHAR(16) NOT NULL,
+    min_percentage NUMERIC(5, 2),
+    max_percentage NUMERIC(5, 2),
+    pum_min INT,
+    pum_max INT,
+    grade_points NUMERIC(3, 2) DEFAULT 0.00,
+    is_passing BOOLEAN NOT NULL DEFAULT TRUE,
+    descriptor VARCHAR(150),
+    sort_order INT NOT NULL DEFAULT 1,
+    CONSTRAINT uq_scheme_grade UNIQUE (scheme_id, grade_label)
+);
+
+CREATE TABLE IF NOT EXISTS syllabus_options (
+    id VARCHAR(36) PRIMARY KEY,
+    subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    qualification_type VARCHAR(30) NOT NULL CHECK (
+      qualification_type IN ('PRIMARY', 'LOWER_SECONDARY', 'IGCSE', 'O_LEVEL', 'AS_LEVEL', 'A_LEVEL')
+    ),
+    option_code VARCHAR(32) NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    assessment_route VARCHAR(30) NOT NULL CHECK (
+      assessment_route IN ('LINEAR', 'STAGED', 'CORE', 'EXTENDED', 'CHECKPOINT')
+    ),
+    grading_scheme_id VARCHAR(36) NOT NULL REFERENCES grading_schemes(id) ON DELETE RESTRICT,
+    max_grade_cap VARCHAR(16),
+    pum_eligible BOOLEAN NOT NULL DEFAULT TRUE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_subject_option_qual UNIQUE (subject_id, option_code, qualification_type)
+);
+
+CREATE TABLE IF NOT EXISTS examination_series (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    series_code VARCHAR(40) NOT NULL UNIQUE,
+    exam_board VARCHAR(40) NOT NULL DEFAULT 'CAIE',
+    series_date DATE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('DRAFT', 'OPEN', 'LOCKED', 'PUBLISHED')),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS assessment_components (
+    id VARCHAR(36) PRIMARY KEY,
+    syllabus_option_id VARCHAR(36) NOT NULL REFERENCES syllabus_options(id) ON DELETE CASCADE,
+    component_code VARCHAR(32) NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    max_raw_mark NUMERIC(6, 2) NOT NULL CHECK (max_raw_mark > 0),
+    weight_factor NUMERIC(6, 4) NOT NULL DEFAULT 1.0000 CHECK (weight_factor > 0),
+    weighted_max_mark NUMERIC(6, 2) NOT NULL,
+    component_type VARCHAR(30) NOT NULL DEFAULT 'WRITTEN' CHECK (
+      component_type IN ('WRITTEN', 'PRACTICAL', 'COURSEWORK', 'ORAL')
+    ),
+    is_optional BOOLEAN NOT NULL DEFAULT FALSE,
+    is_staged_as_component BOOLEAN NOT NULL DEFAULT FALSE,
+    sort_order INT NOT NULL DEFAULT 1,
+    CONSTRAINT uq_option_component UNIQUE (syllabus_option_id, component_code)
+);
+
+CREATE TABLE IF NOT EXISTS grade_thresholds (
+    id VARCHAR(36) PRIMARY KEY,
+    examination_series_id VARCHAR(36) NOT NULL REFERENCES examination_series(id) ON DELETE CASCADE,
+    syllabus_option_id VARCHAR(36) NOT NULL REFERENCES syllabus_options(id) ON DELETE CASCADE,
+    component_id VARCHAR(36) REFERENCES assessment_components(id) ON DELETE CASCADE,
+    scope_key VARCHAR(40) NOT NULL DEFAULT 'OVERALL',
+    grade_label VARCHAR(16) NOT NULL,
+    min_mark NUMERIC(6, 2) NOT NULL CHECK (min_mark >= 0),
+    pum_min INT,
+    pum_max INT,
+    threshold_version INT NOT NULL DEFAULT 1,
+    is_official BOOLEAN NOT NULL DEFAULT FALSE,
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_series_option_scope_grade_ver UNIQUE (
+      examination_series_id,
+      syllabus_option_id,
+      scope_key,
+      grade_label,
+      threshold_version
+    )
+);
+
+CREATE TABLE IF NOT EXISTS student_exam_entries (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    academic_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE SET NULL,
+    examination_series_id VARCHAR(36) NOT NULL REFERENCES examination_series(id) ON DELETE CASCADE,
+    syllabus_option_id VARCHAR(36) NOT NULL REFERENCES syllabus_options(id) ON DELETE CASCADE,
+    carried_forward_entry_id VARCHAR(36) REFERENCES student_exam_entries(id) ON DELETE SET NULL,
+    entry_status VARCHAR(20) NOT NULL DEFAULT 'REGISTERED' CHECK (
+      entry_status IN ('REGISTERED', 'WITHDRAWN', 'COMPLETED')
+    ),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_student_series_option UNIQUE (student_id, examination_series_id, syllabus_option_id)
+);
+
+CREATE TABLE IF NOT EXISTS student_component_results (
+    id VARCHAR(36) PRIMARY KEY,
+    student_exam_entry_id VARCHAR(36) NOT NULL REFERENCES student_exam_entries(id) ON DELETE CASCADE,
+    component_id VARCHAR(36) NOT NULL REFERENCES assessment_components(id) ON DELETE CASCADE,
+    raw_mark NUMERIC(6, 2),
+    max_raw_mark_snapshot NUMERIC(6, 2) NOT NULL,
+    weighted_mark NUMERIC(6, 2),
+    weight_factor_snapshot NUMERIC(6, 4) NOT NULL,
+    component_grade VARCHAR(16),
+    is_absent BOOLEAN NOT NULL DEFAULT FALSE,
+    recorded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_entry_component UNIQUE (student_exam_entry_id, component_id)
+);
+
+CREATE TABLE IF NOT EXISTS student_qualification_results (
+    id VARCHAR(36) PRIMARY KEY,
+    student_exam_entry_id VARCHAR(36) NOT NULL UNIQUE REFERENCES student_exam_entries(id) ON DELETE CASCADE,
+    total_weighted_mark NUMERIC(6, 2),
+    awarded_grade VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    pum_score INT,
+    is_ungraded BOOLEAN NOT NULL DEFAULT FALSE,
+    fallback_as_awarded BOOLEAN NOT NULL DEFAULT FALSE,
+    threshold_version_used INT,
+    grading_scheme_version_used INT,
+    result_snapshot_json JSONB,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'VERIFIED', 'RELEASED')),
+    released_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    released_at TIMESTAMP WITH TIME ZONE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_syllabus_options_subject ON syllabus_options(subject_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_assessment_components_option ON assessment_components(syllabus_option_id);
+CREATE INDEX IF NOT EXISTS idx_grade_thresholds_lookup ON grade_thresholds(examination_series_id, syllabus_option_id, scope_key);
+CREATE INDEX IF NOT EXISTS idx_student_exam_entries_student ON student_exam_entries(student_id, examination_series_id);
+CREATE INDEX IF NOT EXISTS idx_student_comp_results_entry ON student_component_results(student_exam_entry_id);
+CREATE INDEX IF NOT EXISTS idx_student_qual_results_status ON student_qualification_results(status);

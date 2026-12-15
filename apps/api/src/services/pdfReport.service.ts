@@ -29,15 +29,17 @@ export interface TermAcademicReportPdfInput {
     serialNumber: string;
   };
   subjects: TermReportSubjectRow[];
-  overallAverage: number;
+  overallAverage: number | null;
   overallGrade: string;
   standing: string;
   attendance: {
     presentDays: number;
+    lateDays?: number;
     absentDays: number;
     excusedDays: number;
     totalDays: number;
-    percentage: number;
+    percentage: number | null;
+    displayRate?: string;
   };
 }
 
@@ -133,11 +135,22 @@ export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput)
   y -= 12;
   ops.push('0.96 0.96 0.99 rg 40 ' + (y - 42) + ' 532 54 re f');
   ops.push('0.14 0.13 0.18 rg');
+  const overallAvgText =
+    input.overallAverage !== null && input.overallAverage !== undefined
+      ? `${input.overallAverage}%`
+      : 'Pending';
+  const attRateText =
+    input.attendance.displayRate ||
+    (input.attendance.percentage !== null && input.attendance.percentage !== undefined
+      ? `${input.attendance.percentage}%`
+      : 'No Data');
+  const latePart =
+    typeof input.attendance.lateDays === 'number' ? `   |   Late: ${input.attendance.lateDays}` : '';
   ops.push(
-    `BT /F2 10 Tf 48 ${y - 4} Td (Term Academic Summary:) Tj /F1 10 Tf 180 ${y - 4} Td (Overall Average: ${input.overallAverage}%   |   Grade: ${escapePdfText(input.overallGrade)}   |   Standing: ${escapePdfText(input.standing)}) Tj ET`
+    `BT /F2 10 Tf 48 ${y - 4} Td (Term Academic Summary:) Tj /F1 10 Tf 180 ${y - 4} Td (Overall Average: ${escapePdfText(overallAvgText)}   |   Grade: ${escapePdfText(input.overallGrade)}   |   Standing: ${escapePdfText(input.standing)}) Tj ET`
   );
   ops.push(
-    `BT /F2 10 Tf 48 ${y - 24} Td (Term Attendance Summary:) Tj /F1 10 Tf 185 ${y - 24} Td (Present: ${input.attendance.presentDays}   |   Absent: ${input.attendance.absentDays}   |   Excused: ${input.attendance.excusedDays}   |   Total Days: ${input.attendance.totalDays}   |   Rate: ${input.attendance.percentage}%) Tj ET`
+    `BT /F2 10 Tf 48 ${y - 24} Td (Term Attendance Summary:) Tj /F1 10 Tf 185 ${y - 24} Td (Present: ${input.attendance.presentDays}${latePart}   |   Absent: ${input.attendance.absentDays}   |   Excused: ${input.attendance.excusedDays}   |   Total: ${input.attendance.totalDays}   |   Rate: ${escapePdfText(attRateText)}) Tj ET`
   );
 
   // Signatory Footer
@@ -181,4 +194,176 @@ export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput)
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
 
   return Buffer.from(pdf, 'utf-8');
+}
+
+export interface TeacherDiagnosticTopicPdfItem {
+  name: string;
+  masteryPercentage: number;
+  diagnosticTier: string;
+  studentsBelow50Count: number;
+  totalStudentsAssessed: number;
+  strugglingStudentNames: string[];
+}
+
+export interface TeacherDiagnosticPdfInput {
+  instituteName: string;
+  teacherName: string;
+  subjectName: string;
+  academicGroupName: string;
+  generatedDate: string;
+  kpis: {
+    topicsAnalysed: number;
+    averageMastery: number;
+    weakTopicsCount: number;
+    studentsNeedingSupportCount: number;
+  };
+  topics: TeacherDiagnosticTopicPdfItem[];
+}
+
+/**
+ * Generates an official %PDF-1.4 Teacher Diagnostic Summary report (SD-04).
+ */
+export function generateTeacherDiagnosticSummaryPdf(input: TeacherDiagnosticPdfInput): Buffer {
+  const ops: string[] = [];
+
+  ops.push('0.46 0.33 0.79 rg');
+  ops.push('40 725 532 42 re f');
+  ops.push('1 1 1 rg');
+  ops.push(`BT /F2 14 Tf 52 746 Td (${escapePdfText(input.instituteName || 'LPF Academy')}) Tj ET`);
+  ops.push('BT /F1 9 Tf 52 733 Td (TEACHER DIAGNOSTIC PERFORMANCE SUMMARY) Tj ET');
+
+  ops.push('0.14 0.13 0.18 rg');
+  ops.push(`BT /F2 10 Tf 40 698 Td (Teacher:) Tj /F1 10 Tf 110 698 Td (${escapePdfText(input.teacherName)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 320 698 Td (Generated:) Tj /F1 10 Tf 390 698 Td (${escapePdfText(input.generatedDate)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 40 682 Td (Subject:) Tj /F1 10 Tf 110 682 Td (${escapePdfText(input.subjectName)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 320 682 Td (Cohort:) Tj /F1 10 Tf 390 682 Td (${escapePdfText(input.academicGroupName)}) Tj ET`);
+
+  ops.push('0.96 0.96 0.99 rg 40 644 532 28 re f');
+  ops.push('0.14 0.13 0.18 rg');
+  ops.push(
+    `BT /F2 9 Tf 48 655 Td (Topics: ${input.kpis.topicsAnalysed}   |   Cohort Avg Mastery: ${input.kpis.averageMastery}%   |   Weak Topics (<50%): ${input.kpis.weakTopicsCount}   |   Students Needing Support: ${input.kpis.studentsNeedingSupportCount}) Tj ET`
+  );
+
+  let y = 620;
+  ops.push(`0.94 0.93 0.98 rg 40 ${y - 6} 532 22 re f`);
+  ops.push('0.14 0.13 0.18 rg');
+  ops.push(`BT /F2 9 Tf 46 ${y} Td (SYLLABUS TOPIC) Tj ET`);
+  ops.push(`BT /F2 9 Tf 235 ${y} Td (MASTERY %) Tj ET`);
+  ops.push(`BT /F2 9 Tf 305 ${y} Td (DIAGNOSTIC TIER) Tj ET`);
+  ops.push(`BT /F2 9 Tf 430 ${y} Td (BELOW 50% / TOTAL) Tj ET`);
+
+  y -= 22;
+  const topics = input.topics.slice(0, 18);
+  if (topics.length === 0) {
+    ops.push(`BT /F1 9 Tf 46 ${y} Td (No topic assessment data matches the selected filter criteria.) Tj ET`);
+    y -= 20;
+  } else {
+    for (const t of topics) {
+      if (y < 95) break;
+      ops.push(`BT /F1 9 Tf 46 ${y} Td (${escapePdfText(t.name.slice(0, 34))}) Tj ET`);
+      ops.push(`BT /F2 9 Tf 245 ${y} Td (${escapePdfText(`${t.masteryPercentage}%`)}) Tj ET`);
+      ops.push(`BT /F1 9 Tf 305 ${y} Td (${escapePdfText(t.diagnosticTier.slice(0, 22))}) Tj ET`);
+      ops.push(
+        `BT /F1 9 Tf 450 ${y} Td (${escapePdfText(`${t.studentsBelow50Count} / ${t.totalStudentsAssessed}`)}) Tj ET`
+      );
+      if (t.strugglingStudentNames.length > 0 && y > 115) {
+        y -= 13;
+        ops.push(
+          `BT /F1 8 Tf 56 ${y} Td (Priority Support: ${escapePdfText(t.strugglingStudentNames.join(', ').slice(0, 88))}) Tj ET`
+        );
+      }
+      ops.push(`0.91 0.90 0.94 RG 0.5 w 40 ${y - 5} m 572 ${y - 5} l S`);
+      y -= 18;
+    }
+  }
+
+  ops.push('BT /F1 8 Tf 40 52 Td (Confidential Diagnostic Summary - Strictly scoped to assigned teacher classes & subjects.) Tj ET');
+
+  const streamContent = ops.join('\n');
+  const streamByteLen = Buffer.byteLength(streamContent, 'utf-8');
+
+  const objects: string[] = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${streamByteLen} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf-8'));
+    pdf += obj;
+  }
+
+  const xrefOffset = Buffer.byteLength(pdf, 'utf-8');
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return Buffer.from(pdf, 'utf-8');
+}
+
+
+/**
+ * Generates a fallback coursework PDF summary when legacy submission metadata lacks binary files (CQ-03).
+ */
+export function generateCourseworkFallbackPdf({
+  studentName,
+  assignmentTitle,
+  fileName,
+}: {
+  studentName: string;
+  assignmentTitle: string;
+  fileName: string;
+}): Buffer {
+  const cleanTitle = (assignmentTitle || 'Coursework Assignment').replace(/[^a-zA-Z0-9 _\-]/g, ' ');
+  const cleanStudent = (studentName || 'Student').replace(/[^a-zA-Z0-9 _\-]/g, ' ');
+  const cleanName = (fileName || 'Coursework.pdf').replace(/[^a-zA-Z0-9 _\-\.]/g, '_');
+
+  const streamBody = [
+    'BT',
+    '/F1 18 Tf',
+    '50 720 Td',
+    '(LPF IntelliLearn - Coursework Submission) Tj',
+    '/F1 12 Tf',
+    '0 -36 Td',
+    `(Assignment: ${cleanTitle}) Tj`,
+    '0 -24 Td',
+    `(Student: ${cleanStudent}) Tj`,
+    '0 -24 Td',
+    `(File Name: ${cleanName}) Tj`,
+    '0 -24 Td',
+    '(Status: Coursework Submission Record) Tj',
+    'ET',
+  ].join('\n');
+  const streamLen = Buffer.byteLength(streamBody, 'utf8');
+
+  const objects = [
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj',
+    `4 0 obj << /Length ${streamLen} >> stream\n${streamBody}\nendstream\nendobj`,
+    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += `${obj}\n`;
+  }
+  const xrefOffset = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) {
+    pdf += `${String(off).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return Buffer.from(pdf, 'utf8');
 }

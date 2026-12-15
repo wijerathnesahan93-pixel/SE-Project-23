@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { pool, query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
+import { generateId } from '../../lib/id';
 
 export class UsersRepository {
   async fetchUsersInitData() {
@@ -163,10 +164,7 @@ export class UsersRepository {
     linkedStudentId?: string;
     actorUserId: string;
   }) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO users (id, email, password_hash, first_name, last_name, role, specialization_subject_id, is_active, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
@@ -242,14 +240,7 @@ export class UsersRepository {
           }),
         ]
       );
-
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async updateUserWithAudit(params: {
@@ -261,39 +252,43 @@ export class UsersRepository {
     specializationSubjectId?: string | null;
     actorUserId: string;
   }) {
-    await query(
-      `UPDATE users 
-       SET first_name = COALESCE($1, first_name),
-           last_name = COALESCE($2, last_name),
-           email = $3,
-           role = COALESCE($4, role),
-           specialization_subject_id = COALESCE($5, specialization_subject_id),
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $6`,
-      [
-        params.firstName,
-        params.lastName,
-        params.cleanEmail,
-        params.role,
-        params.specializationSubjectId || null,
-        params.id,
-      ]
-    );
+    const hasSpecUpdate = params.specializationSubjectId !== undefined;
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE users 
+         SET first_name = COALESCE($1, first_name),
+             last_name = COALESCE($2, last_name),
+             email = $3,
+             role = COALESCE($4, role),
+             specialization_subject_id = CASE WHEN $5::boolean THEN $6 ELSE specialization_subject_id END,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $7`,
+        [
+          params.firstName ?? null,
+          params.lastName ?? null,
+          params.cleanEmail,
+          params.role ?? null,
+          hasSpecUpdate,
+          params.specializationSubjectId ?? null,
+          params.id,
+        ]
+      );
 
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
-       VALUES ($1, $2, 'USER_UPDATED', 'users', $3, $4)`,
-      [
-        `aud_${crypto.randomUUID().slice(0, 16)}`,
-        params.actorUserId,
-        params.id,
-        JSON.stringify({
-          email: params.cleanEmail,
-          role: params.role,
-          name: `${params.firstName} ${params.lastName}`,
-        }),
-      ]
-    );
+      await client.query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+         VALUES ($1, $2, 'USER_UPDATED', 'users', $3, $4)`,
+        [
+          generateId('aud'),
+          params.actorUserId,
+          params.id,
+          JSON.stringify({
+            email: params.cleanEmail,
+            role: params.role,
+            name: `${params.firstName || ''} ${params.lastName || ''}`.trim(),
+          }),
+        ]
+      );
+    });
   }
 
   async toggleUserStatusWithAudit(params: {
@@ -302,40 +297,44 @@ export class UsersRepository {
     newStatus: boolean;
     actorUserId: string;
   }) {
-    await query(
-      `UPDATE users SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
-      [params.newStatus, params.id]
-    );
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE users SET is_active = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+        [params.newStatus, params.id]
+      );
 
-    if (!params.newStatus) {
-      await query(`UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1`, [params.id]);
-    }
+      if (!params.newStatus) {
+        await client.query(`UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1`, [params.id]);
+      }
 
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
-       VALUES ($1, $2, $3, 'users', $4, $5)`,
-      [
-        `aud_${crypto.randomUUID().slice(0, 16)}`,
-        params.actorUserId,
-        params.newStatus ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
-        params.id,
-        JSON.stringify({ email: params.email, newStatus: params.newStatus }),
-      ]
-    );
+      await client.query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+         VALUES ($1, $2, $3, 'users', $4, $5)`,
+        [
+          generateId('aud'),
+          params.actorUserId,
+          params.newStatus ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
+          params.id,
+          JSON.stringify({ email: params.email, newStatus: params.newStatus }),
+        ]
+      );
+    });
   }
 
   async deleteUserWithAudit(id: string, email: string, actorUserId: string) {
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
-       VALUES ($1, $2, 'USER_DELETED', 'users', $3, $4)`,
-      [
-        `aud_${crypto.randomUUID().slice(0, 16)}`,
-        actorUserId,
-        id,
-        JSON.stringify({ deletedEmail: email }),
-      ]
-    );
-    await query(`DELETE FROM users WHERE id = $1`, [id]);
+    await withTransaction(async (client) => {
+      await client.query(`DELETE FROM users WHERE id = $1`, [id]);
+      await client.query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
+         VALUES ($1, $2, 'USER_DELETED', 'users', $3, $4)`,
+        [
+          generateId('aud'),
+          actorUserId,
+          id,
+          JSON.stringify({ deletedEmail: email }),
+        ]
+      );
+    });
   }
 
   async fetchParentStudentLinksData() {
@@ -394,15 +393,16 @@ export class UsersRepository {
   }
 
   async linkStudentsToParent(parentId: string, studentIds: string[]) {
-    for (const sId of studentIds) {
-      const linkId = `psl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      await query(
-        `INSERT INTO parent_student_links (id, parent_id, student_id)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (parent_id, student_id) DO NOTHING;`,
-        [linkId, parentId, sId]
-      );
-    }
+    const cleanIds = studentIds.filter(Boolean);
+    if (cleanIds.length === 0) return;
+    const linkIds = cleanIds.map(() => generateId('psl'));
+    await query(
+      `INSERT INTO parent_student_links (id, parent_id, student_id)
+       SELECT id, $2, student_id
+       FROM UNNEST($1::text[], $3::text[]) AS t(id, student_id)
+       ON CONFLICT (parent_id, student_id) DO NOTHING;`,
+      [linkIds, parentId, cleanIds]
+    );
   }
 
   async unlinkStudentFromParent(parentId: string, studentId: string) {

@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ChevronLeft,
-  ChevronRight,
   Plus,
   Trash2,
   Copy,
@@ -18,7 +17,6 @@ import {
   Tag,
   Image as ImageIcon,
   Check,
-  AlertTriangle,
   Layers,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
@@ -69,11 +67,11 @@ function TeacherMCQBuilderContent() {
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Eng. D.',
-    lastName: 'Ranasinghe',
-    fullName: 'Eng. D. Ranasinghe',
-    email: 'd.ranasinghe@teacher.lpf.lk',
-    initials: 'DR',
+    firstName: 'Faculty',
+    lastName: 'Member',
+    fullName: 'Faculty Member',
+    email: 'teacher@lpf.lk',
+    initials: 'FM',
     roleTitle: 'Teacher Account',
   });
 
@@ -97,7 +95,7 @@ function TeacherMCQBuilderContent() {
   ]);
 
   const [activeIndex, setActiveIndex] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -106,15 +104,15 @@ function TeacherMCQBuilderContent() {
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
-      const firstName = user.firstName || 'Eng. D.';
-      const lastName = user.lastName || 'Ranasinghe';
+      const firstName = user.firstName || 'Faculty';
+      const lastName = user.lastName || 'Member';
       setTeacher({
         id: user.id || 'usr_teacher',
         firstName,
         lastName,
         fullName: `${firstName} ${lastName}`.trim(),
-        email: user.email || 'd.ranasinghe@teacher.lpf.lk',
-        initials: 'DR',
+        email: user.email || 'teacher@lpf.lk',
+        initials: `${firstName[0] || 'F'}${lastName[0] || 'M'}`.toUpperCase(),
         roleTitle: user.role === 'ADMIN' ? 'Administrator' : 'Teacher Account',
       });
     }
@@ -189,7 +187,7 @@ function TeacherMCQBuilderContent() {
 
   const activeQuestion = questions[activeIndex] || questions[0];
 
-  const updateActiveQuestion = (field: keyof QuestionItem, val: any) => {
+  const updateActiveQuestion = <K extends keyof QuestionItem>(field: K, val: QuestionItem[K]) => {
     setQuestions((prev) => {
       const copy = [...prev];
       const target = { ...copy[activeIndex], [field]: val };
@@ -336,7 +334,7 @@ function TeacherMCQBuilderContent() {
 
     try {
       setSaving(true);
-      const res = await fetchAPI<any>(`/teacher/assignments/${assignmentId}/questions`, {
+      const res = await fetchAPI<unknown>(`/teacher/assignments/${assignmentId}/questions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -357,8 +355,8 @@ function TeacherMCQBuilderContent() {
       } else {
         setErrorMessage(res.error?.message || 'Failed to save questions.');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Error occurred while saving questions.');
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Error occurred while saving questions.');
     } finally {
       setSaving(false);
     }
@@ -710,7 +708,7 @@ function TeacherMCQBuilderContent() {
                   <div className="space-y-2.5">
                     {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
                       const isCorrect = activeQuestion.correctOption === optKey;
-                      const fieldName = `option${optKey}` as keyof QuestionItem;
+                      const fieldName = `option${optKey}` as const;
 
                       return (
                         <div
@@ -741,7 +739,7 @@ function TeacherMCQBuilderContent() {
                           {/* Input */}
                           <input
                             type="text"
-                            value={(activeQuestion[fieldName] as string) || ''}
+                            value={activeQuestion[fieldName] || ''}
                             onChange={(e) => updateActiveQuestion(fieldName, e.target.value)}
                             onClick={(e) => e.stopPropagation()}
                             placeholder={`Enter text for Option ${optKey}...`}

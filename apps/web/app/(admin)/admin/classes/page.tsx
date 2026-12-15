@@ -1,11 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
-import { AdminSidebar } from '@/components/admin/AdminSidebar';
-import { AdminHeader } from '@/components/admin/AdminHeader';
-import { getStoredToken, getStoredUser, clearAuthSession } from '@/lib/auth';
 import {
   ClassCohort,
   AcademicTermItem,
@@ -14,7 +10,6 @@ import {
   CreateClassPayload,
   AddTermPayload,
   EnrolStudentPayload,
-  INITIAL_CLASS_COHORTS,
   ClassListSidebar,
   ClassDetailHeader,
   ClassTermsSection,
@@ -30,32 +25,78 @@ import {
   UnmapStudentModal,
   AddClassSubjectModal,
   AssignClassTeacherModal,
+  ClassSubjectStudentsModal,
+  ManageStudentSubjectsModal,
+  CategoriesTab,
+  SubjectsTab,
+  CambridgeAssessmentTab,
 } from '@/components/admin/classes';
 import { TeacherOption, resolveCambridgeStage } from '@/components/admin/classes/teacher-suitability';
 import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
 
 const LOCAL_STORAGE_KEY = 'lms_classes_cohorts_v1';
 
+interface CambridgeSubjectOption {
+  id: string;
+  name: string;
+  code: string;
+  keyStage?: string;
+  examBoard?: string;
+  pathway?: string;
+}
+
+interface ApiStudentUser {
+  id: string;
+  userCode: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  allocationSecondary?: string | null;
+  rfidUid?: string | null;
+  status: string;
+}
+
+interface ApiSubjectRow {
+  id: string;
+  name: string;
+  code: string;
+  key_stage?: string;
+  exam_board?: string;
+  pathway?: string;
+}
+
+interface ApiTeacherUser {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  specializationSubjectId?: string | null;
+  specializationName?: string | null;
+  specializationCode?: string | null;
+}
+
+interface AddedClassSubjectResponse {
+  id: string;
+  name: string;
+  code: string;
+  key_stage?: string;
+  exam_board?: string;
+  pathway?: string;
+  assignment_id?: string;
+  teacher_id?: string | null;
+  teacher_name?: string | null;
+  teacher_email?: string | null;
+  enrolled_count?: number;
+}
+
 export default function AdminClassesPage() {
-  const router = useRouter();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'cohorts' | 'categories' | 'subjects' | 'cambridge'>('cohorts');
   const [cohorts, setCohorts] = useState<ClassCohort[]>([]);
   const [selectedCohortId, setSelectedCohortId] = useState<string>('');
-  const [academicTab, setAcademicTab] = useState<'cohorts' | 'categories' | 'subjects' | 'enrollments' | 'calendar'>('cohorts');
-
-  const handleLogout = async () => {
-    try {
-      await fetchAPI('/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore network errors on signout
-    }
-    clearAuthSession();
-    router.replace('/login');
-  };
 
   // Auxiliary data
   const [systemStudents, setSystemStudents] = useState<EnrolledStudent[]>([]);
-  const [allCambridgeSubjects, setAllCambridgeSubjects] = useState<any[]>([]);
+  const [allCambridgeSubjects, setAllCambridgeSubjects] = useState<CambridgeSubjectOption[]>([]);
   const [allTeachers, setAllTeachers] = useState<TeacherOption[]>([]);
 
   // Class modals state
@@ -84,6 +125,8 @@ export default function AdminClassesPage() {
   const [isAddSubjectOpen, setIsAddSubjectOpen] = useState(false);
   const [selectedSubjectForTeacher, setSelectedSubjectForTeacher] = useState<ClassSubjectItem | null>(null);
   const [isAssignTeacherOpen, setIsAssignTeacherOpen] = useState(false);
+  const [managingStudentsForSubject, setManagingStudentsForSubject] = useState<ClassSubjectItem | null>(null);
+  const [managingSubjectsStudents, setManagingSubjectsStudents] = useState<EnrolledStudent[]>([]);
 
   // Helper to persist cohorts to both React state and localStorage
   const updateCohortsState = useCallback((newCohorts: ClassCohort[]) => {
@@ -98,24 +141,38 @@ export default function AdminClassesPage() {
     setCachedApiResponse('/admin/classes', { success: true, data: { cohorts: newCohorts } });
   }, []);
 
+  const refreshCohortsFromDb = useCallback(async () => {
+    try {
+      const res = await fetchAPI<{ cohorts: ClassCohort[] }>('/admin/classes');
+      if (res.success && Array.isArray(res.data?.cohorts)) {
+        const sanitized = res.data.cohorts.map((coh: ClassCohort) => ({
+          ...coh,
+          cambridgeStage: resolveCambridgeStage(coh.cambridgeStage, coh.name, coh.classCode, coh.yearGroup),
+        }));
+        if (sanitized.length > 0) {
+          updateCohortsState(sanitized);
+          setSelectedCohortId((prev) => {
+            const exists = res.data?.cohorts.some((c) => c.id === prev);
+            return exists ? prev : res.data?.cohorts[0]?.id || '';
+          });
+        } else {
+          updateCohortsState([]);
+          setSelectedCohortId('');
+        }
+      }
+    } catch (err) {
+      console.warn('Could not sync with /admin/classes API:', err);
+    }
+  }, [updateCohortsState]);
+
   // Hydrate on mount: from localStorage first, then sync with PostgreSQL API
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const token = getStoredToken();
-      const parsed = getStoredUser();
-      const isPreview = window.location.search.includes('preview=true');
-      if (!isPreview && (!token || parsed?.role !== 'ADMIN')) {
-        clearAuthSession();
-        router.replace('/login');
-        return;
-      }
-    }
-
     // 1. Immediately hydrate from persistent SWR cache and localStorage
-    const apiCached = getCachedApiResponse<any>('/admin/classes');
-    if (Array.isArray(apiCached?.data?.cohorts) && apiCached.data.cohorts.length > 0) {
-      setCohorts(apiCached.data.cohorts);
-      setSelectedCohortId((prev) => prev || apiCached.data.cohorts[0]?.id || '');
+    const apiCached = getCachedApiResponse<{ cohorts: ClassCohort[] }>('/admin/classes');
+    const cachedCohorts = apiCached?.data?.cohorts;
+    if (Array.isArray(cachedCohorts) && cachedCohorts.length > 0) {
+      setCohorts(cachedCohorts);
+      setSelectedCohortId((prev) => prev || cachedCohorts[0]?.id || '');
     } else if (typeof window !== 'undefined') {
       try {
         const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -132,36 +189,14 @@ export default function AdminClassesPage() {
     }
 
     // 2. Fetch fresh classes from PostgreSQL database API
-    async function loadFromDB() {
-      try {
-        const res = await fetchAPI<{ cohorts: ClassCohort[] }>('/admin/classes');
-        if (res.success && Array.isArray(res.data?.cohorts)) {
-          const sanitized = res.data.cohorts.map((coh: any) => ({
-            ...coh,
-            cambridgeStage: resolveCambridgeStage(coh.cambridgeStage, coh.name, coh.classCode, coh.yearGroup),
-          }));
-          if (sanitized.length > 0) {
-            updateCohortsState(sanitized);
-            setSelectedCohortId((prev) => {
-              const exists = res.data?.cohorts.some((c) => c.id === prev);
-              return exists ? prev : res.data?.cohorts[0]?.id || '';
-            });
-          } else {
-            updateCohortsState([]);
-            setSelectedCohortId('');
-          }
-        }
-      } catch (err) {
-        console.warn('Could not sync with /admin/classes API:', err);
-      }
-    }
+    refreshCohortsFromDb();
 
     // 3. Load registered students for Enrol student modal
     async function loadRegisteredStudents() {
       try {
-        const res = await fetchAPI<{ users: any[] }>('/admin/users?role=STUDENT');
+        const res = await fetchAPI<{ users: ApiStudentUser[] }>('/admin/users?role=STUDENT');
         if (res.success && Array.isArray(res.data?.users)) {
-          const mapped: EnrolledStudent[] = res.data.users.map((u: any) => ({
+          const mapped: EnrolledStudent[] = res.data.users.map((u) => ({
             id: u.id,
             userCode: u.userCode,
             firstName: u.firstName,
@@ -186,12 +221,12 @@ export default function AdminClassesPage() {
     async function loadAcademicMeta() {
       try {
         const [subRes, teachRes] = await Promise.all([
-          fetchAPI<any>('/admin/subjects'),
-          fetchAPI<any>('/admin/users?role=TEACHER'),
+          fetchAPI<{ subjects: ApiSubjectRow[] }>('/admin/subjects'),
+          fetchAPI<{ users: ApiTeacherUser[] }>('/admin/users?role=TEACHER'),
         ]);
         if (subRes.success && Array.isArray(subRes.data?.subjects)) {
           setAllCambridgeSubjects(
-            subRes.data.subjects.map((s: any) => ({
+            subRes.data.subjects.map((s) => ({
               id: s.id,
               name: s.name,
               code: s.code,
@@ -203,10 +238,13 @@ export default function AdminClassesPage() {
         }
         if (teachRes.success && Array.isArray(teachRes.data?.users)) {
           setAllTeachers(
-            teachRes.data.users.map((u: any) => ({
+            teachRes.data.users.map((u) => ({
               id: u.id,
               name: `${u.firstName} ${u.lastName}`.trim(),
               email: u.email,
+              specializationSubjectId: u.specializationSubjectId ?? null,
+              specializationName: u.specializationName ?? null,
+              specializationCode: u.specializationCode ?? null,
             }))
           );
         }
@@ -215,17 +253,17 @@ export default function AdminClassesPage() {
       }
     }
 
-    loadFromDB();
+    refreshCohortsFromDb();
     loadRegisteredStudents();
     loadAcademicMeta();
-  }, [updateCohortsState]);
+  }, [refreshCohortsFromDb]);
 
   // Active selected cohort (null when list is empty or nothing selected)
   const selectedCohort = cohorts.find((c) => c.id === selectedCohortId) ?? cohorts[0] ?? null;
 
   // Handler: Create New Cambridge Class Cohort
   const handleCreateClass = async (payload: CreateClassPayload) => {
-    const res = await fetchAPI<any>('/admin/classes', {
+    const res = await fetchAPI<Partial<ClassCohort> & { id: string }>('/admin/classes', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -337,14 +375,15 @@ export default function AdminClassesPage() {
     updateCohortsState(nextList);
 
     try {
-      const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/terms`, {
+      const res = await fetchAPI<{ id: string }>(`/admin/classes/${selectedCohort.id}/terms`, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      if (res.success && res.data?.id) {
+      const createdTermId = res.data?.id;
+      if (res.success && createdTermId) {
         const syncedList = nextList.map((c) => {
           if (c.id === selectedCohort.id) {
-            return { ...c, terms: c.terms.map((t) => (t.id === tempTermId ? { ...t, id: res.data.id } : t)) };
+            return { ...c, terms: c.terms.map((t) => (t.id === tempTermId ? { ...t, id: createdTermId } : t)) };
           }
           return c;
         });
@@ -363,7 +402,7 @@ export default function AdminClassesPage() {
   // Handler: Update Term
   const handleUpdateTerm = async (updatedTerm: AcademicTermItem) => {
     if (!selectedCohort) return;
-    const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/terms/${updatedTerm.id}`, {
+    const res = await fetchAPI<unknown>(`/admin/classes/${selectedCohort.id}/terms/${updatedTerm.id}`, {
       method: 'PATCH',
       body: JSON.stringify({
         termName: updatedTerm.termName,
@@ -398,7 +437,7 @@ export default function AdminClassesPage() {
     if (!selectedCohort) return;
     const term = selectedCohort.terms.find((item) => item.id === termId);
     if (!term) return;
-    const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/terms/${termId}`, {
+    const res = await fetchAPI<unknown>(`/admin/classes/${selectedCohort.id}/terms/${termId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status: 'completed', isCurrentSession: false }),
     });
@@ -420,35 +459,19 @@ export default function AdminClassesPage() {
   // Handler: Enrol Student
   const handleEnrolStudent = async (payload: EnrolStudentPayload) => {
     if (!selectedCohort) return;
-    const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/enrol`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    const res = await fetchAPI<{ id?: string; enrolledSubjectIds?: string[] }>(
+      `/admin/classes/${selectedCohort.id}/enrol`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
     if (!res.success) {
       showFeedback(res.error?.message || 'Failed to enrol student in database.', 'error');
       return;
     }
 
-    const colors: EnrolledStudent['avatarBg'][] = ['purple', 'indigo', 'pink', 'blue'];
-    const newStudent: EnrolledStudent = {
-      id: res.data?.id || `stu-${Date.now()}`,
-      userCode: payload.userCode,
-      firstName: payload.firstName,
-      lastName: payload.lastName,
-      email: payload.email,
-      rfidUid: payload.rfidUid,
-      status: 'enrolled',
-      initials: `${payload.firstName?.[0] || ''}${payload.lastName?.[0] || ''}`.toUpperCase(),
-      avatarBg: colors[selectedCohort.students.length % colors.length] ?? 'purple',
-    };
-
-    const updatedStudents = [newStudent, ...selectedCohort.students];
-    const nextList = cohorts.map((c) =>
-      c.id === selectedCohort.id
-        ? { ...c, students: updatedStudents, enrolledCount: updatedStudents.length }
-        : c
-    );
-    updateCohortsState(nextList);
+    await refreshCohortsFromDb();
     showFeedback(`Enrolled ${payload.firstName} ${payload.lastName} in ${selectedCohort.name}.`);
   };
 
@@ -505,56 +528,89 @@ export default function AdminClassesPage() {
   // ==========================================================================
   // Class Subjects & Teacher Allocation Handlers
   // ==========================================================================
-  const handleAddSubjectToCohort = async (payload: { subjectId: string; teacherId?: string }) => {
+  const handleAddSubjectToCohort = async (payload: {
+    subjectId: string;
+    teacherId?: string;
+    studentIds?: string[];
+  }) => {
     if (!selectedCohort) return;
     try {
-      const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/subjects`, {
+      const res = await fetchAPI<AddedClassSubjectResponse>(`/admin/classes/${selectedCohort.id}/subjects`, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
 
       if (res.success && res.data) {
-        const newSbj: ClassSubjectItem = {
-          id: res.data.id,
-          name: res.data.name,
-          code: res.data.code,
-          keyStage: res.data.key_stage,
-          examBoard: res.data.exam_board,
-          pathway: res.data.pathway,
-          assignmentId: res.data.assignment_id,
-          teacherId: res.data.teacher_id,
-          teacherName: res.data.teacher_name,
-          teacherEmail: res.data.teacher_email,
-        };
-
-        const updatedCohorts = cohorts.map((c) => {
-          if (c.id === selectedCohort.id) {
-            const existing = c.subjects || [];
-            return {
-              ...c,
-              subjects: [...existing.filter((s) => s.id !== newSbj.id), newSbj],
-            };
-          }
-          return c;
-        });
-
-        updateCohortsState(updatedCohorts);
-        showFeedback(`Subject "${newSbj.name}" added to ${selectedCohort.name}.`);
+        const addedName = res.data.name;
+        await refreshCohortsFromDb();
+        showFeedback(`Subject "${addedName}" added to ${selectedCohort.name}.`);
       } else {
         const msg = res.error?.message || 'Failed to add subject to class.';
         showFeedback(msg, 'error');
         throw new Error(msg);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error adding subject to class:', err);
       throw err;
     }
   };
 
+  const handleUpdateSubjectStudents = async (subjectId: string, studentIds: string[]) => {
+    if (!selectedCohort) return;
+    const res = await fetchAPI<unknown>(
+      `/admin/classes/${selectedCohort.id}/subjects/${subjectId}/students`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ studentIds }),
+      }
+    );
+    if (!res.success) {
+      const msg = res.error?.message || 'Failed to update class subject students.';
+      showFeedback(msg, 'error');
+      throw new Error(msg);
+    }
+    await refreshCohortsFromDb();
+    showFeedback(`Updated student subject roster for ${selectedCohort.name}.`);
+  };
+
+  const handleSaveSingleStudentSubjects = async (studentId: string, exactSubjectIds: string[]) => {
+    if (!selectedCohort) return;
+    const res = await fetchAPI<unknown>(`/admin/classes/${selectedCohort.id}/students/subjects`, {
+      method: 'PUT',
+      body: JSON.stringify({ studentIds: [studentId], exactSubjectIds }),
+    });
+    if (!res.success) {
+      const msg = res.error?.message || 'Failed to update student subjects.';
+      showFeedback(msg, 'error');
+      throw new Error(msg);
+    }
+    await refreshCohortsFromDb();
+    showFeedback('Student class subject choices updated.');
+  };
+
+  const handleSaveBulkStudentsSubjects = async (payload: {
+    studentIds: string[];
+    addSubjectIds: string[];
+    removeSubjectIds: string[];
+  }) => {
+    if (!selectedCohort) return;
+    const res = await fetchAPI<unknown>(`/admin/classes/${selectedCohort.id}/students/subjects`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (!res.success) {
+      const msg = res.error?.message || 'Failed to update selected students subjects.';
+      showFeedback(msg, 'error');
+      throw new Error(msg);
+    }
+    await refreshCohortsFromDb();
+    showFeedback(`Updated class subject selections for ${payload.studentIds.length} students.`);
+  };
+
   const handleAssignTeacherToSubject = async (subjectId: string, teacherId: string | null) => {
     if (!selectedCohort) return;
     try {
-      const res = await fetchAPI<any>(
+      const res = await fetchAPI<unknown>(
         `/admin/classes/${selectedCohort.id}/subjects/${subjectId}/teacher`,
         {
           method: 'PUT',
@@ -598,7 +654,7 @@ export default function AdminClassesPage() {
       return;
     }
     try {
-      const res = await fetchAPI<any>(`/admin/classes/${selectedCohort.id}/subjects/${subject.id}`, {
+      const res = await fetchAPI<unknown>(`/admin/classes/${selectedCohort.id}/subjects/${subject.id}`, {
         method: 'DELETE',
       });
 
@@ -620,27 +676,7 @@ export default function AdminClassesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6FA] w-full max-w-full overflow-x-clip">
-      {/* 1. Global Navigation Sidebar */}
-      <AdminSidebar
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        activeRoute="/admin/classes"
-        onLogout={handleLogout}
-      />
-
-      <div className="lg:pl-[240px] flex flex-col min-h-screen w-full max-w-full min-w-0">
-        {/* 2. Global Header */}
-        <AdminHeader
-          user={{
-            initials: 'AD',
-            fullName: 'A. Dharmasiri',
-            roleTitle: 'System Administrator',
-            portalRole: 'Admin',
-          }}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
-
+    <>
         <main className="flex-1 p-4 sm:p-7 max-w-7xl w-full mx-auto flex flex-col gap-6 min-w-0">
           {feedback && (
             <div
@@ -661,17 +697,48 @@ export default function AdminClassesPage() {
               </h1>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsCreateClassOpen(true)}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 w-full sm:w-auto shrink-0"
-            >
-              <Plus size={16} />
-              <span>Create New Class</span>
-            </button>
+            {activeTab === 'cohorts' && (
+              <button
+                type="button"
+                onClick={() => setIsCreateClassOpen(true)}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6543B5)] text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 w-full sm:w-auto shrink-0"
+              >
+                <Plus size={16} />
+                <span>Create New Class</span>
+              </button>
+            )}
           </div>
 
-          {/* Master-Detail Split Layout */}
+          {/* Admin Academic Governance Sub-Navigation Tabs */}
+          <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-[#EAE7F0] shadow-2xs">
+            {[
+              { id: 'cohorts', label: 'Classes, Terms & Students' },
+              { id: 'subjects', label: 'Subject Catalog' },
+              { id: 'cambridge', label: 'Exams, Grading & Reports' },
+              { id: 'categories', label: 'Cambridge Stages (Setup)' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === tab.id
+                    ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-xs'
+                    : 'text-[#6D677E] hover:bg-[#FAF9FD] hover:text-[#24212D]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {activeTab === 'categories' ? (
+            <CategoriesTab />
+          ) : activeTab === 'subjects' ? (
+            <SubjectsTab />
+          ) : activeTab === 'cambridge' ? (
+            <CambridgeAssessmentTab cohorts={cohorts} subjects={allCambridgeSubjects} />
+          ) : (
           <div className="flex flex-col lg:flex-row gap-6 items-start w-full max-w-full min-w-0">
             {/* Left Column: Class Cohorts List */}
             <ClassListSidebar
@@ -716,11 +783,13 @@ export default function AdminClassesPage() {
                 <ClassSubjectsSection
                   subjects={selectedCohort.subjects || []}
                   classTitle={selectedCohort.name}
+                  totalStudentsCount={selectedCohort.students.length}
                   onAddSubject={() => setIsAddSubjectOpen(true)}
                   onAssignTeacher={(sbj) => {
                     setSelectedSubjectForTeacher(sbj);
                     setIsAssignTeacherOpen(true);
                   }}
+                  onManageStudents={(sbj) => setManagingStudentsForSubject(sbj)}
                   onRemoveSubject={(sbj) => handleRemoveSubjectFromCohort(sbj)}
                 />
 
@@ -729,6 +798,8 @@ export default function AdminClassesPage() {
                   students={selectedCohort.students}
                   classTitle={selectedCohort.name}
                   totalEnrolledCount={selectedCohort.enrolledCount}
+                  classSubjects={selectedCohort.subjects || []}
+                  onManageStudentSubjects={(stList) => setManagingSubjectsStudents(stList)}
                   onEditStudent={(student) => {
                     setEditingStudent(student);
                     setIsEditStudentOpen(true);
@@ -776,8 +847,8 @@ export default function AdminClassesPage() {
               </div>
             )}
           </div>
+          )}
         </main>
-      </div>
 
       {/* Interactive Modals */}
       <CreateClassModal
@@ -820,6 +891,7 @@ export default function AdminClassesPage() {
             classCohortName={selectedCohort.name}
             availableStudents={systemStudents}
             alreadyEnrolledCodes={selectedCohort.students.map((s) => s.userCode)}
+            classSubjects={selectedCohort.subjects || []}
             onClose={() => setIsEnrolStudentOpen(false)}
             onSubmit={handleEnrolStudent}
           />
@@ -864,6 +936,7 @@ export default function AdminClassesPage() {
             allSubjects={allCambridgeSubjects}
             alreadyAssignedIds={(selectedCohort.subjects || []).map((s) => s.id)}
             teachers={allTeachers}
+            classStudents={selectedCohort.students}
             onClose={() => setIsAddSubjectOpen(false)}
             onSubmit={handleAddSubjectToCohort}
           />
@@ -879,8 +952,27 @@ export default function AdminClassesPage() {
             }}
             onAssign={handleAssignTeacherToSubject}
           />
+
+          <ClassSubjectStudentsModal
+            isOpen={Boolean(managingStudentsForSubject)}
+            subject={managingStudentsForSubject}
+            classCohortName={selectedCohort.name}
+            students={selectedCohort.students}
+            onClose={() => setManagingStudentsForSubject(null)}
+            onSave={handleUpdateSubjectStudents}
+          />
+
+          <ManageStudentSubjectsModal
+            isOpen={managingSubjectsStudents.length > 0}
+            targetStudents={managingSubjectsStudents}
+            classCohortName={selectedCohort.name}
+            classSubjects={selectedCohort.subjects || []}
+            onClose={() => setManagingSubjectsStudents([])}
+            onSaveSingle={handleSaveSingleStudentSubjects}
+            onSaveBulk={handleSaveBulkStudentsSubjects}
+          />
         </>
       )}
-    </div>
+    </>
   );
 }

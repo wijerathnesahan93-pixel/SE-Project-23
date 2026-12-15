@@ -18,14 +18,34 @@ import { TeacherHeader, TeacherSubject, TeacherProfile } from '@/components/teac
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
 
+interface RawTeacherSubject extends TeacherSubject {
+  cover_image_url?: string | null;
+}
+
+interface TeacherDashboardResponse {
+  kpis?: {
+    totalStudents: number;
+    activeAssignments: number;
+    pendingGrading: number;
+  };
+  subjects?: RawTeacherSubject[];
+  teacher?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    fullName: string;
+    email: string;
+  };
+}
+
 export default function TeacherDashboardPage() {
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
     roleTitle: 'Teacher Account',
   });
 
@@ -45,12 +65,12 @@ export default function TeacherDashboardPage() {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const res = await fetchAPI<any>('/teacher/dashboard');
+      const res = await fetchAPI<TeacherDashboardResponse>('/teacher/dashboard');
       if (res.success && res.data) {
         if (res.data.kpis) setKpis(res.data.kpis);
         if (res.data.subjects) {
           setSubjects(
-            res.data.subjects.map((s: any) => ({
+            res.data.subjects.map((s) => ({
               ...s,
               coverImageUrl: s.coverImageUrl || s.cover_image_url || null,
             }))

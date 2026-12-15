@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
-import { ParentService, parentService } from './parent.service';
+import { parentService } from '../../core/composition';
+import { ParentService } from './parent.service';
 
 /**
  * HTTP Transport Layer for Parent Portal endpoints.

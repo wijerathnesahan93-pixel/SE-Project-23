@@ -1,4 +1,5 @@
-import { pool, query } from '../../db';
+import { query, withTransaction } from '../../db';
+import { generateId } from '../../lib/id';
 
 export class StudentAssignmentsRepository {
   async findStudentActiveGroupIds(studentId: string): Promise<string[]> {
@@ -14,7 +15,7 @@ export class StudentAssignmentsRepository {
   }
 
   async listPublishedAssignments(studentId: string, groupIds: string[]) {
-    let sql = `
+    const sql = `
       SELECT 
         a.id, a.title, a.instructions, a.assignment_type, a.deadline, a.max_mark,
         a.is_published, a.published_at,
@@ -46,7 +47,7 @@ export class StudentAssignmentsRepository {
           LIMIT 1
         ) as student_submission_note
       FROM assignments a
-      JOIN subjects s ON a.subject_id = s.id
+      JOIN subjects s ON a.subject_id = s.id AND COALESCE(s.is_active, TRUE) = TRUE
       JOIN topics t ON a.topic_id = t.id
       JOIN academic_groups ag ON a.academic_group_id = ag.id
       JOIN users u ON a.created_by = u.id
@@ -110,7 +111,7 @@ export class StudentAssignmentsRepository {
   async findPublishedMcqForSubmission(assignmentId: string) {
     const res = await query(
       `
-        SELECT a.id, a.subject_id, a.title, a.max_mark, a.deadline, t.name as topic_name
+        SELECT a.id, a.subject_id, a.academic_group_id, a.title, a.max_mark, a.deadline, t.name as topic_name
         FROM assignments a
         JOIN topics t ON a.topic_id = t.id
         WHERE a.id = $1 AND a.is_published = true AND a.assignment_type = 'MCQ'
@@ -129,7 +130,7 @@ export class StudentAssignmentsRepository {
   }
 
   async ensureInProgressMcqSubmission(assignmentId: string, studentId: string) {
-    const subId = `sub_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const subId = generateId('sub');
     await query(
       `
         INSERT INTO submissions (
@@ -164,9 +165,7 @@ export class StudentAssignmentsRepository {
     feedbackNote: string;
     validRecords: Array<{ questionId: string; selectedOption: string; isCorrect: boolean }>;
   }) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    await withTransaction(async (client) => {
       const upsertRes = await client.query(
         `
           INSERT INTO submissions (
@@ -202,7 +201,7 @@ export class StudentAssignmentsRepository {
         const values: any[] = [];
         const valueClauses = params.validRecords.map((rec, i) => {
           const offset = i * 5;
-          const ansId = `ans_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+          const ansId = generateId('ans');
           values.push(ansId, effectiveSubId, rec.questionId, rec.selectedOption, rec.isCorrect);
           return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5})`;
         });
@@ -213,19 +212,13 @@ export class StudentAssignmentsRepository {
           values
         );
       }
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async findPublishedAssignmentByIds(normalizedId: string, rawId: string) {
     const res = await query(
       `
-        SELECT id, title, assignment_type, deadline 
+        SELECT id, subject_id, academic_group_id, title, assignment_type, deadline 
         FROM assignments 
         WHERE (id = $1 OR id = $2) AND is_published = true
       `,
@@ -241,13 +234,12 @@ export class StudentAssignmentsRepository {
     cleanFileName: string;
     safeUrl: string;
     safeSize: number;
+    mimeType?: string;
     noteText: string;
   }) {
-    let subId = '';
-    let attemptNum = 1;
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withTransaction(async (client) => {
+      let subId = '';
+      let attemptNum = 1;
 
       const checkSub = await client.query(
         `
@@ -274,7 +266,7 @@ export class StudentAssignmentsRepository {
           [subId, attemptNum]
         );
       } else {
-        subId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        subId = generateId('sub');
         attemptNum = 1;
         await client.query(
           `
@@ -285,7 +277,7 @@ export class StudentAssignmentsRepository {
         );
       }
 
-      const verId = `ver_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const verId = generateId('ver');
       await client.query(
         `
           INSERT INTO submission_versions (id, submission_id, attempt_number, submitted_at, note_text)
@@ -294,23 +286,24 @@ export class StudentAssignmentsRepository {
         [verId, subId, attemptNum, params.noteText]
       );
 
-      const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const fileId = generateId('file');
       await client.query(
         `
           INSERT INTO submission_files (id, submission_version_id, file_name, file_url, file_size_bytes, mime_type, uploaded_at)
-          VALUES ($1, $2, $3, $4, $5, 'application/pdf', NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, NOW())
         `,
-        [fileId, verId, params.cleanFileName, params.safeUrl, params.safeSize]
+        [
+          fileId,
+          verId,
+          params.cleanFileName,
+          params.safeUrl,
+          params.safeSize,
+          params.mimeType || 'application/octet-stream',
+        ]
       );
 
-      await client.query('COMMIT');
       return { subId, attemptNum };
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async getStudentSubmissionDownloadInfo(
@@ -354,7 +347,8 @@ export class StudentAssignmentsRepository {
     const asgRes = await query(
       `
         SELECT 
-          a.id, a.title, a.instructions, a.assignment_type, a.max_mark,
+          a.id, a.subject_id, a.academic_group_id, a.is_published,
+          a.title, a.instructions, a.assignment_type, a.max_mark,
           s.name as subject_name, s.code as subject_code, t.name as topic_name,
           u.first_name as teacher_first_name, u.last_name as teacher_last_name,
           sub.id as submission_id, sub.status as submission_status,
@@ -412,10 +406,14 @@ export class StudentAssignmentsRepository {
   async isStudentEnrolledInSubject(studentId: string, subjectId: string): Promise<boolean> {
     const enrollmentCheck = await query(
       `
-        SELECT 1 FROM subject_enrollments WHERE student_id = $1 AND subject_id = $2 AND status = 'ACTIVE'
+        SELECT 1
+        FROM subject_enrollments se
+        JOIN subjects s ON s.id = se.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
+        WHERE se.student_id = $1 AND se.subject_id = $2 AND se.status = 'ACTIVE'
         UNION
         SELECT 1 FROM student_group_assignments sga
         JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+        JOIN subjects s ON s.id = ta.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
         LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = $2
         WHERE sga.student_id = $1 AND sga.is_active = true AND ta.subject_id = $2
           AND (se.status IS NULL OR se.status = 'ACTIVE')
@@ -456,13 +454,17 @@ export class StudentAssignmentsRepository {
           SELECT s.id, s.name, s.code, s.description,
                  COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name
           FROM subjects s
-          LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id
+          LEFT JOIN student_group_assignments sga_stu
+            ON sga_stu.student_id = $2 AND sga_stu.is_active = true
+          LEFT JOIN teacher_assignments ta
+            ON ta.subject_id = s.id
+           AND (sga_stu.academic_group_id IS NULL OR ta.academic_group_id = sga_stu.academic_group_id)
           LEFT JOIN users u ON u.id = ta.teacher_id
           WHERE s.id = $1
           GROUP BY s.id, s.name, s.code, s.description
           LIMIT 1
         `,
-        [subjectId]
+        [subjectId, studentId || null]
       ),
       query(
         `

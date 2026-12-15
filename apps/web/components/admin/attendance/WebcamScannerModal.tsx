@@ -14,8 +14,38 @@ import {
   Keyboard
 } from 'lucide-react';
 import jsQR from 'jsqr';
+import { APIResponse } from '@lpf/shared';
 import { fetchAPI } from '@/lib/api';
 import { StudentAttendance } from './types';
+
+interface MarkQrAttendanceData {
+  recordId?: string;
+  studentId?: string;
+  studentName?: string;
+  admissionNo?: string;
+  date?: string;
+  status?: string;
+  source?: string;
+  remarks?: string;
+  alreadyMarked?: boolean;
+  firstCheckInTime?: string | null;
+}
+
+type MarkQrAttendanceResponse = APIResponse<MarkQrAttendanceData> & {
+  alreadyMarked?: boolean;
+  message?: string;
+};
+
+type WindowWithWebkitAudio = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
+
+function getErrorName(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'name' in err) {
+    return String(err.name);
+  }
+  return '';
+}
 
 interface WebcamScannerModalProps {
   isOpen: boolean;
@@ -39,7 +69,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [isScanning, setIsScanning] = useState(false);
+  const [, setIsScanning] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [activeTab, setActiveTab] = useState<'camera' | 'manual'>('camera');
   const [cameraRetryTick, setCameraRetryTick] = useState(0);
@@ -72,7 +102,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
   const playSuccessBeep = useCallback(() => {
     if (!soundEnabled) return;
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -112,7 +142,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
 
     try {
       // Always call the backend via fetchAPI to route to Express API port with auth headers
-      const res = await fetchAPI<any>('/admin/attendance/mark', {
+      const res: MarkQrAttendanceResponse = await fetchAPI<MarkQrAttendanceData>('/admin/attendance/mark', {
         method: 'POST',
         body: JSON.stringify({
           studentId: matched?.student_id,
@@ -126,7 +156,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       if (res.success && res.data) {
         playSuccessBeep();
         const nowStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-        const isAlready = Boolean(res.data.alreadyMarked || (res as any).alreadyMarked);
+        const isAlready = Boolean(res.data.alreadyMarked || res.alreadyMarked);
 
         setScannedStudent({
           name: res.data.studentName || (matched ? `${matched.first_name} ${matched.last_name}` : cleanCode),
@@ -146,7 +176,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
           isScanningRef.current = false;
         }, 2500);
       } else {
-        const errorMsg = (res as any).error?.message || (res as any).message || 'Invalid or unregistered QR code.';
+        const errorMsg = res.error?.message || res.message || 'Invalid or unregistered QR code.';
         console.warn('QR attendance rejected:', errorMsg);
         setScanError(errorMsg);
         setTimeout(() => {
@@ -155,9 +185,9 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
           isScanningRef.current = false;
         }, 2500);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to post attendance scan:', err);
-      setScanError(err.message || 'Connection failed while recording attendance.');
+      setScanError(err instanceof Error && err.message ? err.message : 'Connection failed while recording attendance.');
       setTimeout(() => {
         setScanError(null);
         setIsScanning(false);
@@ -177,8 +207,14 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       return;
     }
 
+    let isCancelled = false;
     let stream: MediaStream | null = null;
     setCameraError(null);
+
+    const stopStream = (targetStream: MediaStream | null) => {
+      if (!targetStream) return;
+      targetStream.getTracks().forEach((track) => track.stop());
+    };
 
     const startCamera = async () => {
       try {
@@ -193,31 +229,45 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
           return;
         }
 
+        let acquiredStream: MediaStream | null = null;
         try {
-          stream = await navigator.mediaDevices.getUserMedia({
+          acquiredStream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
           });
-        } catch (constraintErr: any) {
+        } catch (constraintErr: unknown) {
           // Fallback for desktop/laptop webcams that reject facingMode: 'environment'
-          if (constraintErr?.name === 'OverconstrainedError' || constraintErr?.name === 'NotFoundError') {
-            stream = await navigator.mediaDevices.getUserMedia({ video: true });
+          const errName = getErrorName(constraintErr);
+          if (errName === 'OverconstrainedError' || errName === 'NotFoundError') {
+            acquiredStream = await navigator.mediaDevices.getUserMedia({ video: true });
           } else {
             throw constraintErr;
           }
         }
 
+        if (isCancelled) {
+          stopStream(acquiredStream);
+          return;
+        }
+        stream = acquiredStream;
+
         if (videoRef.current && stream) {
           videoRef.current.srcObject = stream;
           videoRef.current.setAttribute('playsinline', 'true');
           await videoRef.current.play();
+          if (isCancelled) {
+            stopStream(stream);
+            videoRef.current.srcObject = null;
+            return;
+          }
           setHasCamera(true);
           setCameraError(null);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
+        if (isCancelled) return;
         console.warn('Webcam access error:', err);
         setHasCamera(false);
         setCameraError(
-          err.name === 'NotAllowedError'
+          getErrorName(err) === 'NotAllowedError'
             ? 'Camera permission denied. Click "Allow Camera / Retry" below or enable camera access for this site in your browser address bar.'
             : 'No physical webcam detected or camera is currently in use by another app.'
         );
@@ -225,10 +275,14 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
     };
 
     startCamera();
+    const videoEl = videoRef.current;
 
     return () => {
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
+      isCancelled = true;
+      stopStream(stream);
+      if (videoEl && videoEl.srcObject) {
+        stopStream(videoEl.srcObject as MediaStream);
+        videoEl.srcObject = null;
       }
     };
   }, [isOpen, facingMode, activeTab, cameraRetryTick]);

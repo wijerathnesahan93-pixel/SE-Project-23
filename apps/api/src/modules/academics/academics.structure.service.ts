@@ -1,21 +1,18 @@
 import {
+  ACCEPTED_CAMBRIDGE_STAGE_INPUTS,
+  normalizeCambridgeStage,
+} from '@lpf/shared';
+import {
   BadRequestError,
   ConflictError,
   NotFoundError,
 } from '../../core/AppError';
-import { clearCurrentTermCache } from '../auth/auth.service';
+import { clearCurrentTermCache } from '../../lib/cache';
+import { generateId } from '../../lib/id';
 import {
   AcademicsStructureRepository,
   academicsStructureRepository,
 } from './academics.structure.repository';
-
-const VALID_STAGES = [
-  'EARLY_YEARS',
-  'PRIMARY',
-  'LOWER_SECONDARY',
-  'UPPER_SECONDARY',
-  'ADVANCED',
-];
 
 /**
  * Business Logic Layer for Cambridge Categories, Levels, Enrollments, and Academic Calendar.
@@ -36,17 +33,18 @@ export class AcademicsStructureService {
       );
     }
 
-    if (!VALID_STAGES.includes(cambridgeStage)) {
+    if (!(ACCEPTED_CAMBRIDGE_STAGE_INPUTS as readonly string[]).includes(cambridgeStage)) {
       throw new BadRequestError(
-        `Invalid Cambridge Stage. Must be one of: ${VALID_STAGES.join(', ')}`
+        `Invalid Cambridge Stage. Must be one of: ${ACCEPTED_CAMBRIDGE_STAGE_INPUTS.join(', ')}`
       );
     }
 
-    const id = `cat_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const canonicalStage = normalizeCambridgeStage(cambridgeStage);
+    const id = generateId('cat');
     const row = await this.repository.createCategory({
       id,
       name: String(name).trim(),
-      cambridgeStage,
+      cambridgeStage: canonicalStage,
       qualification: String(qualification).trim(),
       ageRange: ageRange?.trim() || null,
       description: description?.trim() || null,
@@ -61,9 +59,14 @@ export class AcademicsStructureService {
       throw new BadRequestError('Category Name is required.');
     }
 
+    const normalizedStage =
+      cambridgeStage && (ACCEPTED_CAMBRIDGE_STAGE_INPUTS as readonly string[]).includes(cambridgeStage)
+        ? normalizeCambridgeStage(cambridgeStage)
+        : cambridgeStage;
+
     const row = await this.repository.updateCategory(id, {
       name: String(name).trim(),
-      cambridgeStage,
+      cambridgeStage: normalizedStage,
       qualification,
       ageRange: ageRange?.trim() || null,
       description: description?.trim() || null,
@@ -107,7 +110,7 @@ export class AcademicsStructureService {
       throw new ConflictError(`Academic level '${customName}' already exists.`);
     }
 
-    const id = `lvl_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const id = generateId('lvl');
     const row = await this.repository.createLevel({
       id,
       customName: String(customName).trim(),
@@ -220,7 +223,7 @@ export class AcademicsStructureService {
       throw new BadRequestError('Start date must be before end date.');
     }
 
-    const id = `ay_${Date.now().toString(36)}`;
+    const id = generateId('ay');
     const row = await this.repository.createAcademicYear(
       id,
       String(yearName).trim(),
@@ -265,7 +268,7 @@ export class AcademicsStructureService {
       );
     }
 
-    const termId = `term_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const termId = generateId('term');
     const row = await this.repository.createTermForYear({
       termId,
       academicYearId,

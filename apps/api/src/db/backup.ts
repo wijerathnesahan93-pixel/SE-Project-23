@@ -3,6 +3,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { pool, query } from './index';
+import { generateId } from '../lib/id';
 
 export interface BackupEnvelope {
   format: 'LPF_INTELLILEARN_BACKUP_V1';
@@ -134,12 +135,14 @@ export async function runDatabaseBackup(outputDir?: string): Promise<string> {
       `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
        VALUES ($1, NULL, 'SYSTEM_BACKUP_CREATED', 'database', $2, $3)`,
       [
-        `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        generateId('aud'),
         path.basename(filePath),
         JSON.stringify({ encrypted: envelope.encrypted, tables: Object.keys(tablesData).length }),
       ]
     );
-  } catch {}
+  } catch (err) {
+    console.warn('[LPF Backup] Audit log write skipped:', err);
+  }
 
   return filePath;
 }

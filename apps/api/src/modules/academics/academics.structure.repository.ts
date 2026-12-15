@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { pool, query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
 
 export class AcademicsStructureRepository {
   async listCategories() {
@@ -112,7 +112,7 @@ export class AcademicsStructureRepository {
 
   async findLevelByName(customName: string) {
     const res = await query(
-      `SELECT id FROM academic_levels WHERE LOWER(custom_name) = LOWER($1)`,
+      `SELECT id FROM academic_levels WHERE LOWER(TRIM(custom_name)) = LOWER(TRIM($1))`,
       [customName]
     );
     return res.rows[0] || null;
@@ -345,18 +345,10 @@ export class AcademicsStructureRepository {
   }
 
   async activateAcademicYear(id: string) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    await withTransaction(async (client) => {
       await client.query(`UPDATE academic_years SET is_active = (id = $1);`, [id]);
       await client.query(`UPDATE institute_settings SET active_academic_year_id = $1;`, [id]);
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async findOverlappingTerm(academicYearId: string, startDate: string, endDate: string) {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Layers, Plus, CheckCircle2, XCircle, Edit3, X, School, BookOpen, AlertCircle } from 'lucide-react';
+import { Layers, Plus, Edit3, X } from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
 
 export interface AcademicCategoryItem {
@@ -90,8 +90,8 @@ export const CategoriesTab: React.FC = () => {
       setCategories((prev) =>
         prev.map((c) => (c.id === cat.id ? { ...c, is_active: nextStatus } : c))
       );
-    } catch (err: any) {
-      alert(err.message || 'Failed to toggle status.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to toggle status.');
     }
   };
 
@@ -106,7 +106,7 @@ export const CategoriesTab: React.FC = () => {
 
     try {
       if (editingCategory) {
-        const res = await fetchAPI<any>(`/admin/academic-categories/${editingCategory.id}`, {
+        const res = await fetchAPI<unknown>(`/admin/academic-categories/${editingCategory.id}`, {
           method: 'PUT',
           body: JSON.stringify({
             name: name.trim(),
@@ -123,7 +123,7 @@ export const CategoriesTab: React.FC = () => {
           setFormError(res.error?.message || 'Failed to update category.');
         }
       } else {
-        const res = await fetchAPI<any>('/admin/academic-categories', {
+        const res = await fetchAPI<unknown>('/admin/academic-categories', {
           method: 'POST',
           body: JSON.stringify({
             name: name.trim(),
@@ -140,8 +140,8 @@ export const CategoriesTab: React.FC = () => {
           setFormError(res.error?.message || 'Failed to create category.');
         }
       }
-    } catch (err: any) {
-      setFormError(err.message || 'Request failed.');
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Request failed.');
     } finally {
       setSaving(false);
     }
@@ -302,7 +302,7 @@ export const CategoriesTab: React.FC = () => {
                 </label>
                 <select
                   value={cambridgeStage}
-                  onChange={(e) => setCambridgeStage(e.target.value as any)}
+                  onChange={(e) => setCambridgeStage(e.target.value as AcademicCategoryItem['cambridge_stage'])}
                   className="w-full px-3.5 py-2 text-xs font-semibold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl outline-none focus:bg-white focus:border-[var(--brand-primary,#7655C9)]"
                 >
                   <option value="EARLY_YEARS">Cambridge Early Years (Ages 3–6)</option>

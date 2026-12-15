@@ -1,4 +1,5 @@
-import { pool, query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
+import { generateId } from '../../lib/id';
 
 export class TeacherMaterialsRepository {
   async getDashboardData(teacherId: string) {
@@ -28,9 +29,16 @@ export class TeacherMaterialsRepository {
           WHERE is_active = true
           GROUP BY academic_group_id
         `),
-        query(`SELECT count(*)::int as count FROM assignments WHERE created_by = $1`, [
-          teacherId,
-        ]),
+        query(
+          `SELECT count(*)::int as count
+           FROM assignments a
+           JOIN teacher_assignments ta
+             ON ta.subject_id = a.subject_id
+            AND ta.academic_group_id = a.academic_group_id
+            AND ta.teacher_id = $1
+           WHERE a.created_by = $1`,
+          [teacherId]
+        ),
       ]);
 
     return {
@@ -184,7 +192,8 @@ export class TeacherMaterialsRepository {
       JOIN subjects s ON s.id = t.subject_id
       LEFT JOIN academic_groups g ON g.id = m.academic_group_id
       JOIN teacher_assignments ta ON ta.subject_id = s.id AND ta.teacher_id = $1
-      WHERE 1=1
+      WHERE COALESCE(s.is_active, TRUE) = TRUE
+        AND (m.academic_group_id IS NULL OR m.academic_group_id = ta.academic_group_id)
     `;
     const params: any[] = [teacherId];
 
@@ -258,10 +267,7 @@ export class TeacherMaterialsRepository {
       storageKey: string;
     }>;
   }) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    return withTransaction(async (client) => {
       let topicId = '';
       const existingTopic = await client.query(
         'SELECT id FROM topics WHERE subject_id = $1 AND LOWER(name) = LOWER($2)',
@@ -270,7 +276,7 @@ export class TeacherMaterialsRepository {
       if (existingTopic.rows.length > 0) {
         topicId = existingTopic.rows[0].id;
       } else {
-        topicId = `top_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+        topicId = generateId('top');
         await client.query('INSERT INTO topics (id, subject_id, name) VALUES ($1, $2, $3)', [
           topicId,
           params.subjectId,
@@ -286,7 +292,7 @@ export class TeacherMaterialsRepository {
       if (existingSubtopic.rows.length > 0) {
         subtopicId = existingSubtopic.rows[0].id;
       } else {
-        subtopicId = `subtop_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+        subtopicId = generateId('subtop');
         await client.query('INSERT INTO subtopics (id, topic_id, name) VALUES ($1, $2, $3)', [
           subtopicId,
           topicId,
@@ -315,14 +321,8 @@ export class TeacherMaterialsRepository {
         );
       }
 
-      await client.query('COMMIT');
       return { topicId, subtopicId };
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async findTopicByName(subjectId: string, cleanName: string) {
@@ -425,7 +425,12 @@ export class TeacherMaterialsRepository {
     materialId: string
   ): Promise<{ subject_id: string; uploaded_by: string } | null> {
     const res = await query(
-      'SELECT subject_id, uploaded_by FROM learning_materials WHERE id = $1 LIMIT 1',
+      `SELECT t.subject_id, lm.created_by AS uploaded_by
+       FROM learning_materials lm
+       JOIN subtopics st ON st.id = lm.subtopic_id
+       JOIN topics t ON t.id = st.topic_id
+       WHERE lm.id = $1
+       LIMIT 1`,
       [materialId]
     );
     return res.rows[0] || null;
@@ -435,9 +440,11 @@ export class TeacherMaterialsRepository {
     fileId: string
   ): Promise<{ subject_id: string; uploaded_by: string } | null> {
     const res = await query(
-      `SELECT lm.subject_id, lm.uploaded_by
+      `SELECT t.subject_id, lm.created_by AS uploaded_by
        FROM learning_material_files lmf
-       JOIN learning_materials lm ON lmf.learning_material_id = lm.id
+       JOIN learning_materials lm ON lmf.material_id = lm.id
+       JOIN subtopics st ON st.id = lm.subtopic_id
+       JOIN topics t ON t.id = st.topic_id
        WHERE lmf.id = $1
        LIMIT 1`,
       [fileId]

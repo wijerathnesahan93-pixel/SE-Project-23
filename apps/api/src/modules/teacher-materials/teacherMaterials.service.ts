@@ -6,10 +6,17 @@ import {
   NotFoundError,
 } from '../../core/AppError';
 import { storageService } from '../../services/storage.service';
+import type { UploadedMultipartFile } from '../../core/ports';
+import { generateId } from '../../lib/id';
 import {
   TeacherMaterialsRepository,
   teacherMaterialsRepository,
 } from './teacherMaterials.repository';
+import {
+  buildTeacherDashboardPayload,
+  formatCurriculumTreeResponse,
+  resolveCurriculumSelection,
+} from './teacherMaterials.curriculum.helper';
 
 /**
  * Business Logic Layer for Teacher Dashboard, Subjects, Learning Materials & Topics.
@@ -37,106 +44,7 @@ export class TeacherMaterialsService {
     filters: { search?: string; subjectArea?: string; academicGroupId?: string; sort?: string }
   ) {
     const raw = await this.repository.getDashboardData(teacherId);
-    const teacher = raw.teacher || {
-      id: teacherId,
-      first_name: 'Teacher',
-      last_name: 'User',
-      email: 'teacher@lpf.lk',
-      role: 'TEACHER',
-    };
-
-    const countMap: Record<string, number> = {};
-    raw.groupStudentCounts.forEach((r: any) => {
-      countMap[r.academic_group_id] = r.student_count;
-    });
-
-    const subjectsMap: Record<string, any> = {};
-    const allGroupsMap: Record<string, any> = {};
-
-    raw.assignments.forEach((row: any) => {
-      if (!subjectsMap[row.subject_id]) {
-        subjectsMap[row.subject_id] = {
-          id: row.subject_id,
-          name: row.subject_name,
-          code: row.subject_code,
-          description: row.subject_description || 'Cambridge curriculum syllabus.',
-          pathway: row.subject_pathway || 'Cambridge Secondary',
-          coverImageUrl: row.subject_cover_image_url || null,
-          assignedGroups: [],
-          totalStudents: 0,
-        };
-      }
-
-      const studentCount = countMap[row.group_id] || 0;
-      subjectsMap[row.subject_id].assignedGroups.push({
-        id: row.group_id,
-        name: row.group_name,
-        studentCount,
-      });
-      subjectsMap[row.subject_id].totalStudents += studentCount;
-
-      allGroupsMap[row.group_id] = {
-        id: row.group_id,
-        name: row.group_name,
-      };
-    });
-
-    let subjects = Object.values(subjectsMap);
-
-    if (filters.search && filters.search.trim() !== '') {
-      const q = filters.search.trim().toLowerCase();
-      subjects = subjects.filter(
-        (s) =>
-          s.name.toLowerCase().includes(q) ||
-          s.code.toLowerCase().includes(q) ||
-          s.assignedGroups.some((g: any) => g.name.toLowerCase().includes(q))
-      );
-    }
-
-    if (filters.subjectArea && filters.subjectArea !== 'ALL') {
-      subjects = subjects.filter(
-        (s) => s.pathway.toLowerCase() === filters.subjectArea!.toLowerCase()
-      );
-    }
-
-    if (filters.academicGroupId && filters.academicGroupId !== 'ALL') {
-      subjects = subjects.filter((s) =>
-        s.assignedGroups.some(
-          (g: any) => g.id === filters.academicGroupId || g.name === filters.academicGroupId
-        )
-      );
-    }
-
-    if (filters.sort === 'name') {
-      subjects.sort((a, b) => a.name.localeCompare(b.name));
-    } else if (filters.sort === 'students') {
-      subjects.sort((a, b) => b.totalStudents - a.totalStudents);
-    }
-
-    const totalStudentsSum = subjects.reduce((sum, s) => sum + s.totalStudents, 0);
-
-    return {
-      teacher: {
-        id: teacher.id,
-        firstName: teacher.first_name,
-        lastName: teacher.last_name,
-        email: teacher.email,
-        fullName: `${teacher.first_name} ${teacher.last_name}`,
-      },
-      kpis: {
-        totalStudents: totalStudentsSum,
-        activeAssignments: raw.activeAssignmentsCount,
-        pendingGrading: 0,
-      },
-      subjects,
-      academicGroups: Object.values(allGroupsMap),
-      subjectAreas: [
-        'All Subject Areas',
-        'Cambridge Secondary',
-        'Advanced Level',
-        'STEM & Physical Sciences',
-      ],
-    };
+    return buildTeacherDashboardPayload(teacherId, raw, filters);
   }
 
   async getClasses(teacherId: string) {
@@ -149,16 +57,10 @@ export class TeacherMaterialsService {
     filters: { subjectCode?: string; classGroup?: string; search?: string }
   ) {
     const { subjects, groups } = await this.repository.getAssignedSubjectsAndGroups(teacherId);
-    const subjectsList = subjects.map((s: any) => ({
-      id: s.id,
-      name: s.name,
-      code: s.code,
-      description: s.description,
-      coverImageUrl: s.cover_image_url || null,
-      cover_image_url: s.cover_image_url || null,
-    }));
+    const { subjectsList, activeSubject, availableGroups, activeGroupId } =
+      resolveCurriculumSelection(subjects, groups, filters);
 
-    if (subjectsList.length === 0) {
+    if (!activeSubject) {
       return {
         subjects: [],
         academicGroups: [],
@@ -168,117 +70,19 @@ export class TeacherMaterialsService {
       };
     }
 
-    let activeSubject = subjectsList[0];
-    if (filters.subjectCode) {
-      const found = subjectsList.find(
-        (s) => s.code === filters.subjectCode || s.id === filters.subjectCode
-      );
-      if (found) activeSubject = found;
-    }
-
-    const subjectSpecificGroups = groups.filter((g: any) => g.subject_id === activeSubject.id);
-    const availableGroups = subjectSpecificGroups.length > 0 ? subjectSpecificGroups : groups;
-
-    let activeGroupId: string | null = null;
-    if (filters.classGroup) {
-      const match = availableGroups.find(
-        (g: any) => g.id === filters.classGroup || g.name === filters.classGroup
-      );
-      if (match) activeGroupId = match.id;
-    }
-    if (!activeGroupId && availableGroups.length > 0) {
-      activeGroupId = availableGroups[0].id;
-    }
-
     const tree = await this.repository.getTopicsWithCurriculumTree(
       activeSubject.id,
       activeGroupId
     );
 
-    const filesByMaterial: Record<string, any[]> = {};
-    tree.files.forEach((f: any) => {
-      if (!filesByMaterial[f.material_id]) filesByMaterial[f.material_id] = [];
-      filesByMaterial[f.material_id].push({
-        id: f.id,
-        fileName: f.file_name,
-        fileUrl: f.file_url,
-        fileSizeBytes: parseInt(f.file_size_bytes, 10) || 0,
-        fileSizeFormatted: `${((parseInt(f.file_size_bytes, 10) || 0) / (1024 * 1024)).toFixed(1)} MB`,
-        mimeType: f.mime_type,
-      });
+    return formatCurriculumTreeResponse({
+      subjectsList,
+      availableGroups,
+      allGroups: groups,
+      activeSubject,
+      tree,
+      filters,
     });
-
-    const materialsBySubtopic: Record<string, any[]> = {};
-    tree.materials.forEach((m: any) => {
-      if (!materialsBySubtopic[m.subtopic_id]) materialsBySubtopic[m.subtopic_id] = [];
-      materialsBySubtopic[m.subtopic_id].push({
-        id: m.id,
-        title: m.title,
-        description: m.description,
-        created_at: m.created_at,
-        files: filesByMaterial[m.id] || [],
-      });
-    });
-
-    const subtopicsByTopic: Record<string, any[]> = {};
-    tree.subtopics.forEach((st: any) => {
-      if (!subtopicsByTopic[st.topic_id]) subtopicsByTopic[st.topic_id] = [];
-      const mats = materialsBySubtopic[st.id] || [];
-      subtopicsByTopic[st.topic_id].push({
-        id: st.id,
-        name: st.name,
-        materials: mats,
-        materialsCount: mats.length,
-      });
-    });
-
-    let formattedTopics = tree.topics.map((topic: any) => {
-      const sts = subtopicsByTopic[topic.id] || [];
-      const totalFiles = sts.reduce(
-        (sum: number, st: any) =>
-          sum + st.materials.reduce((fSum: number, m: any) => fSum + m.files.length, 0),
-        0
-      );
-      return {
-        id: topic.id,
-        name: topic.name,
-        weekNumber: topic.week_number || null,
-        academicWeekId: topic.academic_week_id || null,
-        weekTitle: topic.week_title || null,
-        subtopicsCount: sts.length,
-        filesCount: totalFiles,
-        subtopics: sts,
-      };
-    });
-
-    if (filters.search && filters.search.trim() !== '') {
-      const q = filters.search.trim().toLowerCase();
-      formattedTopics = formattedTopics.filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          t.subtopics.some(
-            (st: any) =>
-              st.name.toLowerCase().includes(q) ||
-              st.materials.some((m: any) => m.title.toLowerCase().includes(q))
-          )
-      );
-    }
-
-    const activeGroupName =
-      (
-        availableGroups.find(
-          (g: any) => g.id === filters.classGroup || g.name === filters.classGroup
-        ) || availableGroups[0]
-      )?.name || '';
-
-    return {
-      subjects: subjectsList,
-      academicGroups: availableGroups,
-      allTeacherGroups: groups,
-      selectedSubject: activeSubject,
-      selectedGroup: activeGroupName,
-      topics: formattedTopics,
-    };
   }
 
   async uploadSubjectCover(
@@ -313,7 +117,7 @@ export class TeacherMaterialsService {
       }
 
       const cleanSubjectId = subjectId.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const safeFileName = `subject_${cleanSubjectId}_${Date.now()}.${ext}`;
+      const safeFileName = `${generateId(`subject_${cleanSubjectId}`)}.${ext}`;
       const saved = await storageService.saveBase64File(
         'subjects',
         safeFileName,
@@ -427,7 +231,8 @@ export class TeacherMaterialsService {
   async createMaterial(
     teacherId: string,
     requesterRole: string | undefined,
-    body: Record<string, any>
+    body: Record<string, any>,
+    uploadedFiles: UploadedMultipartFile[] = []
   ) {
     const { subjectId, academicGroupId, topicName, subtopicName, title, description, files } =
       body;
@@ -470,7 +275,7 @@ export class TeacherMaterialsService {
     const cleanTitle = title && String(title).trim() ? String(title).trim() : fallbackTitle;
     const cleanDesc = description ? String(description).trim() : '';
 
-    const materialId = `mat_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const materialId = generateId('mat');
     const filesToInsert: Array<{
       id: string;
       fileName: string;
@@ -480,30 +285,53 @@ export class TeacherMaterialsService {
       storageKey: string;
     }> = [];
 
-    for (const file of files) {
-      const fileId = `fil_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const validatedEntries = files.map((file, idx) => {
+      const fileId = generateId('fil');
       const rawBase64 = String(file.base64Data || '').trim();
+      const matchedMultipart =
+        uploadedFiles.find((u) => u.fileName === file.fileName) || uploadedFiles[idx];
       const { fileName, sizeBytes: fileSizeBytes } = storageService.validateUploadFile({
         bucket: 'materials',
-        fileName: String(file.fileName || 'Document.pdf'),
-        reportedSizeBytes: Number(file.fileSizeBytes) || 1048576,
-        base64Data: rawBase64 || undefined,
+        fileName: String(file.fileName || matchedMultipart?.fileName || 'Document.pdf'),
+        reportedSizeBytes: matchedMultipart?.sizeBytes || Number(file.fileSizeBytes) || 1048576,
+        base64Data: matchedMultipart ? undefined : rawBase64 || undefined,
+        buffer: matchedMultipart?.buffer,
       });
-      const mimeType = String(file.mimeType || 'application/pdf').replace(
-        /[^a-zA-Z0-9\/\-+.]/g,
-        ''
-      );
+      const mimeType = String(
+        file.mimeType || matchedMultipart?.mimeType || 'application/pdf'
+      ).replace(/[^a-zA-Z0-9\/\-+.]/g, '');
       const rawUrl = String(file.fileUrl || '').trim();
+      return { fileId, fileName, fileSizeBytes, mimeType, rawBase64, matchedMultipart, rawUrl };
+    });
+
+    for (const item of validatedEntries) {
+      const { fileId, fileName, fileSizeBytes, mimeType, rawBase64, matchedMultipart, rawUrl } =
+        item;
       const isSafe =
         !rawUrl ||
         rawUrl.startsWith('https://') ||
         rawUrl.startsWith('http://') ||
         rawUrl.startsWith('/uploads/');
-      const fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
-      const storageKey = `materials/${fileName}`;
+      let fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
+      let storageKey = `materials/${fileName}`;
 
-      if (rawBase64) {
-        await storageService.saveBase64File('materials', fileName, rawBase64);
+      if (matchedMultipart?.buffer && matchedMultipart.buffer.length > 0) {
+        const stored = await storageService.saveBufferFile(
+          'materials',
+          fileName,
+          matchedMultipart.buffer,
+          mimeType
+        );
+        storageKey = stored.storageKey;
+        if (!rawUrl || !isSafe) {
+          fileUrl = stored.publicUrl;
+        }
+      } else if (rawBase64) {
+        const stored = await storageService.saveBase64File('materials', fileName, rawBase64);
+        storageKey = stored.storageKey;
+        if (!rawUrl || !isSafe) {
+          fileUrl = stored.publicUrl;
+        }
       }
 
       filesToInsert.push({
@@ -568,7 +396,7 @@ export class TeacherMaterialsService {
       );
     }
 
-    const id = `top_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const id = generateId('top');
     await this.repository.createTopic(
       id,
       subjectId,
@@ -612,7 +440,7 @@ export class TeacherMaterialsService {
       );
     }
 
-    const id = `subtop_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const id = generateId('subtop');
     await this.repository.createSubtopic(id, topicId, cleanName);
     return { id, topicId, name: cleanName, message: 'Subtopic created successfully.' };
   }

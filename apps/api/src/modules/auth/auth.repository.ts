@@ -1,4 +1,5 @@
-import { query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
+import { generateId } from '../../lib/id';
 
 export interface UserAuthRow {
   id: string;
@@ -27,6 +28,13 @@ export interface InstituteSettingsRow {
   email: string | null;
   website: string | null;
   motto: string | null;
+}
+
+export interface PasswordResetTokenRow {
+  id: string;
+  user_id: string;
+  token_hash: string;
+  attempt_count: number;
 }
 
 /**
@@ -84,13 +92,15 @@ export class AuthRepository {
         `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, ip_address)
          VALUES ($1, $2, $3, 'users', $2, $4)`,
         [
-          `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          generateId('aud'),
           params.userId,
           params.action,
           params.ipAddress || null,
         ]
       );
-    } catch {}
+    } catch (err) {
+      console.error('[AuthAudit]: Failed to persist auth audit log:', err);
+    }
   }
 
   async findCurrentTermForStudent(studentId: string): Promise<CurrentTermRow | null> {
@@ -149,6 +159,38 @@ export class AuthRepository {
     return (res.rows[0] as CurrentTermRow) || null;
   }
 
+  async findCurrentTermForParent(parentId: string): Promise<CurrentTermRow | null> {
+    const res = await query(
+      `
+        SELECT t.id, t.name, EXTRACT(YEAR FROM t.start_date)::int AS year, t.start_date, t.created_at
+        FROM academic_terms t
+        WHERE t.academic_group_id IN (
+          SELECT sga.academic_group_id
+          FROM parent_student_links psl
+          JOIN student_group_assignments sga ON sga.student_id = psl.student_id AND sga.is_active = true
+          WHERE psl.parent_id = $1
+        )
+          AND COALESCE(t.status, 'in-progress') <> 'completed'
+        ORDER BY 
+          t.is_current_session DESC,
+          (CURRENT_DATE BETWEEN t.start_date AND t.end_date) DESC,
+          CASE COALESCE(t.status, 'in-progress')
+            WHEN 'in-progress' THEN 0
+            WHEN 'upcoming' THEN 1
+            ELSE 2
+          END ASC,
+          t.start_date DESC,
+          t.created_at DESC
+        LIMIT 1
+      `,
+      [parentId]
+    );
+    if (res.rows[0]) {
+      return res.rows[0] as CurrentTermRow;
+    }
+    return this.findCurrentTermForAdmin();
+  }
+
   async findCurrentTermForAdmin(): Promise<CurrentTermRow | null> {
     const res = await query(
       `
@@ -180,33 +222,61 @@ export class AuthRepository {
     return (instRes.rows[0] as InstituteSettingsRow) || null;
   }
 
-  async createPasswordResetToken(params: {
+  async createPasswordResetOtp(params: {
     id: string;
     userId: string;
     tokenHash: string;
     expiresAt: Date;
   }): Promise<void> {
     await query(
-      `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
-       VALUES ($1, $2, $3, $4)`,
+      `UPDATE password_reset_tokens
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE user_id = $1 AND used_at IS NULL`,
+      [params.userId]
+    );
+    await query(
+      `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, attempt_count)
+       VALUES ($1, $2, $3, $4, 0)`,
       [params.id, params.userId, params.tokenHash, params.expiresAt]
     );
   }
 
-  async findValidPasswordResetToken(
-    tokenHash: string
-  ): Promise<{ id: string; user_id: string } | null> {
+  async deletePasswordResetTokenById(id: string): Promise<void> {
+    await query(`DELETE FROM password_reset_tokens WHERE id = $1`, [id]);
+  }
+
+  async findLatestActivePasswordResetTokenByUserId(
+    userId: string
+  ): Promise<PasswordResetTokenRow | null> {
     const res = await query(
-      `SELECT id, user_id
+      `SELECT id, user_id, token_hash, COALESCE(attempt_count, 0)::int AS attempt_count
        FROM password_reset_tokens
-       WHERE token_hash = $1
+       WHERE user_id = $1
          AND used_at IS NULL
          AND expires_at > CURRENT_TIMESTAMP
        ORDER BY created_at DESC
        LIMIT 1`,
-      [tokenHash]
+      [userId]
     );
-    return res.rows[0] || null;
+    return (res.rows[0] as PasswordResetTokenRow) || null;
+  }
+
+  async recordFailedPasswordResetAttempt(
+    resetTokenId: string,
+    maxAttempts: number
+  ): Promise<number> {
+    const res = await query(
+      `UPDATE password_reset_tokens
+       SET attempt_count = COALESCE(attempt_count, 0) + 1,
+           used_at = CASE
+             WHEN COALESCE(attempt_count, 0) + 1 >= $2 THEN CURRENT_TIMESTAMP
+             ELSE used_at
+           END
+       WHERE id = $1
+       RETURNING COALESCE(attempt_count, 0)::int AS attempt_count`,
+      [resetTokenId, maxAttempts]
+    );
+    return res.rows[0]?.attempt_count ?? maxAttempts;
   }
 
   async completePasswordReset(params: {
@@ -215,26 +285,35 @@ export class AuthRepository {
     newPasswordHash: string;
     ipAddress: string;
   }): Promise<void> {
+    await withTransaction(async (client) => {
+      await client.query(`UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [
+        params.newPasswordHash,
+        params.userId,
+      ]);
+      await client.query(
+        `UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = $1 OR (user_id = $2 AND used_at IS NULL)`,
+        [params.resetTokenId, params.userId]
+      );
+      await client.query(`UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1`, [params.userId]);
+      await client.query(
+        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, ip_address, details)
+         VALUES ($1, $2, 'PASSWORD_RESET_COMPLETED', 'users', $3, $4, $5)`,
+        [
+          generateId('aud'),
+          params.userId,
+          params.userId,
+          params.ipAddress,
+          JSON.stringify({ revokedAllSessions: true }),
+        ]
+      );
+    });
+  }
+
+  async updatePasswordHash(userId: string, newPasswordHash: string): Promise<void> {
     await query(`UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [
-      params.newPasswordHash,
-      params.userId,
+      newPasswordHash,
+      userId,
     ]);
-    await query(
-      `UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = $1 OR (user_id = $2 AND used_at IS NULL)`,
-      [params.resetTokenId, params.userId]
-    );
-    await query(`UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1`, [params.userId]);
-    await query(
-      `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, ip_address, details)
-       VALUES ($1, $2, 'PASSWORD_RESET_COMPLETED', 'users', $3, $4, $5)`,
-      [
-        `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        params.userId,
-        params.userId,
-        params.ipAddress,
-        JSON.stringify({ revokedAllSessions: true }),
-      ]
-    );
   }
 }
 

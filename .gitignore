@@ -153,3 +153,7 @@ scratch/
 
 # Encrypted database backup archives
 apps/api/storage/backups/
+
+# Playwright artifacts
+playwright-report/
+test-results/

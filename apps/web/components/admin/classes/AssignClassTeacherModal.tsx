@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { X, UserCheck, Check, UserMinus, AlertTriangle, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { X, UserCheck, Check, UserMinus, ShieldAlert } from 'lucide-react';
 import { ClassSubjectItem } from './types';
 import { TeacherOption, getEligibleTeachers } from './teacher-suitability';
 

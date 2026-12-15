@@ -1,4 +1,5 @@
-import { pool, query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
+import { generateId } from '../../lib/id';
 
 export class TeacherAssignmentsRepository {
   async listAssignmentsData(teacherId: string) {
@@ -16,7 +17,12 @@ export class TeacherAssignmentsRepository {
           JOIN subjects s ON a.subject_id = s.id
           JOIN academic_groups g ON a.academic_group_id = g.id
           JOIN topics t ON a.topic_id = t.id
+          JOIN teacher_assignments ta
+            ON ta.subject_id = a.subject_id
+           AND ta.academic_group_id = a.academic_group_id
+           AND ta.teacher_id = $1
           WHERE a.created_by = $1
+            AND COALESCE(s.is_active, TRUE) = TRUE
           ORDER BY a.created_at DESC
         `,
         [teacherId]
@@ -72,7 +78,7 @@ export class TeacherAssignmentsRepository {
         [subjectId, topicName.trim()]
       );
       if (topRes.rows.length > 0) return topRes.rows[0].id;
-      const newId = `top_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const newId = generateId('top');
       await query('INSERT INTO topics (id, subject_id, name) VALUES ($1, $2, $3)', [
         newId,
         subjectId,
@@ -86,7 +92,7 @@ export class TeacherAssignmentsRepository {
     ]);
     if (fallbackTop.rows.length > 0) return fallbackTop.rows[0].id;
 
-    const newId = `top_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const newId = generateId('top');
     await query('INSERT INTO topics (id, subject_id, name) VALUES ($1, $2, $3)', [
       newId,
       subjectId,
@@ -299,15 +305,13 @@ export class TeacherAssignmentsRepository {
     questions: any[],
     isPublished?: boolean
   ) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    await withTransaction(async (client) => {
       await client.query('DELETE FROM mcq_questions WHERE assignment_id = $1', [assignmentId]);
 
       for (let i = 0; i < questions.length; i++) {
         const q = questions[i];
         const qId =
-          q.id || `mcq_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+          q.id || generateId('mcq');
         const topicId = q.topicId || defaultTopicId;
         const cleanOption = ['A', 'B', 'C', 'D'].includes(q.correctOption?.toUpperCase())
           ? q.correctOption.toUpperCase()
@@ -349,13 +353,7 @@ export class TeacherAssignmentsRepository {
           [assignmentId]
         );
       }
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async getSubmissionsWithFiles(assignmentId: string) {
@@ -459,9 +457,7 @@ export class TeacherAssignmentsRepository {
     feedback: string;
     teacherId: string;
   }): Promise<boolean> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withTransaction(async (client) => {
       const subUpd = await client.query(
         `
           UPDATE submissions
@@ -482,7 +478,6 @@ export class TeacherAssignmentsRepository {
       );
 
       if (subUpd.rowCount === 0) {
-        await client.query('ROLLBACK');
         return false;
       }
 
@@ -504,14 +499,8 @@ export class TeacherAssignmentsRepository {
         ]
       );
 
-      await client.query('COMMIT');
       return true;
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async getMcqAnalyticsData(assignmentId: string) {

@@ -1,7 +1,15 @@
 import { Router } from 'express';
 import { USER_ROLES } from '@lpf/shared';
 import { requireAuth, requireRole } from '../../middleware/auth.middleware';
+import { validateRequest } from '../../middleware/validate.middleware';
+import { idParamSchema } from '../../core/validationSchemas';
 import { teacherAssignmentsController } from './teacherAssignments.controller';
+import {
+  createAssignmentBodySchema,
+  gradeSubmissionBodySchema,
+  saveQuestionsBodySchema,
+  updateAssignmentBodySchema,
+} from './teacherAssignments.schema';
 
 export const teacherAssignmentsModuleRouter = Router();
 
@@ -11,12 +19,18 @@ teacherAssignmentsModuleRouter.use(
 );
 
 teacherAssignmentsModuleRouter.get('/assignments', teacherAssignmentsController.listAssignments);
-teacherAssignmentsModuleRouter.post('/assignments', teacherAssignmentsController.createAssignment);
+teacherAssignmentsModuleRouter.post('/assignments', validateRequest(createAssignmentBodySchema), teacherAssignmentsController.createAssignment);
 teacherAssignmentsModuleRouter.get('/assignments/meta', teacherAssignmentsController.getMeta);
 teacherAssignmentsModuleRouter.get('/assignments/:id', teacherAssignmentsController.getAssignment);
-teacherAssignmentsModuleRouter.put('/assignments/:id', teacherAssignmentsController.updateAssignment);
+teacherAssignmentsModuleRouter.put(
+  '/assignments/:id',
+  validateRequest(idParamSchema, 'params'),
+  validateRequest(updateAssignmentBodySchema),
+  teacherAssignmentsController.updateAssignment
+);
 teacherAssignmentsModuleRouter.delete(
   '/assignments/:id',
+  validateRequest(idParamSchema, 'params'),
   teacherAssignmentsController.deleteAssignment
 );
 teacherAssignmentsModuleRouter.get(
@@ -25,6 +39,7 @@ teacherAssignmentsModuleRouter.get(
 );
 teacherAssignmentsModuleRouter.post(
   '/assignments/:id/questions',
+  validateRequest(saveQuestionsBodySchema),
   teacherAssignmentsController.saveQuestions
 );
 teacherAssignmentsModuleRouter.get(
@@ -37,6 +52,7 @@ teacherAssignmentsModuleRouter.get(
 );
 teacherAssignmentsModuleRouter.post(
   '/assignments/:id/grade',
+  validateRequest(gradeSubmissionBodySchema),
   teacherAssignmentsController.gradeSubmission
 );
 teacherAssignmentsModuleRouter.get(

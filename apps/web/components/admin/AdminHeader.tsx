@@ -18,7 +18,6 @@ interface AdminHeaderProps {
 export const AdminHeader: React.FC<AdminHeaderProps> = ({
   user = DEFAULT_ADMIN_USER,
   breadcrumbCurrent = 'Admin Dashboard',
-  academicPeriodText = '2026 - Term 2',
   searchPlaceholder = 'Search users, groups, terms...',
   onOpenMobileMenu,
   onSearchChange,

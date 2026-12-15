@@ -23,7 +23,8 @@ healthRouter.get('/health', async (req: Request, res: Response<APIResponse>): Pr
     if (dbRes.rows.length > 0) {
       dbStatus = 'connected';
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
+    console.warn('[Health] Database ping failed:', err instanceof Error ? err.message : String(err));
     dbStatus = 'unavailable';
   }
 

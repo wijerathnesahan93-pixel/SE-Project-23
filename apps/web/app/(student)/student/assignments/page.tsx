@@ -2,9 +2,7 @@
 
 import React, { useState, useEffect, Suspense, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
-  Search,
   Download,
   Pencil,
   UploadCloud,
@@ -12,13 +10,10 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
-  FileCheck,
-  Clock,
-  Sparkles,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
-import { getStoredUser, getStoredToken } from '@/lib/auth';
+import { getStoredUser } from '@/lib/auth';
 
 interface AssignmentItem {
   id: string;
@@ -50,16 +45,14 @@ interface AssignmentItem {
 }
 
 function StudentAssignmentsContent() {
-  const router = useRouter();
-
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   });
 
   const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
@@ -193,7 +186,7 @@ function StudentAssignmentsContent() {
         });
       }
 
-      const res = await fetchAPI<any>(`/student/assignments/${uploadModalAsg.id}/essay-submit`, {
+      const res = await fetchAPI<Record<string, unknown>>(`/student/assignments/${uploadModalAsg.id}/essay-submit`, {
         method: 'POST',
         body: JSON.stringify({
           studentId: user?.id || student.id,
@@ -214,9 +207,9 @@ function StudentAssignmentsContent() {
       } else {
         alert(res?.error?.message || 'Error submitting coursework. Please try again.');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to submit essay:', err);
-      alert(err?.message || 'Error submitting coursework. Please try again.');
+      alert(err instanceof Error ? err.message : 'Error submitting coursework. Please try again.');
     } finally {
       setUploading(false);
     }
@@ -511,7 +504,7 @@ function StudentAssignmentsContent() {
                     ) : isEvaluated ? (
                       <div className="flex items-center gap-2">
                         <a
-                          href={`/api/v1/student/assignments/${asg.id}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
+                          href={`/api/v1/student/assignments/${asg.id}/download`}
                           download={asg.submission?.submittedFileName || 'Coursework.pdf'}
                           className="px-3 py-2 rounded-xl border border-gray-200 hover:border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 transition-colors cursor-pointer"
                           title="Download your submitted file"
@@ -538,7 +531,7 @@ function StudentAssignmentsContent() {
                     ) : isSubmitted ? (
                       <div className="flex items-center gap-2">
                         <a
-                          href={`/api/v1/student/assignments/${asg.id}/download${getStoredToken() ? `?token=${getStoredToken()}` : ''}`}
+                          href={`/api/v1/student/assignments/${asg.id}/download`}
                           download={asg.submission?.submittedFileName || 'Coursework.pdf'}
                           className="px-3 py-2 rounded-xl border border-gray-200 hover:border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 transition-colors cursor-pointer"
                           title="Download your submitted file"

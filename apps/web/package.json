@@ -6,7 +6,8 @@
     "dev": "next dev --turbopack --hostname 0.0.0.0 -p 3000",
     "build": "next build",
     "start": "next start --hostname 0.0.0.0 -p 3000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test __tests__/*.test.ts"
   },
   "dependencies": {
     "@lpf/shared": "*",

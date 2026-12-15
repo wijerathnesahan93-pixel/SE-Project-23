@@ -1,8 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { BadRequestError } from '../core/AppError';
+import {
+  ObjectStorageAdapter,
+  StorageBucketName,
+  StoredObjectResult,
+} from '../core/ports';
+import { generateCourseworkFallbackPdf } from './pdfReport.service';
 
-export type StorageBucket = 'coursework' | 'materials' | 'subjects';
+export type StorageBucket = StorageBucketName;
 
 const MAX_UPLOAD_BYTES = 52428800; // 50 MB
 
@@ -40,20 +47,18 @@ const ALLOWED_EXTENSIONS_BY_BUCKET: Record<StorageBucket, Set<string>> = {
 };
 
 /**
- * Decoupled Object/File Storage Service (GAP-01 Remediation).
- *
- * Isolates all file persistence inside the API's own storage root
- * (configurable via STORAGE_LOCAL_DIR) instead of writing directly into
- * apps/web/public/uploads. Designed so an S3/Supabase Storage provider
- * can be swapped in behind this interface without touching controllers/services.
+ * Local filesystem ObjectStorageAdapter for single-node deployments and dev.
  */
-export class StorageService {
+export class LocalDiskStorageAdapter implements ObjectStorageAdapter {
+  public readonly providerName = 'local';
   private readonly rootDir: string;
 
-  constructor() {
-    this.rootDir = process.env.STORAGE_LOCAL_DIR
-      ? path.resolve(process.env.STORAGE_LOCAL_DIR)
-      : path.resolve(__dirname, '../../storage/uploads');
+  constructor(rootDir?: string) {
+    this.rootDir = rootDir
+      ? path.resolve(rootDir)
+      : process.env.STORAGE_LOCAL_DIR
+        ? path.resolve(process.env.STORAGE_LOCAL_DIR)
+        : path.resolve(__dirname, '../../storage/uploads');
 
     if (!fs.existsSync(this.rootDir)) {
       fs.mkdirSync(this.rootDir, { recursive: true });
@@ -64,12 +69,196 @@ export class StorageService {
     return this.rootDir;
   }
 
-  public getBucketDir(bucket: StorageBucket): string {
+  public getBucketDir(bucket: StorageBucketName): string {
     const dir = path.join(this.rootDir, bucket);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
     return dir;
+  }
+
+  public async putObject(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+    data: Buffer;
+  }): Promise<StoredObjectResult> {
+    const dir = this.getBucketDir(params.bucket);
+    await fs.promises.writeFile(path.join(dir, params.fileName), params.data);
+    return {
+      fileName: params.fileName,
+      publicUrl: `/uploads/${params.bucket}/${params.fileName}`,
+      storageKey: `${params.bucket}/${params.fileName}`,
+      sizeBytes: params.data.length,
+    };
+  }
+
+  public async getObjectStream(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+  }): Promise<NodeJS.ReadableStream | null> {
+    const fullPath = path.join(this.getBucketDir(params.bucket), params.fileName);
+    if (!fs.existsSync(fullPath)) return null;
+    return fs.createReadStream(fullPath);
+  }
+
+  public async exists(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+  }): Promise<boolean> {
+    const fullPath = path.join(this.getBucketDir(params.bucket), params.fileName);
+    return fs.existsSync(fullPath) && fs.statSync(fullPath).isFile();
+  }
+}
+
+/**
+ * Cloud HTTP ObjectStorageAdapter compatible with Supabase Storage / S3 presigned HTTP endpoints.
+ * Activated when `STORAGE_PROVIDER` is `'supabase'` or `'s3'` with `STORAGE_ENDPOINT` configured.
+ */
+export class HttpObjectStorageAdapter implements ObjectStorageAdapter {
+  public readonly providerName: string;
+  private readonly endpoint: string;
+  private readonly serviceKey: string;
+  private readonly bucketPrefix: string;
+  private readonly publicBaseUrl: string;
+
+  constructor(options: {
+    providerName?: string;
+    endpoint: string;
+    serviceKey?: string;
+    bucketPrefix?: string;
+    publicBaseUrl?: string;
+  }) {
+    this.providerName = options.providerName || 'http-object-storage';
+    this.endpoint = options.endpoint.replace(/\/+$/, '');
+    this.serviceKey = options.serviceKey || '';
+    this.bucketPrefix = (options.bucketPrefix || '').replace(/^\/+|\/+$/g, '');
+    this.publicBaseUrl = (options.publicBaseUrl || '').replace(/\/+$/, '');
+  }
+
+  public getRootDir(): string | null {
+    return null;
+  }
+
+  private buildObjectUrl(bucket: StorageBucketName, fileName: string): string {
+    const encodedName = encodeURIComponent(fileName);
+    const prefixPart = this.bucketPrefix ? `${encodeURIComponent(this.bucketPrefix)}/` : '';
+    return `${this.endpoint}/${prefixPart}${bucket}/${encodedName}`;
+  }
+
+  public async putObject(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+    data: Buffer;
+    contentType?: string;
+  }): Promise<StoredObjectResult> {
+    const url = this.buildObjectUrl(params.bucket, params.fileName);
+    const headers: Record<string, string> = {
+      'Content-Type': params.contentType || 'application/octet-stream',
+      'x-upsert': 'true',
+    };
+    if (this.serviceKey) {
+      headers.Authorization = `Bearer ${this.serviceKey}`;
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: new Uint8Array(params.data),
+    });
+
+    if (!res.ok) {
+      throw new Error(
+        `Cloud object storage PUT failed (${res.status} ${res.statusText}) for ${params.bucket}/${params.fileName}`
+      );
+    }
+
+    const publicUrl = this.publicBaseUrl
+      ? `${this.publicBaseUrl}/${params.bucket}/${encodeURIComponent(params.fileName)}`
+      : `/uploads/${params.bucket}/${params.fileName}`;
+
+    return {
+      fileName: params.fileName,
+      publicUrl,
+      storageKey: `${params.bucket}/${params.fileName}`,
+      sizeBytes: params.data.length,
+    };
+  }
+
+  public async getObjectStream(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+  }): Promise<NodeJS.ReadableStream | null> {
+    const url = this.buildObjectUrl(params.bucket, params.fileName);
+    const headers: Record<string, string> = {};
+    if (this.serviceKey) {
+      headers.Authorization = `Bearer ${this.serviceKey}`;
+    }
+
+    const res = await fetch(url, { method: 'GET', headers });
+    if (!res.ok || !res.body) return null;
+    return Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream);
+  }
+
+  public async exists(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+  }): Promise<boolean> {
+    const url = this.buildObjectUrl(params.bucket, params.fileName);
+    const headers: Record<string, string> = {};
+    if (this.serviceKey) {
+      headers.Authorization = `Bearer ${this.serviceKey}`;
+    }
+
+    const res = await fetch(url, { method: 'HEAD', headers });
+    return res.ok;
+  }
+}
+
+export function createStorageAdapterFromEnv(): ObjectStorageAdapter {
+  const provider = String(process.env.STORAGE_PROVIDER || 'local').toLowerCase();
+  const endpoint = String(process.env.STORAGE_ENDPOINT || '').trim();
+  if ((provider === 'supabase' || provider === 's3' || provider === 'http') && endpoint) {
+    return new HttpObjectStorageAdapter({
+      providerName: provider,
+      endpoint,
+      serviceKey: process.env.STORAGE_SERVICE_KEY,
+      bucketPrefix: process.env.STORAGE_BUCKET_PREFIX,
+      publicBaseUrl: process.env.STORAGE_PUBLIC_BASE_URL,
+    });
+  }
+  return new LocalDiskStorageAdapter();
+}
+
+/**
+ * Decoupled Object/File Storage Service (GAP-01 / ARCH-13).
+ *
+ * Isolates persistence behind `ObjectStorageAdapter` so local filesystem storage
+ * and cloud object storage (S3/Supabase) can be swapped via configuration without
+ * modifying controllers or domain services.
+ */
+export class StorageService {
+  private readonly adapter: ObjectStorageAdapter;
+  private readonly fallbackLocalAdapter: LocalDiskStorageAdapter;
+
+  constructor(adapter?: ObjectStorageAdapter) {
+    this.fallbackLocalAdapter = new LocalDiskStorageAdapter();
+    this.adapter = adapter || createStorageAdapterFromEnv();
+  }
+
+  public getProviderName(): string {
+    return this.adapter.providerName;
+  }
+
+  public getAdapter(): ObjectStorageAdapter {
+    return this.adapter;
+  }
+
+  public getRootDir(): string {
+    return this.adapter.getRootDir() || this.fallbackLocalAdapter.getRootDir();
+  }
+
+  public getBucketDir(bucket: StorageBucket): string {
+    return this.fallbackLocalAdapter.getBucketDir(bucket);
   }
 
   public sanitizeFileName(rawName: string): string {
@@ -82,6 +271,7 @@ export class StorageService {
     fileName: string;
     reportedSizeBytes?: number;
     base64Data?: string;
+    buffer?: Buffer;
   }): { fileName: string; sizeBytes: number } {
     const cleanName = this.sanitizeFileName(params.fileName);
     const ext = path.extname(cleanName).toLowerCase();
@@ -95,9 +285,19 @@ export class StorageService {
     }
 
     let decodedSize = Number(params.reportedSizeBytes) || 0;
-    if (params.base64Data) {
+    let payloadBuffer: Buffer | null = null;
+
+    if (params.buffer && params.buffer.length > 0) {
+      payloadBuffer = params.buffer;
+      decodedSize = params.buffer.length;
+    } else if (params.base64Data) {
       const cleanBase64 = params.base64Data.replace(/^data:[^;]+;base64,/, '');
-      decodedSize = Buffer.byteLength(cleanBase64, 'base64');
+      payloadBuffer = Buffer.from(cleanBase64, 'base64');
+      decodedSize = payloadBuffer.length;
+    }
+
+    if (payloadBuffer && decodedSize > 0) {
+      this.verifyMagicBytes(ext, payloadBuffer);
     }
 
     if (decodedSize > MAX_UPLOAD_BYTES) {
@@ -110,20 +310,87 @@ export class StorageService {
     return { fileName: cleanName, sizeBytes: Math.max(1, decodedSize || 1024) };
   }
 
+  private verifyMagicBytes(ext: string, buf: Buffer): void {
+    const startsWith = (bytes: number[]) =>
+      buf.length >= bytes.length && bytes.every((b, i) => buf[i] === b);
+
+    let valid = true;
+    switch (ext) {
+      case '.pdf':
+        valid = buf.subarray(0, 5).toString('ascii') === '%PDF-';
+        break;
+      case '.png':
+        valid = startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        break;
+      case '.jpg':
+      case '.jpeg':
+        valid = startsWith([0xff, 0xd8, 0xff]);
+        break;
+      case '.gif': {
+        const hdr = buf.subarray(0, 6).toString('ascii');
+        valid = hdr === 'GIF87a' || hdr === 'GIF89a';
+        break;
+      }
+      case '.webp':
+        valid =
+          buf.length >= 12 &&
+          buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+          buf.subarray(8, 12).toString('ascii') === 'WEBP';
+        break;
+      case '.zip':
+      case '.docx':
+      case '.pptx':
+      case '.xlsx':
+        valid = startsWith([0x50, 0x4b, 0x03, 0x04]) || startsWith([0x50, 0x4b, 0x05, 0x06]);
+        break;
+      case '.doc':
+      case '.ppt':
+      case '.xls':
+        valid = startsWith([0xd0, 0xcf, 0x11, 0xe0]) || startsWith([0x50, 0x4b, 0x03, 0x04]);
+        break;
+      case '.txt':
+      case '.csv':
+        valid = !buf.includes(0x00);
+        break;
+      default:
+        valid = true;
+    }
+
+    if (!valid) {
+      throw new BadRequestError(
+        `File content does not match the declared '${ext}' file type.`,
+        'INVALID_FILE_SIGNATURE'
+      );
+    }
+  }
+
+  public async saveBufferFile(
+    bucket: StorageBucket,
+    rawFileName: string,
+    buffer: Buffer,
+    contentType?: string
+  ): Promise<StoredObjectResult> {
+    const fileName = this.sanitizeFileName(rawFileName);
+    return this.adapter.putObject({
+      bucket,
+      fileName,
+      data: buffer,
+      contentType,
+    });
+  }
+
   public async saveBase64File(
     bucket: StorageBucket,
     rawFileName: string,
     rawBase64: string
   ): Promise<{ fileName: string; publicUrl: string; storageKey: string }> {
-    const fileName = this.sanitizeFileName(rawFileName);
-    const dir = this.getBucketDir(bucket);
     const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
-    await fs.promises.writeFile(path.join(dir, fileName), Buffer.from(cleanBase64, 'base64'));
-
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    const stored = await this.saveBufferFile(bucket, rawFileName, buffer);
     return {
-      fileName,
-      publicUrl: `/uploads/${bucket}/${fileName}`,
-      storageKey: `${bucket}/${fileName}`,
+      fileName: stored.fileName,
+      publicUrl: stored.publicUrl,
+      storageKey: stored.storageKey,
     };
   }
 
@@ -169,54 +436,12 @@ export class StorageService {
     return candidates.find((c) => fs.existsSync(c)) || null;
   }
 
-  public generateCourseworkFallbackPdf({
-    studentName,
-    assignmentTitle,
-    fileName,
-  }: {
+  public generateCourseworkFallbackPdf(params: {
     studentName: string;
     assignmentTitle: string;
     fileName: string;
   }): Buffer {
-    const cleanTitle = (assignmentTitle || 'Coursework Assignment').replace(/[^a-zA-Z0-9 _\-]/g, ' ');
-    const cleanStudent = (studentName || 'Student').replace(/[^a-zA-Z0-9 _\-]/g, ' ');
-    const cleanName = (fileName || 'Coursework.pdf').replace(/[^a-zA-Z0-9 _\-\.]/g, '_');
-
-    const content = `%PDF-1.4
-1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
-2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
-3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
-4 0 obj << /Length 260 >> stream
-BT
-/F1 18 Tf
-50 720 Td
-(LPF IntelliLearn - Coursework Submission) Tj
-/F1 12 Tf
-0 -36 Td
-(Assignment: ${cleanTitle}) Tj
-0 -24 Td
-(Student: ${cleanStudent}) Tj
-0 -24 Td
-(File Name: ${cleanName}) Tj
-0 -24 Td
-(Status: Verified Coursework Attached) Tj
-ET
-endstream
-endobj
-5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
-xref
-0 6
-0000000000 65535 f 
-0000000009 00000 n 
-0000000058 00000 n 
-0000000115 00000 n 
-0000000244 00000 n 
-0000000557 00000 n 
-trailer << /Size 6 /Root 1 0 R >>
-startxref
-634
-%%EOF`;
-    return Buffer.from(content, 'utf-8');
+    return generateCourseworkFallbackPdf(params);
   }
 }
 

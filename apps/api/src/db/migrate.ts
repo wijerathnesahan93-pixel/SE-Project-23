@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import pkg from 'pg';
-import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
+import { hashPasswordSync } from '../lib/passwordHash';
+import { runPendingMigrations } from './migrationRunner';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 dotenv.config();
@@ -98,9 +99,12 @@ async function runMigration() {
     const schemaPath = path.resolve(__dirname, 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
 
-    console.log('[2/3] Executing Master Schema DDL (33 Tables)...');
+    console.log('[2/3] Executing Master Schema DDL (35 Tables)...');
     await dbClient.query(schemaSql);
-    console.log('[2/3] Master Schema executed successfully. All 33 tables verified.');
+    const migrationResult = await runPendingMigrations(dbClient);
+    console.log(
+      `[2/3] Master Schema executed (35 tables). Migrations applied: ${migrationResult.applied.length}, skipped: ${migrationResult.skipped.length}.`
+    );
 
     // Step: Seed initial data
     console.log('[3/3] Seeding initial academic structure, institute settings, and demo users...');
@@ -133,7 +137,7 @@ async function runMigration() {
         ('term_1_2026', 'ay_2026', 'Term 1', '2026-01-05', '2026-04-10'),
         ('term_2_2026', 'ay_2026', 'Term 2', '2026-04-27', '2026-08-07'),
         ('term_3_2026', 'ay_2026', 'Term 3', '2026-08-31', '2026-12-04')
-      ON CONFLICT (academic_year_id, name) DO NOTHING;
+      ON CONFLICT (id) DO NOTHING;
     `);
 
     // 4.4 Academic Levels & Groups (Custom Names)
@@ -153,11 +157,11 @@ async function runMigration() {
       ON CONFLICT (academic_level_id, custom_name) DO NOTHING;
     `);
 
-    // 4.5 Seed Core Demo Users with Bcrypt Hashes
-    const passwordAdmin = bcrypt.hashSync('Admin@123', 10);
-    const passwordTeacher = bcrypt.hashSync('Teacher@123', 10);
-    const passwordStudent = bcrypt.hashSync('Student@123', 10);
-    const passwordParent = bcrypt.hashSync('Parent@123', 10);
+    // 4.5 Seed Core Demo Users with Argon2id Hashes
+    const passwordAdmin = hashPasswordSync('Admin@123');
+    const passwordTeacher = hashPasswordSync('Teacher@123');
+    const passwordStudent = hashPasswordSync('Student@123');
+    const passwordParent = hashPasswordSync('Parent@123');
 
     await dbClient.query(`
       INSERT INTO users (id, email, password_hash, first_name, last_name, role, is_active)
@@ -251,4 +255,8 @@ async function runMigration() {
   }
 }
 
-runMigration();
+if (require.main === module) {
+  runMigration();
+}
+
+export { runMigration };

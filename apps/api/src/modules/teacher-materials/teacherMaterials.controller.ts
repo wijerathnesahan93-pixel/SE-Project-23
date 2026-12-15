@@ -1,10 +1,8 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
-import { resolveTeacherId } from '../../core/teacherContext';
-import {
-  TeacherMaterialsService,
-  teacherMaterialsService,
-} from './teacherMaterials.service';
+import { teacherMaterialsService } from '../../core/composition';
+import { resolveTeacherId } from '../../middleware/teacherContext.middleware';
+import { TeacherMaterialsService } from './teacherMaterials.service';
 
 /**
  * HTTP Transport Layer for Teacher Dashboard, Subjects, Materials & Topics.
@@ -80,7 +78,12 @@ export class TeacherMaterialsController extends BaseController {
 
   public createMaterial = this.handle(async (req: Request, res: Response): Promise<void> => {
     const teacherId = await resolveTeacherId(req);
-    const data = await this.service.createMaterial(teacherId, req.user?.role, req.body);
+    const data = await this.service.createMaterial(
+      teacherId,
+      req.user?.role,
+      req.body,
+      req.uploadedFiles
+    );
     this.created(res, data);
   });
 

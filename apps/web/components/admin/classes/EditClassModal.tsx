@@ -21,6 +21,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
   const [classCode, setClassCode] = useState('');
   const [stream, setStream] = useState('Physical Science');
   const [levelName, setLevelName] = useState('Senior Secondary');
+  const [cambridgeStage, setCambridgeStage] = useState<ClassCohort['cambridgeStage']>('AS_LEVEL');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -29,6 +30,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
       setClassCode(cohort.classCode);
       setStream(cohort.stream);
       setLevelName(cohort.levelName || 'Senior Secondary');
+      setCambridgeStage(cohort.cambridgeStage || 'AS_LEVEL');
       setError('');
     }
   }, [cohort]);
@@ -47,7 +49,7 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
       classCode: classCode.trim().toUpperCase(),
       stream,
       levelName,
-      cambridgeStage: cohort.cambridgeStage,
+      cambridgeStage,
       yearGroup: cohort.yearGroup,
     });
     onClose();
@@ -125,6 +127,23 @@ export const EditClassModal: React.FC<EditClassModalProps> = ({
               placeholder="e.g. Senior Secondary / GCE A/L"
               className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider">Cambridge Stage / Pathway</label>
+            <select
+              value={cambridgeStage}
+              onChange={(e) => setCambridgeStage(e.target.value as ClassCohort['cambridgeStage'])}
+              className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
+            >
+              <option value="PRIMARY">Cambridge Primary (Key Stage 2)</option>
+              <option value="LOWER_SECONDARY">Cambridge Lower Secondary (Key Stage 3)</option>
+              <option value="UPPER_SECONDARY">Cambridge Upper Secondary / IGCSE (Key Stage 4)</option>
+              <option value="IGCSE">Cambridge IGCSE (Key Stage 4)</option>
+              <option value="O_LEVEL">Cambridge O Level (Key Stage 4)</option>
+              <option value="AS_LEVEL">Cambridge AS Level (Key Stage 5)</option>
+              <option value="A_LEVEL">Cambridge A Level (Key Stage 5)</option>
+            </select>
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EAE7F0]">

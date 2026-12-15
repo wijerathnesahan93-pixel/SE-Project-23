@@ -75,12 +75,12 @@ const TEACHER_NAV_ITEMS: TeacherNavItem[] = [
 export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
   teacher = {
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
-    roleTitle: 'Senior Mathematics & Physics Specialist',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
+    roleTitle: 'Teacher Account',
   },
   mobileOpen = false,
   onCloseMobile,

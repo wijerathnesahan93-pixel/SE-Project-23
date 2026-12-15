@@ -62,7 +62,7 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
           className="flex items-center justify-center gap-1.5 px-4 py-2 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer active:scale-95 w-full sm:w-auto"
         >
           <Plus size={16} className="shrink-0" />
-          <span>Enrol Student</span>
+          <span>Add Student to Class</span>
         </button>
       </div>
     </div>

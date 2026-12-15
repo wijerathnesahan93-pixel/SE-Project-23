@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { USER_ROLES } from '@lpf/shared';
 import { requireAuth, requireRole } from '../../middleware/auth.middleware';
+import { validateRequest } from '../../middleware/validate.middleware';
 import { attendanceController } from './attendance.controller';
+import { markAttendanceBodySchema, simulateBatchBodySchema } from './attendance.schema';
 
 export const attendanceModuleRouter = Router();
 
@@ -12,6 +14,6 @@ attendanceModuleRouter.get('/attendance/daily-logs', attendanceController.getDai
 attendanceModuleRouter.get('/attendance/classes', attendanceController.getClasses);
 attendanceModuleRouter.get('/attendance/class/:classId', attendanceController.getClassRoster);
 attendanceModuleRouter.get('/attendance/student/:studentId/history', attendanceController.getStudentHistory);
-attendanceModuleRouter.post('/attendance/mark', attendanceController.markAttendance);
-attendanceModuleRouter.post('/attendance/simulate-batch', attendanceController.simulateBatch);
+attendanceModuleRouter.post('/attendance/mark', validateRequest(markAttendanceBodySchema), attendanceController.markAttendance);
+attendanceModuleRouter.post('/attendance/simulate-batch', validateRequest(simulateBatchBodySchema), attendanceController.simulateBatch);
 attendanceModuleRouter.get('/attendance/export/:classId', attendanceController.exportClassCsv);

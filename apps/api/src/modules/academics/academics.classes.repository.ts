@@ -1,6 +1,6 @@
-import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { pool, query } from '../../db/index';
+import { hashPassword } from '../../lib/passwordHash';
+import { query, withTransaction } from '../../db/index';
 
 export class AcademicsClassesRepository {
   async listClassesWithDetails() {
@@ -23,10 +23,12 @@ export class AcademicsClassesRepository {
     const groupIds = groups.map((g) => g.id);
 
     if (groupIds.length === 0) {
-      return { groups, terms: [], students: [], subjects: [] };
+      return { groups, terms: [], students: [], subjects: [], studentSubjects: [] };
     }
 
-    const [termsRes, studentsRes, subjectsRes] = await Promise.all([
+    const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
+
+    const [termsRes, studentsRes, subjectsRes, studentSubjectsRes] = await Promise.all([
       query(
         `SELECT 
           id, academic_group_id, name as term_name,
@@ -66,6 +68,20 @@ export class AcademicsClassesRepository {
         ORDER BY s.name ASC`,
         [groupIds]
       ),
+      query(
+        `SELECT DISTINCT sga.academic_group_id, se.student_id, se.subject_id
+         FROM subject_enrollments se
+         JOIN student_group_assignments sga
+           ON sga.student_id = se.student_id AND sga.is_active = true
+         JOIN teacher_assignments ta
+           ON ta.academic_group_id = sga.academic_group_id
+          AND ta.subject_id = se.subject_id
+          AND ta.academic_year_id = se.academic_year_id
+         WHERE sga.academic_group_id = ANY($1)
+           AND se.academic_year_id = $2
+           AND se.status = 'ACTIVE'`,
+        [groupIds, yearId]
+      ),
     ]);
 
     return {
@@ -73,6 +89,7 @@ export class AcademicsClassesRepository {
       terms: termsRes.rows,
       students: studentsRes.rows,
       subjects: subjectsRes.rows,
+      studentSubjects: studentSubjectsRes.rows,
     };
   }
 
@@ -91,23 +108,27 @@ export class AcademicsClassesRepository {
     let nextIdx = 1;
     let badgeColor = 'purple';
 
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    return withTransaction(async (client) => {
       let levelId = 'lvl_cam_advanced';
+      let defaultCategoryId: string | null = null;
       const lvlCheck = await client.query(
-        `SELECT id FROM academic_levels WHERE custom_name = $1`,
+        `SELECT id, category_id FROM academic_levels WHERE LOWER(TRIM(custom_name)) = LOWER(TRIM($1)) LIMIT 1`,
         [params.levelName]
       );
       if (lvlCheck.rows.length > 0) {
         levelId = lvlCheck.rows[0].id;
+        defaultCategoryId = lvlCheck.rows[0].category_id || null;
       } else {
+        const catRes = await client.query(
+          `SELECT id FROM academic_categories WHERE cambridge_stage = $1 ORDER BY sort_order ASC LIMIT 1`,
+          [params.cambridgeStage]
+        );
+        defaultCategoryId = catRes.rows[0]?.id || null;
         levelId = `lvl_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-        await client.query(`INSERT INTO academic_levels (id, custom_name) VALUES ($1, $2)`, [
-          levelId,
-          params.levelName,
-        ]);
+        await client.query(
+          `INSERT INTO academic_levels (id, custom_name, category_id, display_name) VALUES ($1, $2, $3, $4)`,
+          [levelId, params.levelName, defaultCategoryId, params.levelName]
+        );
       }
 
       const countRes = await client.query(`SELECT COUNT(*)::int as count FROM academic_groups`);
@@ -115,11 +136,12 @@ export class AcademicsClassesRepository {
       badgeColor = badgeColors[(nextIdx - 1) % badgeColors.length] || 'purple';
 
       await client.query(
-        `INSERT INTO academic_groups (id, academic_level_id, custom_name, class_code, stream, badge_color, cambridge_stage, year_group)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        `INSERT INTO academic_groups (id, academic_level_id, default_category_id, custom_name, class_code, stream, badge_color, cambridge_stage, year_group)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
           params.groupId,
           levelId,
+          defaultCategoryId,
           params.name,
           params.classCode,
           params.stream,
@@ -170,14 +192,8 @@ export class AcademicsClassesRepository {
         }
       }
 
-      await client.query('COMMIT');
       return { nextIdx, badgeColor, initialSubjects };
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async updateClass(
@@ -206,8 +222,32 @@ export class AcademicsClassesRepository {
   }
 
   async deleteClass(id: string): Promise<boolean> {
-    const del = await query(`DELETE FROM academic_groups WHERE id = $1`, [id]);
-    return (del.rowCount ?? 0) > 0;
+    return withTransaction(async (client) => {
+      await client.query(
+        `
+          DELETE FROM subject_enrollments se
+          USING student_group_assignments sga, teacher_assignments ta
+          WHERE sga.academic_group_id = $1
+            AND sga.is_active = true
+            AND se.student_id = sga.student_id
+            AND ta.academic_group_id = $1
+            AND se.subject_id = ta.subject_id
+            AND NOT EXISTS (
+              SELECT 1
+              FROM student_group_assignments sga_other
+              JOIN teacher_assignments ta_other
+                ON ta_other.academic_group_id = sga_other.academic_group_id
+               AND ta_other.subject_id = se.subject_id
+              WHERE sga_other.student_id = se.student_id
+                AND sga_other.is_active = true
+                AND sga_other.academic_group_id <> $1
+            );
+        `,
+        [id]
+      );
+      const del = await client.query(`DELETE FROM academic_groups WHERE id = $1`, [id]);
+      return (del.rowCount ?? 0) > 0;
+    });
   }
 
   async getActiveAcademicYearId(): Promise<string | null> {
@@ -229,9 +269,7 @@ export class AcademicsClassesRepository {
     termStatus: string;
     isCurrent: boolean;
   }) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    await withTransaction(async (client) => {
       const hasExistingCurrent = await client.query(
         'SELECT id FROM academic_terms WHERE academic_group_id = $1 AND is_current_session = true',
         [params.classId]
@@ -263,13 +301,7 @@ export class AcademicsClassesRepository {
           shouldBeCurrent,
         ]
       );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async updateClassTerm(params: {
@@ -281,15 +313,12 @@ export class AcademicsClassesRepository {
     termStatus: string;
     isCurrent: boolean;
   }): Promise<boolean> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withTransaction(async (client) => {
       const existingTerm = await client.query(
         'SELECT id FROM academic_terms WHERE id = $1 AND academic_group_id = $2 FOR UPDATE',
         [params.termId, params.classId]
       );
       if (existingTerm.rowCount === 0) {
-        await client.query('ROLLBACK');
         return false;
       }
 
@@ -318,16 +347,8 @@ export class AcademicsClassesRepository {
           params.classId,
         ]
       );
-      await client.query('COMMIT');
       return true;
-    } catch (err) {
-      try {
-        await client.query('ROLLBACK');
-      } catch {}
-      throw err;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async enrolStudentInClassTransaction(params: {
@@ -336,17 +357,18 @@ export class AcademicsClassesRepository {
     firstName?: string;
     lastName?: string;
     rfidUid?: string;
-  }): Promise<'NOT_FOUND_GROUP' | 'MISSING_NAME' | 'OK'> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    subjectIds?: string[];
+  }): Promise<{
+    status: 'NOT_FOUND_GROUP' | 'MISSING_NAME' | 'OK';
+    studentId?: string;
+    enrolledSubjectIds?: string[];
+  }> {
+    return withTransaction(async (client) => {
       const grpExists = await client.query(`SELECT id FROM academic_groups WHERE id = $1`, [
         params.classId,
       ]);
       if (grpExists.rows.length === 0) {
-        await client.query('ROLLBACK');
-        return 'NOT_FOUND_GROUP';
+        return { status: 'NOT_FOUND_GROUP' };
       }
 
       let studentId = '';
@@ -357,12 +379,11 @@ export class AcademicsClassesRepository {
         studentId = userCheck.rows[0].id;
       } else {
         if (!params.firstName || !params.lastName) {
-          await client.query('ROLLBACK');
-          return 'MISSING_NAME';
+          return { status: 'MISSING_NAME' };
         }
         studentId = `usr_stu_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
         const tempPassword = `LPF#${crypto.randomBytes(4).toString('hex')}!2026`;
-        const passwordHash = await bcrypt.hash(tempPassword, 10);
+        const passwordHash = await hashPassword(tempPassword);
         await client.query(
           `INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
            VALUES ($1, $2, $3, $4, $5, 'STUDENT', true)`,
@@ -409,29 +430,80 @@ export class AcademicsClassesRepository {
         [sgaId, studentId, params.classId, yearId]
       );
 
-      await client.query(
-        `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-         SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
-         FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
-         ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
+      if (Array.isArray(params.subjectIds)) {
+        if (params.subjectIds.length > 0) {
+          await client.query(
+            `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, status, withdrawn_at)
+             SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2, 'ACTIVE', NULL
+             FROM (
+               SELECT DISTINCT subject_id
+               FROM teacher_assignments
+               WHERE academic_group_id = $3 AND academic_year_id = $2 AND subject_id = ANY($4::text[])
+             ) s
+             ON CONFLICT (student_id, subject_id, academic_year_id)
+             DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL`,
+            [studentId, yearId, params.classId, params.subjectIds]
+          );
+        }
+      } else {
+        await client.query(
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
+           FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
+           ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
+          [studentId, yearId, params.classId]
+        );
+      }
+
+      const activeSubjectsRes = await client.query(
+        `SELECT DISTINCT se.subject_id
+         FROM subject_enrollments se
+         JOIN teacher_assignments ta
+           ON ta.academic_group_id = $3
+          AND ta.subject_id = se.subject_id
+          AND ta.academic_year_id = se.academic_year_id
+         WHERE se.student_id = $1 AND se.academic_year_id = $2 AND se.status = 'ACTIVE'`,
         [studentId, yearId, params.classId]
       );
 
-      await client.query('COMMIT');
-      return 'OK';
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+      return {
+        status: 'OK',
+        studentId,
+        enrolledSubjectIds: activeSubjectsRes.rows.map((r) => String(r.subject_id)),
+      };
+    });
   }
 
   async unmapStudentFromClass(classId: string, studentId: string) {
-    await query(
-      `DELETE FROM student_group_assignments WHERE academic_group_id = $1 AND student_id = $2`,
-      [classId, studentId]
-    );
+    await withTransaction(async (client) => {
+      await client.query(
+        `
+          DELETE FROM subject_enrollments se
+          WHERE se.student_id = $2
+            AND EXISTS (
+              SELECT 1
+              FROM teacher_assignments ta
+              WHERE ta.academic_group_id = $1
+                AND ta.subject_id = se.subject_id
+            )
+            AND NOT EXISTS (
+              SELECT 1
+              FROM student_group_assignments sga_other
+              JOIN teacher_assignments ta_other
+                ON ta_other.academic_group_id = sga_other.academic_group_id
+               AND ta_other.subject_id = se.subject_id
+              WHERE sga_other.student_id = $2
+                AND sga_other.is_active = true
+                AND sga_other.academic_group_id <> $1
+            );
+        `,
+        [classId, studentId]
+      );
+      await client.query(
+        `DELETE FROM student_group_assignments WHERE academic_group_id = $1 AND student_id = $2`,
+        [classId, studentId]
+      );
+    });
   }
 
   async listSubjects(keyStage?: string) {
@@ -491,7 +563,42 @@ export class AcademicsClassesRepository {
     return res.rows[0];
   }
 
-  async updateSubjectFields(id: string, fields: string[], values: any[]) {
+  async updateSubjectFields(
+    id: string,
+    updates: {
+      name?: string;
+      description?: string | null;
+      coverImageUrl?: string | null;
+      keyStage?: string;
+      examBoard?: string;
+    }
+  ) {
+    const fields: string[] = [];
+    const values: unknown[] = [];
+
+    if (updates.name) {
+      values.push(updates.name);
+      fields.push(`name = $${values.length}`);
+    }
+    if (updates.description !== undefined) {
+      values.push(updates.description);
+      fields.push(`description = $${values.length}`);
+    }
+    if (updates.coverImageUrl !== undefined) {
+      values.push(updates.coverImageUrl);
+      fields.push(`cover_image_url = $${values.length}`);
+    }
+    if (updates.keyStage) {
+      values.push(updates.keyStage);
+      fields.push(`key_stage = $${values.length}`);
+    }
+    if (updates.examBoard) {
+      values.push(updates.examBoard);
+      fields.push(`exam_board = $${values.length}`);
+    }
+
+    if (fields.length === 0) return null;
+    values.push(id);
     const res = await query(
       `UPDATE subjects SET ${fields.join(', ')} WHERE id = $${values.length} RETURNING *;`,
       values
@@ -500,51 +607,64 @@ export class AcademicsClassesRepository {
   }
 
   async assignTeacherToSubject(subjectId: string, teacherId: string, classId?: string) {
-    await query(
-      `UPDATE users SET specialization_subject_id = $1 WHERE id = $2 AND role = 'TEACHER'`,
-      [subjectId, teacherId]
-    );
-
     const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
 
-    if (classId) {
-      const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-      await query(
-        `
-          INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
-          VALUES ($1, $2, $3, $4, $5)
-          ON CONFLICT (academic_group_id, subject_id, academic_year_id)
-          DO UPDATE SET teacher_id = EXCLUDED.teacher_id;
-        `,
-        [assignId, teacherId, subjectId, classId, yearId]
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE users SET specialization_subject_id = COALESCE(specialization_subject_id, $1) WHERE id = $2 AND role = 'TEACHER'`,
+        [subjectId, teacherId]
       );
 
-      await query(
-        `
-          INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-          SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || sga.student_id), 1, 16), sga.student_id, $2, $3
-          FROM student_group_assignments sga
-          WHERE sga.academic_group_id = $1 AND sga.is_active = true
-          ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING
-        `,
-        [classId, subjectId, yearId]
+      let targetClassId = classId;
+      if (!targetClassId) {
+        const firstClass = await client.query(
+          `SELECT id FROM academic_groups ORDER BY created_at ASC LIMIT 1`
+        );
+        targetClassId = firstClass.rows[0]?.id;
+      }
+
+      if (!targetClassId) {
+        return;
+      }
+
+      const existingRows = await client.query(
+        `SELECT id, teacher_id
+         FROM teacher_assignments
+         WHERE academic_group_id = $1 AND subject_id = $2 AND academic_year_id = $3
+         ORDER BY created_at ASC`,
+        [targetClassId, subjectId, yearId]
       );
-    } else {
-      const firstClass = await query(`SELECT id FROM academic_groups LIMIT 1`);
-      if (firstClass.rows.length > 0) {
-        const targetClassId = firstClass.rows[0].id;
-        const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-        await query(
-          `
-            INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (academic_group_id, subject_id, academic_year_id)
-            DO UPDATE SET teacher_id = EXCLUDED.teacher_id;
-          `,
-          [assignId, teacherId, subjectId, targetClassId, yearId]
+
+      const alreadyAssigned = existingRows.rows.some((r) => r.teacher_id === teacherId);
+      if (!alreadyAssigned) {
+        const unassignedSlot = existingRows.rows.find((r) => r.teacher_id === null);
+        if (unassignedSlot) {
+          await client.query(
+            `UPDATE teacher_assignments SET teacher_id = $1 WHERE id = $2`,
+            [teacherId, unassignedSlot.id]
+          );
+        } else {
+          const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+          await client.query(
+            `INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (academic_group_id, subject_id, academic_year_id, teacher_id) DO NOTHING`,
+            [assignId, teacherId, subjectId, targetClassId, yearId]
+          );
+        }
+      }
+
+      if (classId) {
+        await client.query(
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || sga.student_id), 1, 16), sga.student_id, $2, $3
+           FROM student_group_assignments sga
+           WHERE sga.academic_group_id = $1 AND sga.is_active = true
+           ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
+          [classId, subjectId, yearId]
         );
       }
-    }
+    });
   }
 
   async findGroupBasic(groupId: string) {
@@ -580,13 +700,11 @@ export class AcademicsClassesRepository {
   async addSubjectToClassTransaction(
     classId: string,
     subjectId: string,
-    teacherId?: string
+    teacherId?: string,
+    studentIds?: string[]
   ) {
     const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    await withTransaction(async (client) => {
       const existingAssign = await client.query(
         `SELECT id, teacher_id FROM teacher_assignments
          WHERE academic_group_id = $1 AND subject_id = $2 AND academic_year_id = $3
@@ -610,22 +728,31 @@ export class AcademicsClassesRepository {
         );
       }
 
-      await client.query(
-        `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-         SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || sga.student_id), 1, 16), sga.student_id, $2, $3
-         FROM student_group_assignments sga
-         WHERE sga.academic_group_id = $1 AND sga.is_active = true
-         ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
-        [classId, subjectId, yearId]
-      );
-
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+      if (Array.isArray(studentIds)) {
+        if (studentIds.length > 0) {
+          await client.query(
+            `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, status, withdrawn_at)
+             SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || sga.student_id), 1, 16), sga.student_id, $2, $3, 'ACTIVE', NULL
+             FROM student_group_assignments sga
+             WHERE sga.academic_group_id = $1
+               AND sga.is_active = true
+               AND sga.student_id = ANY($4::text[])
+             ON CONFLICT (student_id, subject_id, academic_year_id)
+             DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL`,
+            [classId, subjectId, yearId, studentIds]
+          );
+        }
+      } else {
+        await client.query(
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || sga.student_id), 1, 16), sga.student_id, $2, $3
+           FROM student_group_assignments sga
+           WHERE sga.academic_group_id = $1 AND sga.is_active = true
+           ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
+          [classId, subjectId, yearId]
+        );
+      }
+    });
 
     const sInfo = await query(
       `
@@ -633,7 +760,17 @@ export class AcademicsClassesRepository {
           s.id, s.name, s.code, s.key_stage, s.exam_board, s.pathway,
           ta.id as assignment_id, ta.teacher_id,
           CONCAT(u.first_name, ' ', u.last_name) as teacher_name,
-          u.email as teacher_email
+          u.email as teacher_email,
+          (
+            SELECT COUNT(DISTINCT se.student_id)::int
+            FROM subject_enrollments se
+            JOIN student_group_assignments sga
+              ON sga.student_id = se.student_id AND sga.is_active = true
+            WHERE sga.academic_group_id = $1
+              AND se.subject_id = $2
+              AND se.academic_year_id = $3
+              AND se.status = 'ACTIVE'
+          ) as enrolled_count
         FROM teacher_assignments ta
         JOIN subjects s ON s.id = ta.subject_id
         LEFT JOIN users u ON u.id = ta.teacher_id
@@ -645,32 +782,220 @@ export class AcademicsClassesRepository {
     return sInfo.rows[0];
   }
 
-  async upsertClassSubjectTeacher(classId: string, subjectId: string, teacherId?: string) {
-    const check = await query(
-      `SELECT id FROM teacher_assignments WHERE academic_group_id = $1 AND subject_id = $2;`,
-      [classId, subjectId]
-    );
+  async updateClassSubjectStudentsTransaction(
+    classId: string,
+    subjectId: string,
+    studentIds: string[]
+  ): Promise<{ found: boolean; enrolledStudentIds: string[] }> {
+    const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
 
-    if (check.rows.length > 0) {
-      await query(
-        `UPDATE teacher_assignments SET teacher_id = $1 WHERE academic_group_id = $2 AND subject_id = $3;`,
-        [teacherId || null, classId, subjectId]
+    return withTransaction(async (client) => {
+      const assignedCheck = await client.query(
+        `SELECT 1 FROM teacher_assignments
+         WHERE academic_group_id = $1 AND subject_id = $2 AND academic_year_id = $3
+         LIMIT 1`,
+        [classId, subjectId, yearId]
       );
-    } else {
-      const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
-      await query(
+      if (assignedCheck.rows.length === 0) {
+        return { found: false, enrolledStudentIds: [] };
+      }
+
+      const rosterRes = await client.query(
+        `SELECT student_id FROM student_group_assignments
+         WHERE academic_group_id = $1 AND is_active = true`,
+        [classId]
+      );
+      const classStudentIds = rosterRes.rows.map((r) => String(r.student_id));
+      const selectedSet = new Set(studentIds);
+      const toEnroll = classStudentIds.filter((id) => selectedSet.has(id));
+      const toWithdraw = classStudentIds.filter((id) => !selectedSet.has(id));
+
+      if (toEnroll.length > 0) {
+        await client.query(
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, status, withdrawn_at)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || sid), 1, 16), sid, $2, $3, 'ACTIVE', NULL
+           FROM UNNEST($1::text[]) AS sid
+           ON CONFLICT (student_id, subject_id, academic_year_id)
+           DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL`,
+          [toEnroll, subjectId, yearId]
+        );
+      }
+
+      if (toWithdraw.length > 0) {
+        await client.query(
+          `UPDATE subject_enrollments
+           SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
+           WHERE academic_year_id = $1
+             AND subject_id = $2
+             AND student_id = ANY($3::text[])
+             AND status = 'ACTIVE'`,
+          [yearId, subjectId, toWithdraw]
+        );
+      }
+
+      return { found: true, enrolledStudentIds: toEnroll };
+    });
+  }
+
+  async updateClassStudentsSubjectsTransaction(params: {
+    classId: string;
+    studentIds: string[];
+    exactSubjectIds?: string[];
+    addSubjectIds?: string[];
+    removeSubjectIds?: string[];
+  }): Promise<{ status: 'NOT_FOUND_GROUP' | 'NO_VALID_STUDENTS' | 'OK'; updatedStudentIds: string[] }> {
+    const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
+
+    return withTransaction(async (client) => {
+      const grpCheck = await client.query(`SELECT id FROM academic_groups WHERE id = $1`, [
+        params.classId,
+      ]);
+      if (grpCheck.rows.length === 0) {
+        return { status: 'NOT_FOUND_GROUP', updatedStudentIds: [] };
+      }
+
+      const [rosterRes, classSubjRes] = await Promise.all([
+        client.query(
+          `SELECT student_id FROM student_group_assignments
+           WHERE academic_group_id = $1 AND is_active = true AND student_id = ANY($2::text[])`,
+          [params.classId, params.studentIds]
+        ),
+        client.query(
+          `SELECT DISTINCT subject_id FROM teacher_assignments
+           WHERE academic_group_id = $1 AND academic_year_id = $2`,
+          [params.classId, yearId]
+        ),
+      ]);
+
+      const validStudentIds = rosterRes.rows.map((r) => String(r.student_id));
+      if (validStudentIds.length === 0) {
+        return { status: 'NO_VALID_STUDENTS', updatedStudentIds: [] };
+      }
+
+      const classSubjectIds = classSubjRes.rows.map((r) => String(r.subject_id));
+      let toActivate: string[] = [];
+      let toWithdraw: string[] = [];
+
+      if (params.exactSubjectIds !== undefined) {
+        const exactSet = new Set(params.exactSubjectIds);
+        toActivate = classSubjectIds.filter((id) => exactSet.has(id));
+        toWithdraw = classSubjectIds.filter((id) => !exactSet.has(id));
+      } else {
+        const addSet = new Set(params.addSubjectIds || []);
+        const removeSet = new Set(params.removeSubjectIds || []);
+        toActivate = classSubjectIds.filter((id) => addSet.has(id));
+        toWithdraw = classSubjectIds.filter((id) => removeSet.has(id) && !addSet.has(id));
+      }
+
+      if (toActivate.length > 0) {
+        await client.query(
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, status, withdrawn_at)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || st.sid || sb.subid), 1, 16), st.sid, sb.subid, $3, 'ACTIVE', NULL
+           FROM UNNEST($1::text[]) AS st(sid)
+           CROSS JOIN UNNEST($2::text[]) AS sb(subid)
+           ON CONFLICT (student_id, subject_id, academic_year_id)
+           DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL`,
+          [validStudentIds, toActivate, yearId]
+        );
+      }
+
+      if (toWithdraw.length > 0) {
+        await client.query(
+          `UPDATE subject_enrollments
+           SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
+           WHERE academic_year_id = $1
+             AND student_id = ANY($2::text[])
+             AND subject_id = ANY($3::text[])
+             AND status = 'ACTIVE'`,
+          [yearId, validStudentIds, toWithdraw]
+        );
+      }
+
+      return { status: 'OK', updatedStudentIds: validStudentIds };
+    });
+  }
+
+  async upsertClassSubjectTeacher(classId: string, subjectId: string, teacherId?: string) {
+    const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
+    await withTransaction(async (client) => {
+      const check = await client.query(
+        `SELECT id, teacher_id FROM teacher_assignments
+         WHERE academic_group_id = $1 AND subject_id = $2 AND academic_year_id = $3
+         ORDER BY created_at ASC`,
+        [classId, subjectId, yearId]
+      );
+
+      if (!teacherId) {
+        if (check.rows.some((r) => r.teacher_id === null)) {
+          return;
+        }
+        if (check.rows.length > 0) {
+          await client.query(`UPDATE teacher_assignments SET teacher_id = NULL WHERE id = $1`, [
+            check.rows[0].id,
+          ]);
+        }
+        return;
+      }
+
+      if (check.rows.some((r) => r.teacher_id === teacherId)) {
+        return;
+      }
+
+      const unassigned = check.rows.find((r) => r.teacher_id === null);
+      if (unassigned) {
+        await client.query(`UPDATE teacher_assignments SET teacher_id = $1 WHERE id = $2`, [
+          teacherId,
+          unassigned.id,
+        ]);
+        return;
+      }
+
+      if (check.rows.length > 0) {
+        await client.query(`UPDATE teacher_assignments SET teacher_id = $1 WHERE id = $2`, [
+          teacherId,
+          check.rows[0].id,
+        ]);
+        return;
+      }
+
+      const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      await client.query(
         `INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
-         VALUES ($1, $2, $3, $4, $5);`,
-        [`ta_${Date.now()}`, teacherId || null, subjectId, classId, yearId]
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (academic_group_id, subject_id, academic_year_id, teacher_id) DO NOTHING`,
+        [assignId, teacherId, subjectId, classId, yearId]
       );
-    }
+    });
   }
 
   async removeSubjectFromClass(classId: string, subjectId: string) {
-    await query(
-      `DELETE FROM teacher_assignments WHERE academic_group_id = $1 AND subject_id = $2;`,
-      [classId, subjectId]
-    );
+    await withTransaction(async (client) => {
+      await client.query(
+        `
+          DELETE FROM subject_enrollments se
+          USING student_group_assignments sga
+          WHERE sga.student_id = se.student_id
+            AND sga.academic_group_id = $1
+            AND sga.is_active = true
+            AND se.subject_id = $2
+            AND NOT EXISTS (
+              SELECT 1
+              FROM student_group_assignments sga_other
+              JOIN teacher_assignments ta_other
+                ON ta_other.academic_group_id = sga_other.academic_group_id
+               AND ta_other.subject_id = $2
+              WHERE sga_other.student_id = se.student_id
+                AND sga_other.is_active = true
+                AND sga_other.academic_group_id <> $1
+            );
+        `,
+        [classId, subjectId]
+      );
+      await client.query(
+        `DELETE FROM teacher_assignments WHERE academic_group_id = $1 AND subject_id = $2;`,
+        [classId, subjectId]
+      );
+    });
   }
 }
 

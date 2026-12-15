@@ -1,9 +1,19 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { X, Calendar, Clock, CreditCard, QrCode, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, QrCode, CheckCircle2, AlertCircle } from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
 import { StudentAttendance, AttendanceRecord } from './types';
+
+interface StudentAttendanceHistoryData {
+  student?: {
+    id: string;
+    name: string;
+    email: string;
+    rfidCardUid: string;
+  };
+  records: AttendanceRecord[];
+}
 
 interface StudentAttendanceLogModalProps {
   isOpen: boolean;
@@ -18,49 +28,45 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
 }) => {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadHistory = async (signal?: AbortSignal) => {
+    if (!student) return;
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetchAPI<StudentAttendanceHistoryData>(
+        `/admin/attendance/student/${student.student_id}/history`,
+        signal ? { signal } : {}
+      );
+      if (signal?.aborted) return;
+      if (res.success && res.data?.records) {
+        setRecords(res.data.records);
+      } else if (res.error?.code !== 'ABORTED') {
+        setRecords([]);
+        setErrorMsg(res.error?.message || 'Unable to load attendance logs.');
+      }
+    } catch (err) {
+      if (signal?.aborted) return;
+      setRecords([]);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load attendance logs.');
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoading(false);
+      }
+    }
+  };
 
   useEffect(() => {
-    if (isOpen && student) {
-      setIsLoading(true);
-      fetchAPI<any>(`/admin/attendance/student/${student.student_id}/history`)
-        .then((res) => {
-          if (res.success && res.data?.records) {
-            setRecords(res.data.records);
-          } else {
-            generateFallbackRecords();
-          }
-        })
-        .catch(() => {
-          generateFallbackRecords();
-        })
-        .finally(() => {
-          setIsLoading(false);
-        });
-    }
+    if (!isOpen || !student) return;
+    const controller = new AbortController();
+    loadHistory(controller.signal);
+    return () => controller.abort();
   }, [isOpen, student]);
-
-  const generateFallbackRecords = () => {
-    if (!student) return;
-    const fallback: AttendanceRecord[] = [];
-    for (let i = 0; i < 30; i++) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const isPresent = i < student.attended_days;
-      fallback.push({
-        id: `att_${student.student_id}_${i}`,
-        date: d.toISOString().split('T')[0],
-        dayOfWeek: d.toLocaleDateString('en-US', { weekday: 'short' }),
-        status: isPresent ? 'PRESENT' : 'ABSENT',
-        source: isPresent ? 'QR Scanner Gate A' : 'System',
-        time: isPresent ? '07:42 AM' : '-',
-        remarks: isPresent ? 'Webcam QR Verification Successful' : 'Student Absent',
-      });
-    }
-    setRecords(fallback);
-  };
 
   if (!isOpen || !student) return null;
 
+  const hasData = student.eligibility !== 'NO_DATA' && student.percentage !== null;
   const isEligible = student.eligibility === 'ELIGIBLE';
 
   return (
@@ -77,10 +83,16 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
                 <h3 className="text-base font-bold text-[#24212D]">
                   {student.first_name} {student.last_name}
                 </h3>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  isEligible ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                }`}>
-                  {student.percentage}% Turnout
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    !hasData
+                      ? 'bg-slate-100 text-slate-700'
+                      : isEligible
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {hasData ? `${student.percentage}% Turnout` : 'No Data'}
                 </span>
               </div>
               <div className="flex items-center gap-3 text-xs text-[#777386] mt-0.5">
@@ -115,8 +127,12 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
           </div>
           <div>
             <div className="text-[#777386] text-[11px]">CAIE Eligibility</div>
-            <div className={`font-bold text-sm ${isEligible ? 'text-emerald-700' : 'text-amber-700'}`}>
-              {isEligible ? 'Eligible (≥80%)' : 'At-Risk (<80%)'}
+            <div
+              className={`font-bold text-sm ${
+                !hasData ? 'text-slate-600' : isEligible ? 'text-emerald-700' : 'text-amber-700'
+              }`}
+            >
+              {!hasData ? 'No Data' : isEligible ? 'Eligible (≥80%)' : 'At-Risk (<80%)'}
             </div>
           </div>
         </div>
@@ -135,9 +151,20 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
               <div className="w-6 h-6 border-2 border-[var(--brand-primary,#7655C9)] border-t-transparent rounded-full animate-spin mx-auto" />
               <p>Fetching digital check-in logs...</p>
             </div>
+          ) : errorMsg ? (
+            <div className="py-8 text-center space-y-2">
+              <p className="text-xs font-semibold text-rose-700">{errorMsg}</p>
+              <button
+                type="button"
+                onClick={() => void loadHistory()}
+                className="px-3 py-1.5 rounded-lg bg-[#FAF9FD] border border-[#EAE7F0] text-xs font-bold text-[#7655C9] hover:bg-[#F0EBFA]"
+              >
+                Retry
+              </button>
+            </div>
           ) : records.length === 0 ? (
             <div className="py-8 text-center text-xs text-[#777386]">
-              No attendance records found for this student.
+              No attendance records recorded yet for this student.
             </div>
           ) : (
             <div className="border border-[#F0EDF5] rounded-xl overflow-hidden shadow-2xs">
@@ -153,24 +180,24 @@ export const StudentAttendanceLogModal: React.FC<StudentAttendanceLogModalProps>
                 </thead>
                 <tbody className="divide-y divide-[#F0EDF5]">
                   {records.map((rec) => {
-                    const isPresent = rec.status === 'PRESENT';
+                    const statusBadge =
+                      rec.status === 'PRESENT'
+                        ? { label: 'Present', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: true }
+                        : rec.status === 'LATE'
+                          ? { label: 'Late', cls: 'bg-amber-50 text-amber-800 border-amber-200', icon: true }
+                          : rec.status === 'EXCUSED'
+                            ? { label: 'Excused', cls: 'bg-blue-50 text-blue-700 border-blue-200', icon: false }
+                            : { label: 'Absent', cls: 'bg-rose-50 text-rose-700 border-rose-200', icon: false };
                     return (
                       <tr key={rec.id} className="hover:bg-[#FAF9FD]/80 transition-colors">
                         <td className="py-2.5 px-4 font-medium text-[#24212D] whitespace-nowrap">
                           {rec.date} ({rec.dayOfWeek})
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          {isPresent ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <CheckCircle2 size={10} />
-                              Present
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
-                              <AlertCircle size={10} />
-                              Absent
-                            </span>
-                          )}
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusBadge.cls}`}>
+                            {statusBadge.icon ? <CheckCircle2 size={10} /> : <AlertCircle size={10} />}
+                            {statusBadge.label}
+                          </span>
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11px] text-[#555062] whitespace-nowrap">
                           {rec.time}

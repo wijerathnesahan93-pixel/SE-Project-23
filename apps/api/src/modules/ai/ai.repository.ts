@@ -1,4 +1,4 @@
-import { pool, query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
 
 export interface ConversationSummaryRow {
   id: string;
@@ -65,13 +65,17 @@ export interface WeakTopicRow {
   avg_score?: string;
 }
 
+export type AiDbQueryFn = (text: string, params?: any[]) => Promise<{ rows: any[] }>;
+
 /**
  * Data Access Layer for the Student AI Learning Assistant.
  * Enforces strict separation between PostgreSQL and LLM prompting.
  */
 export class AiRepository {
+  constructor(private readonly dbQuery: AiDbQueryFn = query) {}
+
   async hasActiveMcqAttempt(studentId: string): Promise<boolean> {
-    const res = await query(
+    const res = await this.dbQuery(
       `
         SELECT 1
         FROM submissions sub
@@ -91,7 +95,7 @@ export class AiRepository {
     enrolledSubjects: EnrolledSubjectRow[];
   }> {
     const [conversationsRes, subjectsRes] = await Promise.all([
-      query(
+      this.dbQuery(
         `
           SELECT c.id, c.title, c.subject_id, c.created_at, c.updated_at,
                  s.name as subject_name, s.code as subject_code,
@@ -110,12 +114,12 @@ export class AiRepository {
         `,
         [studentId]
       ),
-      query(
+      this.dbQuery(
         `
           SELECT DISTINCT s.id, s.name, s.code
           FROM subject_enrollments se
-          JOIN subjects s ON se.subject_id = s.id
-          WHERE se.student_id = $1
+          JOIN subjects s ON se.subject_id = s.id AND COALESCE(s.is_active, TRUE) = TRUE
+          WHERE se.student_id = $1 AND se.status = 'ACTIVE'
           ORDER BY s.name ASC
         `,
         [studentId]
@@ -134,7 +138,7 @@ export class AiRepository {
     subjectId: string | null,
     title: string
   ): Promise<{ id: string; title: string; subject_id: string | null; created_at: string; updated_at: string }> {
-    const insertRes = await query(
+    const insertRes = await this.dbQuery(
       `
         INSERT INTO ai_chat_conversations (id, student_id, subject_id, title, created_at, updated_at)
         VALUES ($1, $2, $3, $4, NOW(), NOW())
@@ -150,7 +154,7 @@ export class AiRepository {
     studentId: string,
     requesterRole: string
   ): Promise<ConversationDetailRow | null> {
-    const convRes = await query(
+    const convRes = await this.dbQuery(
       `
         SELECT c.id, c.title, c.subject_id, c.created_at, c.updated_at,
                s.name as subject_name, s.code as subject_code
@@ -165,7 +169,7 @@ export class AiRepository {
   }
 
   async getConversationMessages(conversationId: string): Promise<ChatMessageRow[]> {
-    const messagesRes = await query(
+    const messagesRes = await this.dbQuery(
       `
         SELECT id, sender, content, created_at
         FROM ai_chat_messages
@@ -196,7 +200,7 @@ export class AiRepository {
       materialsRes,
       mistakesRes,
     ] = await Promise.all([
-        query(
+        this.dbQuery(
           `
           SELECT u.id, u.first_name, u.last_name,
                  COALESCE(ag.custom_name, 'Year 12-A (AL)') as class_name,
@@ -208,7 +212,7 @@ export class AiRepository {
         `,
           [studentId]
         ),
-        query(
+        this.dbQuery(
           `
           SELECT s.id, s.name, s.code
           FROM subject_enrollments se
@@ -217,7 +221,7 @@ export class AiRepository {
         `,
           [studentId]
         ),
-        query(
+        this.dbQuery(
           `
           SELECT t.name as topic_name, AVG(s.final_percentage)::numeric(5,1) as avg_score
           FROM submissions s
@@ -229,7 +233,7 @@ export class AiRepository {
         `,
           [studentId]
         ),
-        query(
+        this.dbQuery(
           `
           SELECT sender, content
           FROM (
@@ -243,7 +247,7 @@ export class AiRepository {
         `,
           [conversationId]
         ),
-        query(
+        this.dbQuery(
           `
           SELECT
             s.name AS subject_name,
@@ -252,25 +256,27 @@ export class AiRepository {
             lm.title AS material_title,
             lm.description
           FROM learning_materials lm
-          JOIN subjects s ON s.id = lm.subject_id
-          JOIN topics t ON t.id = lm.topic_id
           JOIN subtopics st ON st.id = lm.subtopic_id
+          JOIN topics t ON t.id = st.topic_id
+          JOIN subjects s ON s.id = t.subject_id
           JOIN subject_enrollments se
-            ON se.subject_id = lm.subject_id
+            ON se.subject_id = t.subject_id
            AND se.student_id = $1
            AND se.status = 'ACTIVE'
-          WHERE lm.academic_group_id IS NULL
-             OR lm.academic_group_id IN (
-               SELECT academic_group_id
-               FROM student_group_assignments
-               WHERE student_id = $1 AND is_active = true
-             )
+          WHERE (
+            lm.academic_group_id IS NULL
+            OR lm.academic_group_id IN (
+              SELECT academic_group_id
+              FROM student_group_assignments
+              WHERE student_id = $1 AND is_active = true
+            )
+          )
           ORDER BY lm.created_at DESC
           LIMIT 25
         `,
           [studentId]
         ),
-        query(
+        this.dbQuery(
           `
           SELECT
             a.title AS assignment_title,
@@ -312,10 +318,7 @@ export class AiRepository {
     assistantReply: string;
     newTitle: string | null;
   }): Promise<void> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    await withTransaction(async (client) => {
       await client.query(
         `
           INSERT INTO ai_chat_messages (id, conversation_id, sender, content, created_at)
@@ -351,14 +354,7 @@ export class AiRepository {
           [params.conversationId]
         );
       }
-
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async deleteConversation(
@@ -366,7 +362,7 @@ export class AiRepository {
     studentId: string,
     requesterRole: string
   ): Promise<boolean> {
-    const delRes = await query(
+    const delRes = await this.dbQuery(
       `
         DELETE FROM ai_chat_conversations
         WHERE id = $1 AND (student_id = $2 OR $3 = 'ADMIN')
@@ -378,7 +374,7 @@ export class AiRepository {
   }
 
   async getTopWeakTopics(studentId: string, limit = 2): Promise<WeakTopicRow[]> {
-    const weakRes = await query(
+    const weakRes = await this.dbQuery(
       `
         SELECT t.name as topic_name
         FROM submissions s

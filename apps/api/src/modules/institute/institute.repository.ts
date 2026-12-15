@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { pool, query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
 
 export interface InstituteUpdateInput {
   name: string;
@@ -48,9 +48,7 @@ export class InstituteRepository {
     input: InstituteUpdateInput,
     actorUserId: string
   ): Promise<void> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    await withTransaction(async (client) => {
       const checkRes = await client.query(`SELECT id FROM institute_settings LIMIT 1;`);
       const instId = checkRes.rows[0]?.id || 'inst_lpf_01';
 
@@ -113,14 +111,7 @@ export class InstituteRepository {
           }),
         ]
       );
-
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
+    });
   }
 }
 

@@ -8,19 +8,15 @@ import {
   Bell,
   Search,
   ChevronDown,
-  User,
   LogOut,
   Calendar,
   CheckCircle2,
   AlertCircle,
   FileText,
-  Clock,
-  Sparkles,
-  Users,
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { useAcademicTerm } from '@/context/AcademicTermContext';
-import { clearAuthSession, getStoredUser } from '@/lib/auth';
+import { AuthUser, clearAuthSession, getStoredUser } from '@/lib/auth';
 
 interface ParentHeaderProps {
   breadcrumbCurrent: string;
@@ -60,9 +56,14 @@ export const ParentHeader: React.FC<ParentHeaderProps> = ({
   const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
 
-  const currentUser = getStoredUser();
-  const parentName = currentUser ? `${currentUser.firstName || 'Sunil'} ${currentUser.lastName || 'Perera'}` : 'Sunil Perera';
-  const parentInitials = currentUser ? `${(currentUser.firstName?.[0] || 'S')}${(currentUser.lastName?.[0] || 'P')}`.toUpperCase() : 'SP';
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+
+  useEffect(() => {
+    setCurrentUser(getStoredUser());
+  }, []);
+
+  const parentName = currentUser ? `${currentUser.firstName || 'Parent'} ${currentUser.lastName || 'Account'}`.trim() : 'Parent Account';
+  const parentInitials = currentUser ? `${(currentUser.firstName?.[0] || 'P')}${(currentUser.lastName?.[0] || 'A')}`.toUpperCase() : 'PA';
 
   // Close popovers on click outside
   useEffect(() => {

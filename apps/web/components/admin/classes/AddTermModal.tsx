@@ -36,19 +36,6 @@ export const AddTermModal: React.FC<AddTermModalProps> = ({
     }
     setError('');
 
-    // Format date string
-    const sDate = new Date(startDate);
-    const eDate = new Date(endDate);
-    const formattedRange = `${sDate.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    })} - ${eDate.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    })}`;
-
     onSubmit({
       termName: termName.trim(),
       cycleCode: cycleCode.trim(),

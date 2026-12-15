@@ -4,17 +4,11 @@ import React, { useState } from 'react';
 import { 
   Search, 
   Download, 
-  Calendar, 
   Clock, 
-  CreditCard, 
   QrCode,
   AlertCircle, 
   CheckCircle2, 
-  Edit3, 
-  ShieldCheck,
-  UserCheck,
-  Filter,
-  Zap
+  Edit3
 } from 'lucide-react';
 import { StudentAttendance } from './types';
 
@@ -44,7 +38,7 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
   isLoading = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [todayFilter, setTodayFilter] = useState<'ALL' | 'PRESENT' | 'ABSENT'>('ALL');
+  const [todayFilter] = useState<'ALL' | 'PRESENT' | 'ABSENT'>('ALL');
 
   // Filter students by search term, eligibility filter, and today status
   const filteredStudents = students.filter((s) => {
@@ -70,8 +64,24 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
     return true;
   });
 
-  const handleExportCSV = () => {
-    window.open(`/api/v1/admin/attendance/export/${classId}?preview=true`, '_blank');
+  const handleExportCSV = async () => {
+    try {
+      const res = await fetch(`/api/v1/admin/attendance/export/${classId}`, {
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${classNameTitle.replace(/\s+/g, '_')}_Attendance.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export CSV:', err);
+    }
   };
 
   return (
@@ -182,8 +192,19 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
               </tr>
             ) : (
               filteredStudents.map((student) => {
+                const hasData = student.eligibility !== 'NO_DATA' && student.percentage !== null;
                 const isEligible = student.eligibility === 'ELIGIBLE';
-                const isPresent = student.today_status === 'PRESENT';
+                const isPresentToday = student.today_status === 'PRESENT' || student.today_status === 'LATE';
+                const todayBadge =
+                  student.today_status === 'PRESENT'
+                    ? { text: student.todayCheckInTime || 'Present', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100', dot: 'bg-emerald-500 animate-pulse' }
+                    : student.today_status === 'LATE'
+                      ? { text: `Late (${student.todayCheckInTime || 'Marked'})`, cls: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100', dot: 'bg-amber-500' }
+                      : student.today_status === 'EXCUSED'
+                        ? { text: 'Excused', cls: 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100', dot: 'bg-blue-500' }
+                        : student.today_status === 'ABSENT'
+                          ? { text: 'Absent', cls: 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100', dot: 'bg-rose-500' }
+                          : { text: 'Not Marked', cls: 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200', dot: 'bg-gray-400' };
 
                 return (
                   <tr key={student.student_id} className="hover:bg-[#FAF9FD] transition-colors group">
@@ -224,15 +245,15 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
                       <button
                         type="button"
                         onClick={() => onToggleStatus?.(student)}
-                        title={isPresent ? "Marked Present today (Click to toggle Absent for testing)" : "Marked Absent today (Click to mark Present)"}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all cursor-pointer hover:opacity-85 active:scale-95 ${
-                          isPresent 
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                            : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
-                        }`}
+                        title={
+                          isPresentToday
+                            ? 'Marked Present today (Click to toggle status)'
+                            : 'Click to mark Present today'
+                        }
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all cursor-pointer hover:opacity-85 active:scale-95 ${todayBadge.cls}`}
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${isPresent ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'}`} />
-                        {isPresent ? (student.todayCheckInTime || '07:44 AM') : 'Absent'}
+                        <span className={`w-1.5 h-1.5 rounded-full ${todayBadge.dot}`} />
+                        {todayBadge.text}
                       </button>
                     </td>
 
@@ -240,17 +261,19 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
                     <td className="py-3 px-2.5">
                       <div className="w-24 space-y-1">
                         <div className="flex items-center justify-between text-[10px]">
-                          <span className="font-bold text-[#24212D]">{student.percentage}%</span>
+                          <span className="font-bold text-[#24212D]">
+                            {hasData ? `${student.percentage}%` : 'No Data'}
+                          </span>
                           <span className="text-[#777386]">
-                            {student.attended_days}/{student.total_days}
+                            {student.attended_days}/{student.eligible_days ?? student.total_days}
                           </span>
                         </div>
                         <div className="w-full bg-[#EAE7F0] h-1.5 rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${
-                              isEligible ? 'bg-emerald-500' : 'bg-amber-500'
+                              !hasData ? 'bg-slate-300' : isEligible ? 'bg-emerald-500' : 'bg-amber-500'
                             }`}
-                            style={{ width: `${Math.min(student.percentage, 100)}%` }}
+                            style={{ width: `${hasData ? Math.min(student.percentage ?? 0, 100) : 0}%` }}
                           />
                         </div>
                       </div>
@@ -258,7 +281,11 @@ export const StudentAttendanceTable: React.FC<StudentAttendanceTableProps> = ({
 
                     {/* CAIE Eligibility */}
                     <td className="py-3 px-2.5 whitespace-nowrap">
-                      {isEligible ? (
+                      {!hasData ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                          No Data
+                        </span>
+                      ) : isEligible ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           <CheckCircle2 size={11} className="text-emerald-600" />
                           Eligible

@@ -37,8 +37,6 @@ export class AuthController extends BaseController {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.split(' ')[1];
-    } else if (typeof req.query.token === 'string' && req.query.token.trim()) {
-      token = req.query.token.trim();
     } else if (req.headers.cookie) {
       const match = req.headers.cookie.match(/(?:^|;\s*)lpf_auth_token=([^;]+)/);
       if (match) token = decodeURIComponent(match[1]);
@@ -70,7 +68,8 @@ export class AuthController extends BaseController {
 
   public resetPassword = this.handle(async (req: Request, res: Response): Promise<void> => {
     const data = await this.service.resetPassword({
-      token: req.body?.token,
+      email: req.body?.email,
+      code: req.body?.code,
       newPassword: req.body?.newPassword,
       ipAddress: req.ip || '127.0.0.1',
     });

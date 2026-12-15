@@ -1,14 +1,134 @@
-import { getDiagnosticTier } from '@lpf/shared';
+import {
+  computeAttendanceSummary,
+  DEFAULT_INTERNAL_REPORT_BOUNDARIES,
+  evaluateInternalGrade,
+  evaluateTermSubjectComposite,
+  formatStudentCode,
+  getDiagnosticTier,
+  type InternalGradeBoundary,
+} from '@lpf/shared';
+
+interface GradedSubmissionRow {
+  subject_id: string;
+  academic_term_id?: string | null;
+  final_percentage?: number | string | null;
+  created_at?: string | null;
+}
+
+interface PhysicalExamScoreRow {
+  subject_id: string;
+  academic_term_id?: string | null;
+  awarded_mark?: number | string | null;
+  max_mark?: number | string | null;
+  exam_percentage?: number | string | null;
+}
+
+interface EnrolledSubjectSummaryRow {
+  id: string;
+  name: string;
+  code: string;
+  cover_image_url?: string | null;
+  teacher_name?: string | null;
+  topics_count: string;
+  description?: string | null;
+  teacher_email?: string | null;
+}
+
+interface UpcomingAssignmentRow {
+  id: string;
+  title: string;
+  assignment_type: string;
+  subject_name: string;
+  topic_name?: string | null;
+  deadline: string;
+  submission_id?: string | null;
+  max_mark?: string | null;
+}
+
+interface TopicPerformanceRow {
+  topic_id: string;
+  topic_name: string;
+  subject_name: string;
+  avg_percentage?: number;
+  percentage?: number;
+  assessments_count?: number;
+}
+
+interface TermMetaRow {
+  id: string;
+  name: string;
+  cycle_code?: string | null;
+  start_date: string;
+  end_date: string;
+  is_current_session?: boolean;
+  status?: string | null;
+}
+
+interface ReleasedCambridgeResultRow {
+  id: string;
+  series_id: string;
+  series_name: string;
+  series_code: string;
+  option_id: string;
+  option_code: string;
+  option_title: string;
+  qualification_type: string;
+  tier?: string | null;
+  max_grade_cap?: string | null;
+  subject_id: string;
+  subject_name: string;
+  syllabus_code: string;
+  awarded_grade: string;
+  total_weighted_mark: number | string | null;
+  pum_score: number | string | null;
+  is_ungraded?: boolean;
+  fallback_as_awarded?: boolean;
+  status?: string;
+  released_at?: string | null;
+  result_snapshot_json?: unknown;
+}
+
+interface ReportSubjectBreakdownItem {
+  id?: string;
+  name?: string;
+  code?: string;
+  teacherName?: string;
+  credits?: number;
+  courseworkMark?: number | null;
+  examMark?: number | null;
+  examPending?: boolean;
+  compositeTotal?: number | null;
+  mark?: number | null;
+  grade?: string;
+  gradePoints?: number;
+  remarks?: string;
+}
+
+interface TermProgressionScore {
+  termId: string;
+  termName: string;
+  score: number;
+  asgMark: number;
+  examMark: number;
+}
+
+interface SubjectProgressionSummary {
+  id: string;
+  name: string;
+  shortName: string;
+  term1Score: number;
+  term2Score: number;
+  growth: number;
+  examMark: number;
+  assignmentMark: number;
+  activeTermScore: number;
+  termScores: TermProgressionScore[];
+}
 import { BadRequestError, UnauthorizedError } from '../../core/AppError';
+import { DomainNotificationPort } from '../../core/ports';
 import { generateTermAcademicReportPdf } from '../../services/pdfReport.service';
-import {
-  NotificationsService,
-  notificationsService,
-} from '../notifications/notifications.service';
-import {
-  StudentAnalyticsRepository,
-  studentAnalyticsRepository,
-} from './studentAnalytics.repository';
+import { generateId } from '../../lib/id';
+import { StudentAnalyticsRepository } from './studentAnalytics.repository';
 
 const SUBJECT_COLORS = ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '#FD79A8'];
 
@@ -18,16 +138,15 @@ const SUBJECT_COLORS = ['#7655C9', '#00B894', '#0984E3', '#E17055', '#7655C9', '
 export class StudentAnalyticsService {
   constructor(
     private readonly repository: StudentAnalyticsRepository,
-    private readonly notifier?: NotificationsService
+    private readonly notifier?: DomainNotificationPort
   ) {}
 
-  private computeBlendedTermScore(subs: any[], exams: any[]) {
+  private computeBlendedTermScore(subs: GradedSubmissionRow[], exams: PhysicalExamScoreRow[]) {
     const asgCount = subs.length;
     const asg =
       asgCount > 0
         ? Math.round(
-            subs.reduce((sum: number, r: any) => sum + Number(r.final_percentage || 0), 0) /
-              asgCount
+            subs.reduce((sum: number, r) => sum + Number(r.final_percentage || 0), 0) / asgCount
           )
         : 0;
 
@@ -36,7 +155,7 @@ export class StudentAnalyticsService {
       examCount > 0
         ? Math.round(
             exams.reduce(
-              (sum: number, r: any) =>
+              (sum: number, r) =>
                 sum + (Number(r.awarded_mark || 0) / (Number(r.max_mark) || 100)) * 100,
               0
             ) / examCount
@@ -61,11 +180,11 @@ export class StudentAnalyticsService {
 
     const studentProfile = {
       id: userRow?.id || studentId,
-      firstName: userRow?.first_name || 'Kavindi',
-      lastName: userRow?.last_name || 'Perera',
-      fullName: `${userRow?.first_name || 'Kavindi'} ${userRow?.last_name || 'Perera'}`.trim(),
-      email: userRow?.email || 'kavindi.perera@student.lpf.lk',
-      initials: `${(userRow?.first_name || 'K')[0]}${(userRow?.last_name || 'P')[0]}`.toUpperCase(),
+      firstName: userRow?.first_name || 'Student',
+      lastName: userRow?.last_name || '',
+      fullName: `${userRow?.first_name || 'Student'} ${userRow?.last_name || ''}`.trim(),
+      email: userRow?.email || 'student@lpf.lk',
+      initials: `${(userRow?.first_name || 'S')[0]}${(userRow?.last_name || 'T')[0]}`.toUpperCase(),
       studentCode: userRow?.class_code
         ? `LPF-ST-${userRow.id.substring(userRow.id.length - 4).toUpperCase()}`
         : 'LPF-ST-0284',
@@ -73,19 +192,32 @@ export class StudentAnalyticsService {
       academicLevel: userRow?.level_name || 'Cambridge IGCSE',
     };
 
-    const totalDays = raw.attendance?.total_records || 0;
-    const presentDays = raw.attendance?.present_count || 0;
-    const turnoutRate = totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 94;
+    const attSummary = computeAttendanceSummary({
+      presentDays: Number(raw.attendance?.present_count) || 0,
+      absentDays: Number(raw.attendance?.absent_count) || 0,
+      excusedDays: Number(raw.attendance?.excused_count) || 0,
+      lateDays: Number(raw.attendance?.late_count) || 0,
+    });
 
     const attendanceSummary = {
-      totalDays,
-      presentDays,
-      turnoutRate,
-      statusLabel: turnoutRate >= 80 ? 'CAIE Qualified (≥80%)' : 'Attendance Advisory Required',
-      todayStatus: 'PRESENT',
+      totalDays: attSummary.totalRecordedDays,
+      eligibleDays: attSummary.eligibleDays,
+      presentDays: attSummary.effectivePresentDays,
+      lateDays: attSummary.lateDays,
+      absentDays: attSummary.absentDays,
+      excusedDays: attSummary.excusedDays,
+      turnoutRate: attSummary.percentage,
+      displayRate: attSummary.displayRate,
+      statusLabel:
+        attSummary.eligibilityStatus === 'NO_DATA'
+          ? 'No Attendance Data Yet'
+          : attSummary.isEligible
+            ? 'CAIE Qualified (>=80%)'
+            : 'Attendance Advisory Required',
+      todayStatus: raw.attendance?.today_status || null,
     };
 
-    const enrolledSubjects = raw.subjects.map((s: any, idx: number) => ({
+    const enrolledSubjects = (raw.subjects as EnrolledSubjectSummaryRow[]).map((s, idx: number) => ({
       id: s.id,
       name: s.name,
       code: s.code,
@@ -97,7 +229,7 @@ export class StudentAnalyticsService {
       color: SUBJECT_COLORS[idx % SUBJECT_COLORS.length],
     }));
 
-    const upcomingAssignments = raw.upcomingAssignments.map((a: any) => {
+    const upcomingAssignments = (raw.upcomingAssignments as UpcomingAssignmentRow[]).map((a) => {
       const deadlineDate = new Date(a.deadline);
       const isTomorrow = Math.abs(deadlineDate.getTime() - Date.now()) < 86400000;
       const formatted = isTomorrow
@@ -113,7 +245,7 @@ export class StudentAnalyticsService {
         deadline: a.deadline,
         deadlineFormatted: formatted,
         status: a.submission_id ? 'In Progress' : 'Pending',
-        maxMark: parseFloat(a.max_mark) || 100,
+        maxMark: parseFloat(a.max_mark || '') || 100,
         actionUrl:
           a.assignment_type === 'MCQ'
             ? `/student/assignments/${a.id}/mcq`
@@ -121,13 +253,14 @@ export class StudentAnalyticsService {
       };
     });
 
-    const topicPerformance = raw.topicPerformance.map((p: any) => {
-      const tierInfo = getDiagnosticTier(p.avg_percentage);
+    const topicPerformance = (raw.topicPerformance as TopicPerformanceRow[]).map((p) => {
+      const pct = Number(p.avg_percentage) || 0;
+      const tierInfo = getDiagnosticTier(pct);
       return {
         topicId: p.topic_id,
         topicName: p.topic_name,
         subjectName: p.subject_name,
-        percentage: p.avg_percentage,
+        percentage: pct,
         diagnosticTier: tierInfo.tier,
         tierColor: tierInfo.color,
       };
@@ -143,8 +276,8 @@ export class StudentAnalyticsService {
   }
 
   async getEnrolledSubjects(studentId: string) {
-    const rows = await this.repository.findEnrolledSubjects(studentId);
-    const subjects = rows.map((s: any, idx: number) => ({
+    const rows = (await this.repository.findEnrolledSubjects(studentId)) as EnrolledSubjectSummaryRow[];
+    const subjects = rows.map((s, idx: number) => ({
       id: s.id,
       name: s.name,
       code: s.code,
@@ -163,35 +296,47 @@ export class StudentAnalyticsService {
     const raw = await this.repository.fetchAttendanceData(studentId, year, month, termId);
     const summary = raw.summary || {
       present_count: 0,
+      late_count: 0,
       excused_count: 0,
       unexcused_count: 0,
       absent_count: 0,
       total_records: 0,
     };
-    const totalDays = summary.total_records || 0;
-    const rate =
-      totalDays > 0
-        ? Math.round(((summary.present_count + summary.excused_count) / totalDays) * 100)
-        : 100;
+    const computed = computeAttendanceSummary({
+      presentDays: Number(summary.present_count) || 0,
+      absentDays: Number(summary.absent_count ?? summary.unexcused_count) || 0,
+      excusedDays: Number(summary.excused_count) || 0,
+      lateDays: Number(summary.late_count) || 0,
+    });
 
     return {
       year,
       month,
       selectedTermId: raw.selectedTermId,
-      terms: (raw.terms || []).map((t: any) => ({
+      terms: ((raw.terms || []) as TermMetaRow[]).map((t) => ({
         id: t.id,
         name: t.name,
         isCurrent: Boolean(t.is_current_session),
       })),
       records: raw.records,
       summary: {
-        presentCount: summary.present_count,
-        absentCount: summary.absent_count ?? summary.unexcused_count,
-        excusedCount: summary.excused_count,
-        unexcusedCount: summary.unexcused_count,
-        totalDays,
-        attendanceRate: rate,
-        statusLabel: rate >= 80 ? 'CAIE Qualified (>=80%)' : 'Attendance Advisory Required',
+        presentCount: computed.presentDays,
+        lateCount: computed.lateDays,
+        effectivePresentCount: computed.effectivePresentDays,
+        absentCount: computed.absentDays,
+        excusedCount: computed.excusedDays,
+        unexcusedCount: computed.absentDays,
+        eligibleDays: computed.eligibleDays,
+        totalDays: computed.totalRecordedDays,
+        attendanceRate: computed.percentage,
+        displayRate: computed.displayRate,
+        eligibilityStatus: computed.eligibilityStatus,
+        statusLabel:
+          computed.eligibilityStatus === 'NO_DATA'
+            ? 'No Attendance Data Yet'
+            : computed.isEligible
+              ? 'CAIE Qualified (>=80%)'
+              : 'Attendance Advisory Required',
       },
       studentBadge: raw.studentBadge,
     };
@@ -217,14 +362,14 @@ export class StudentAnalyticsService {
     const studentInfo = {
       id: stUser.id,
       fullName: `${stUser.first_name || 'Student'} ${stUser.last_name || ''}`.trim(),
-      studentCode: `LPF-ST-${stUser.id.substring(Math.max(0, stUser.id.length - 4)).toUpperCase()}`,
+      studentCode: formatStudentCode(stUser.id),
       email: stUser.email,
       className: stUser.class_name,
       levelName: stUser.level_name,
       cambridgeStage: stUser.cambridge_stage,
     };
 
-    const availableTerms = terms.map((t: any) => ({
+    const availableTerms = (terms as TermMetaRow[]).map((t) => ({
       id: t.id,
       name: t.name,
       cycleCode: t.cycle_code || 'Term Session',
@@ -237,29 +382,50 @@ export class StudentAnalyticsService {
           : (t.status || 'SCHEDULED').toUpperCase(),
     }));
 
-    let selectedTerm = availableTerms.find((t: any) => t.id === requestedTermId);
+    let selectedTerm = availableTerms.find((t) => t.id === requestedTermId);
     if (!selectedTerm) {
-      selectedTerm = availableTerms.find((t: any) => t.isCurrent) ||
-        availableTerms[0] || {
-          id: 'term_17947510001',
-          name: 'Term 1 (Michaelmas) - 2026',
-          cycleCode: 'Cycle 1',
-          startDate: '2026-01-10',
-          endDate: '2026-04-10',
-          isCurrent: true,
-          status: 'PUBLISHED',
-        };
+      selectedTerm = availableTerms.find((t) => t.isCurrent) || availableTerms[0] || null;
     }
 
-    const savedReport = await this.repository.findSavedTermReport(studentId, selectedTerm.id);
-    if (savedReport && savedReport.report_data_json) {
-      return {
-        ...savedReport.report_data_json,
-        student: studentInfo,
-        terms: availableTerms,
-        selectedTerm,
-        isOfficialLocked: true,
-      };
+    const cambridgeResultsRaw = (await this.repository.fetchReleasedCambridgeResults(
+      studentId
+    )) as ReleasedCambridgeResultRow[];
+    const cambridgeQualificationResults = cambridgeResultsRaw.map((r) => ({
+      id: r.id,
+      seriesId: r.series_id,
+      seriesName: r.series_name,
+      seriesCode: r.series_code,
+      optionId: r.option_id,
+      optionCode: r.option_code,
+      optionTitle: r.option_title,
+      qualificationType: r.qualification_type,
+      tier: r.tier,
+      maxGradeCap: r.max_grade_cap,
+      subjectId: r.subject_id,
+      subjectName: r.subject_name,
+      syllabusCode: r.syllabus_code,
+      awardedGrade: r.awarded_grade,
+      totalWeightedMark: r.total_weighted_mark !== null ? Number(r.total_weighted_mark) : null,
+      pumScore: r.pum_score !== null ? Number(r.pum_score) : null,
+      isUngraded: Boolean(r.is_ungraded),
+      fallbackAsAwarded: Boolean(r.fallback_as_awarded),
+      status: r.status,
+      releasedAt: r.released_at,
+      snapshot: r.result_snapshot_json || null,
+    }));
+
+    if (selectedTerm) {
+      const savedReport = await this.repository.findSavedTermReport(studentId, selectedTerm.id);
+      if (savedReport && savedReport.report_data_json) {
+        return {
+          ...savedReport.report_data_json,
+          student: studentInfo,
+          terms: availableTerms,
+          selectedTerm,
+          cambridgeQualificationResults,
+          isOfficialLocked: true,
+        };
+      }
     }
 
     const inputs = await this.repository.fetchDynamicReportInputs(
@@ -269,73 +435,82 @@ export class StudentAnalyticsService {
     );
 
     const courseworkMap = new Map<string, number>();
-    inputs.coursework.forEach((r: any) => {
+    (inputs.coursework as Array<{ subject_id: string; avg_percentage?: number | string | null }>).forEach((r) => {
       courseworkMap.set(r.subject_id, Number(r.avg_percentage) || 0);
     });
 
     const physicalExamMap = new Map<string, number>();
-    (inputs.physicalExams || []).forEach((r: any) => {
+    ((inputs.physicalExams || []) as PhysicalExamScoreRow[]).forEach((r) => {
       if (r.exam_percentage !== null && r.exam_percentage !== undefined) {
         physicalExamMap.set(r.subject_id, Math.round(Number(r.exam_percentage)));
       }
     });
 
-    const attData = inputs.attendance || { present_count: 0, excused_count: 0, total_records: 0 };
-    const attTotal = attData.total_records || 0;
-    const attRate =
-      attTotal > 0
-        ? Math.min(100, Math.round(((attData.present_count + attData.excused_count) / attTotal) * 100))
-        : 0;
+    const attData = inputs.attendance || {
+      present_count: 0,
+      late_count: 0,
+      excused_count: 0,
+      absent_count: 0,
+      total_records: 0,
+    };
+    const attSummary = computeAttendanceSummary({
+      presentDays: Number(attData.present_count) || 0,
+      absentDays: Number(attData.absent_count) || 0,
+      excusedDays: Number(attData.excused_count) || 0,
+      lateDays: Number(attData.late_count) || 0,
+    });
+
+    const dbBoundaries: InternalGradeBoundary[] = Array.isArray(inputs.reportBoundaries)
+      ? (
+          inputs.reportBoundaries as Array<{
+            grade_label: string;
+            min_percentage: number | string;
+            grade_points?: number | string | null;
+            is_passing?: boolean;
+            descriptor?: string | null;
+          }>
+        ).map((b) => ({
+          gradeLabel: String(b.grade_label),
+          minPercentage: Number(b.min_percentage),
+          gradePoints: Number(b.grade_points) || 0,
+          isPassing: Boolean(b.is_passing),
+          descriptor: b.descriptor || undefined,
+        }))
+      : [];
+    const boundaries =
+      dbBoundaries.length > 0 ? dbBoundaries : DEFAULT_INTERNAL_REPORT_BOUNDARIES;
 
     let totalScoreSum = 0;
+    let gradedSubjectCount = 0;
     let totalCredits = 0;
+    let gradedCredits = 0;
     let totalGradePoints = 0;
 
-    const subjectList = inputs.enrolledSubjects;
+    const subjectList = inputs.enrolledSubjects as Array<{
+      id: string;
+      name: string;
+      code: string;
+      credit_hours?: number | string | null;
+      teacher_name?: string | null;
+    }>;
 
-    const subjectsBreakdown = subjectList.map((s: any) => {
+    const subjectsBreakdown = subjectList.map((s) => {
       const cr = Number(s.credit_hours) || 4;
-      const courseworkMark = courseworkMap.has(s.id) ? courseworkMap.get(s.id)! : 0;
-      const hasExam = physicalExamMap.has(s.id);
-      const examMark = hasExam ? physicalExamMap.get(s.id)! : null;
-      const compositeTotal =
-        examMark !== null
-          ? Math.round(courseworkMark * 0.4 + examMark * 0.6)
-          : courseworkMark;
+      const courseworkMark = courseworkMap.has(s.id) ? courseworkMap.get(s.id)! : null;
+      const examMark = physicalExamMap.has(s.id) ? physicalExamMap.get(s.id)! : null;
+      const evaluation = evaluateTermSubjectComposite({
+        courseworkMark,
+        examMark,
+        boundaries,
+      });
 
-      let grade = 'U';
-      let gradePoints = 0.0;
-      let remarks = 'Needs improvement in syllabus fundamentals.';
-
-      if (compositeTotal >= 90) {
-        grade = 'A*';
-        gradePoints = 4.0;
-        remarks = 'Outstanding intellectual mastery and analytical precision.';
-      } else if (compositeTotal >= 80) {
-        grade = 'A';
-        gradePoints = 4.0;
-        remarks = 'Excellent conceptual understanding and disciplined practical execution.';
-      } else if (compositeTotal >= 70) {
-        grade = 'B';
-        gradePoints = 3.0;
-        remarks = 'Very good analytical competence; consistent effort shown in coursework.';
-      } else if (compositeTotal >= 60) {
-        grade = 'C';
-        gradePoints = 2.0;
-        remarks = 'Satisfactory performance; reinforce problem-solving methodologies.';
-      } else if (compositeTotal >= 50) {
-        grade = 'D';
-        gradePoints = 1.0;
-        remarks = 'Pass mark attained; additional study and revision sessions advised.';
-      } else if (compositeTotal >= 40) {
-        grade = 'E';
-        gradePoints = 1.0;
-        remarks = 'Narrow pass; close tutorial monitoring required.';
-      }
-
-      totalScoreSum += compositeTotal;
       totalCredits += cr;
-      totalGradePoints += gradePoints * cr;
+      if (evaluation.compositeTotal !== null) {
+        totalScoreSum += evaluation.compositeTotal;
+        gradedSubjectCount += 1;
+        gradedCredits += cr;
+        totalGradePoints += evaluation.gradePoints * cr;
+      }
 
       return {
         id: s.id,
@@ -343,40 +518,45 @@ export class StudentAnalyticsService {
         code: s.code,
         teacherName: s.teacher_name,
         credits: cr,
-        courseworkMark,
-        examMark,
-        compositeTotal,
-        grade,
-        gradePoints,
-        remarks,
+        courseworkMark: evaluation.courseworkMark,
+        examMark: evaluation.examMark,
+        examPending: evaluation.examMark === null,
+        compositeTotal: evaluation.compositeTotal,
+        evaluationMode: evaluation.mode,
+        grade: evaluation.grade,
+        gradePoints: evaluation.gradePoints,
+        remarks: evaluation.remarks,
       };
     });
 
     const overallAverage =
-      Math.round((totalScoreSum / (subjectsBreakdown.length || 1)) * 10) / 10;
+      gradedSubjectCount > 0 ? Math.round((totalScoreSum / gradedSubjectCount) * 10) / 10 : null;
     const gpa =
-      totalCredits > 0 ? Math.round((totalGradePoints / totalCredits) * 100) / 100 : 3.8;
+      gradedCredits > 0 ? Math.round((totalGradePoints / gradedCredits) * 100) / 100 : 0;
 
-    let overallGrade = 'A';
-    let standing = 'First Class Honours (Distinction)';
-    if (overallAverage >= 90) {
-      overallGrade = 'A*';
-      standing = 'Summa Cum Laude (Top Academic Tier)';
-    } else if (overallAverage >= 80) {
-      overallGrade = 'A';
-      standing = 'First Class Honours (Distinction)';
-    } else if (overallAverage >= 70) {
-      overallGrade = 'B';
-      standing = 'Upper Second Class Honours (Merit)';
-    } else if (overallAverage >= 60) {
-      overallGrade = 'C';
-      standing = 'Good Academic Standing';
-    } else {
-      overallGrade = 'D';
-      standing = 'Academic Academic Advisory Status';
+    let overallGrade = 'PENDING';
+    let standing = 'Pending Graded Assessments';
+    if (overallAverage !== null) {
+      const overallEval = evaluateInternalGrade(overallAverage, boundaries);
+      overallGrade = overallEval.grade;
+      standing =
+        overallAverage >= 90
+          ? 'Summa Cum Laude (Highest Academic Distinction)'
+          : overallAverage >= 80
+            ? 'First Class Honours (Distinction)'
+            : overallAverage >= 70
+              ? 'Upper Second Class Honours (Merit)'
+              : overallAverage >= 60
+                ? 'Good Academic Standing'
+                : overallAverage >= 40
+                  ? 'Pass Standing'
+                  : 'Academic Advisory Status';
     }
 
-    const verificationCode = `LPF-TR-${new Date().getFullYear()}-${stUser.id.substring(Math.max(0, stUser.id.length - 4)).toUpperCase()}-MIC`;
+    const termLabelSuffix = selectedTerm?.name
+      ? selectedTerm.name.replace(/[^A-Z0-9]/gi, '').slice(0, 4).toUpperCase()
+      : 'TERM';
+    const verificationCode = `LPF-TR-${new Date().getFullYear()}-${stUser.id.substring(Math.max(0, stUser.id.length - 4)).toUpperCase()}-${termLabelSuffix}`;
 
     return {
       student: studentInfo,
@@ -387,18 +567,27 @@ export class StudentAnalyticsService {
         overallGrade,
         gpa,
         standing,
-        classRank: 'Top 10% Cohort Standing',
-        attendanceRate: attRate,
+        classRank: null,
+        attendanceRate: attSummary.percentage,
+        attendanceDisplayRate: attSummary.displayRate,
         attendanceStatus:
-          attRate >= 80 ? 'CAIE Qualified (>= 80%)' : 'Attendance Advisory Required',
-        presentDays: Number(attData.present_count) || 0,
-        absentDays: Number(attData.absent_count) || 0,
-        excusedDays: Number(attData.excused_count) || 0,
-        totalAttendanceDays: attTotal,
+          attSummary.eligibilityStatus === 'NO_DATA'
+            ? 'No Attendance Data Yet'
+            : attSummary.isEligible
+              ? 'CAIE Qualified (>= 80%)'
+              : 'Attendance Advisory Required',
+        presentDays: attSummary.effectivePresentDays,
+        lateDays: attSummary.lateDays,
+        absentDays: attSummary.absentDays,
+        excusedDays: attSummary.excusedDays,
+        eligibleAttendanceDays: attSummary.eligibleDays,
+        totalAttendanceDays: attSummary.totalRecordedDays,
         totalCredits,
-        tutorRemarks: `${studentInfo.fullName} has shown steady progress in ${selectedTerm.name}.`,
+        tutorRemarks: selectedTerm
+          ? `${studentInfo.fullName} — internal term progress summary for ${selectedTerm.name}.`
+          : `${studentInfo.fullName} — no active academic term selected.`,
         principalRemarks:
-          'Official term academic standing compiled from coursework and physical examination records.',
+          'Internal academy term standing compiled from coursework and physical term examinations; official Cambridge qualification grades are issued per examination series.',
         issuedDate: new Date().toLocaleDateString('en-GB', {
           day: 'numeric',
           month: 'long',
@@ -408,31 +597,51 @@ export class StudentAnalyticsService {
       },
       institute: inputs.institute || { name: 'LPF Academy' },
       subjects: subjectsBreakdown,
+      cambridgeQualificationResults,
       isOfficialLocked: false,
     };
   }
 
   async generateReportPdf(studentId: string, requestedTermId?: string) {
     const report = await this.getReports(studentId, requestedTermId);
-    const inputs = await this.repository.fetchDynamicReportInputs(
-      studentId,
-      null,
-      report.selectedTerm?.id || requestedTermId || null
-    );
-    const inst = report.institute || inputs.institute || { name: 'LPF Academy' };
-    const att = inputs.attendance || {
-      present_count: 0,
-      absent_count: 0,
-      excused_count: 0,
-      total_records: 0,
-    };
-    const totalDays = Number(att.total_records) || 0;
-    const presentDays = Number(att.present_count) || 0;
-    const absentDays = Number(att.absent_count) || 0;
-    const excusedDays = Number(att.excused_count) || 0;
-    const attPct =
-      report.summary?.attendanceRate ??
-      (totalDays > 0 ? Math.min(100, Math.round(((presentDays + excusedDays) / totalDays) * 100)) : 0);
+    let inst = report.institute || { name: 'LPF Academy' };
+    let presentDays = Number(report.summary?.presentDays) || 0;
+    let lateDays = Number(report.summary?.lateDays) || 0;
+    let absentDays = Number(report.summary?.absentDays) || 0;
+    let excusedDays = Number(report.summary?.excusedDays) || 0;
+    let totalDays = Number(report.summary?.totalAttendanceDays) || 0;
+    let attPct: number | null =
+      report.summary?.attendanceRate !== undefined ? report.summary.attendanceRate : null;
+    let displayRate: string | undefined = report.summary?.attendanceDisplayRate;
+
+    if (!report.isOfficialLocked && (!report.institute || report.summary?.presentDays === undefined)) {
+      const inputs = await this.repository.fetchDynamicReportInputs(
+        studentId,
+        null,
+        report.selectedTerm?.id || requestedTermId || null
+      );
+      inst = report.institute || inputs.institute || inst;
+      const att = inputs.attendance || {
+        present_count: 0,
+        late_count: 0,
+        absent_count: 0,
+        excused_count: 0,
+        total_records: 0,
+      };
+      const attComputed = computeAttendanceSummary({
+        presentDays: Number(att.present_count) || 0,
+        absentDays: Number(att.absent_count) || 0,
+        excusedDays: Number(att.excused_count) || 0,
+        lateDays: Number(att.late_count) || 0,
+      });
+      presentDays = attComputed.effectivePresentDays;
+      lateDays = attComputed.lateDays;
+      absentDays = attComputed.absentDays;
+      excusedDays = attComputed.excusedDays;
+      totalDays = attComputed.totalRecordedDays;
+      attPct = attComputed.percentage;
+      displayRate = attComputed.displayRate;
+    }
 
     const pdfBuffer = generateTermAcademicReportPdf({
       institute: {
@@ -455,9 +664,9 @@ export class StudentAnalyticsService {
         issueDate:
           report.summary?.issuedDate ||
           new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
-        serialNumber: report.summary?.verificationCode || `LPF-TR-${Date.now().toString().slice(-6)}`,
+        serialNumber: report.summary?.verificationCode || `LPF-TR-${String(report.student.studentCode || 'VER').slice(-6)}`,
       },
-      subjects: (report.subjects || []).map((s: any) => ({
+      subjects: ((report.subjects || []) as ReportSubjectBreakdownItem[]).map((s) => ({
         name: s.name || 'Subject',
         code: s.code || '-',
         courseworkMark: s.courseworkMark ?? s.mark ?? null,
@@ -465,15 +674,22 @@ export class StudentAnalyticsService {
         compositeTotal: s.compositeTotal ?? s.mark ?? null,
         grade: s.grade || '-',
       })),
-      overallAverage: Number(report.summary?.overallAverage ?? report.overallPercentage ?? 0),
-      overallGrade: String(report.summary?.overallGrade ?? report.overallGrade ?? '-'),
+      overallAverage:
+        report.summary?.overallAverage !== undefined && report.summary?.overallAverage !== null
+          ? Number(report.summary.overallAverage)
+          : report.overallPercentage !== undefined && report.overallPercentage !== null
+            ? Number(report.overallPercentage)
+            : null,
+      overallGrade: String(report.summary?.overallGrade ?? report.overallGrade ?? 'PENDING'),
       standing: String(report.summary?.standing ?? report.standing ?? 'Recorded'),
       attendance: {
         presentDays,
+        lateDays,
         absentDays,
         excusedDays,
         totalDays,
-        percentage: Number(attPct) || 0,
+        percentage: attPct,
+        displayRate,
       },
     });
 
@@ -492,6 +708,7 @@ export class StudentAnalyticsService {
     academicTermId: string;
     academicGroupId?: string;
     status?: 'GENERATED' | 'RELEASED';
+    adminId: string;
   }) {
     if (!params.academicTermId) {
       throw new BadRequestError('academicTermId is required.', 'VALIDATION_ERROR');
@@ -506,12 +723,14 @@ export class StudentAnalyticsService {
         title: `${compiled.selectedTerm?.name || 'Term'} — Official Academic Report`,
         issueDate: compiled.summary?.issuedDate,
         serialNumber: compiled.summary?.verificationCode,
-        attendancePercentage: compiled.summary?.attendanceRate ?? 0,
-        overallGrade: compiled.summary?.overallGrade ?? '-',
-        overallPercentage: compiled.summary?.overallAverage ?? 0,
+        attendancePercentage: compiled.summary?.attendanceRate ?? null,
+        attendanceDisplayRate: compiled.summary?.attendanceDisplayRate ?? 'No Data',
+        overallGrade: compiled.summary?.overallGrade ?? 'PENDING',
+        overallPercentage: compiled.summary?.overallAverage ?? null,
         standing: compiled.summary?.standing ?? '',
+        institute: compiled.institute || { name: 'LPF Academy' },
         summary: compiled.summary,
-        subjects: (compiled.subjects || []).map((s: any) => ({
+        subjects: ((compiled.subjects || []) as ReportSubjectBreakdownItem[]).map((s) => ({
           id: s.id,
           name: s.name,
           code: s.code,
@@ -519,6 +738,7 @@ export class StudentAnalyticsService {
           credits: s.credits,
           courseworkMark: s.courseworkMark,
           examMark: s.examMark,
+          examPending: s.examPending ?? (s.examMark === null || s.examMark === undefined),
           compositeTotal: s.compositeTotal,
           mark: s.compositeTotal,
           grade: s.grade,
@@ -528,7 +748,7 @@ export class StudentAnalyticsService {
       };
 
       await this.repository.upsertTermReportRow({
-        id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        id: generateId('tr'),
         studentId: row.student_id,
         academicYearId: row.academic_year_id,
         academicTermId: params.academicTermId,
@@ -540,8 +760,9 @@ export class StudentAnalyticsService {
     }
 
     if (targetStatus === 'RELEASED' && releasedStudentIds.length > 0) {
+      await this.repository.lockPhysicalMarksForTerm(releasedStudentIds, params.academicTermId);
       void this.notifier?.notifyTermReportsReleased({
-        adminId: 'usr_admin_01',
+        adminId: params.adminId,
         studentIds: releasedStudentIds,
         termId: params.academicTermId,
       });
@@ -558,49 +779,52 @@ export class StudentAnalyticsService {
   async getPerformance(studentId: string) {
     const raw = await this.repository.fetchPerformanceData(studentId);
 
-    const topicEvidence = raw.topics.map((p: any) => {
-      const tierInfo = getDiagnosticTier(p.percentage);
+    const topicEvidence = (raw.topics as TopicPerformanceRow[]).map((p) => {
+      const pct = Number(p.percentage) || 0;
+      const tierInfo = getDiagnosticTier(pct);
       return {
         topicId: p.topic_id,
         topicName: p.topic_name,
         subjectName: p.subject_name,
-        percentage: p.percentage,
+        percentage: pct,
         diagnosticTier: tierInfo.tier,
         tierColor: tierInfo.color,
-        assessmentsCount: p.assessments_count,
+        assessmentsCount: p.assessments_count || 0,
       };
     });
 
-    const activeTerm = raw.terms.find((t: any) => t.is_current_session) || raw.terms[0];
-    const progressions: any[] = [];
+    const activeTerm =
+      (raw.terms as TermMetaRow[]).find((t) => t.is_current_session) ||
+      (raw.terms as TermMetaRow[])[0];
+    const progressions: SubjectProgressionSummary[] = [];
 
-    const subsBySubject = new Map<string, any[]>();
-    for (const row of raw.gradedSubmissions) {
+    const subsBySubject = new Map<string, GradedSubmissionRow[]>();
+    for (const row of raw.gradedSubmissions as GradedSubmissionRow[]) {
       const list = subsBySubject.get(row.subject_id) || [];
       list.push(row);
       subsBySubject.set(row.subject_id, list);
     }
 
-    const examsBySubject = new Map<string, any[]>();
-    for (const row of raw.physicalMarks) {
+    const examsBySubject = new Map<string, PhysicalExamScoreRow[]>();
+    for (const row of raw.physicalMarks as PhysicalExamScoreRow[]) {
       const list = examsBySubject.get(row.subject_id) || [];
       list.push(row);
       examsBySubject.set(row.subject_id, list);
     }
 
     if (raw.terms.length > 0) {
-      for (const s of raw.subjects) {
+      for (const s of raw.subjects as Array<{ id: string; name: string }>) {
         const subjSubs = subsBySubject.get(s.id) || [];
         const subjExams = examsBySubject.get(s.id) || [];
-        const termScores: any[] = [];
+        const termScores: TermProgressionScore[] = [];
         let currentExamMark = 0;
         let currentAsgMark = 0;
 
-        for (const t of raw.terms) {
+        for (const t of raw.terms as TermMetaRow[]) {
           const tStart = new Date(t.start_date).getTime();
           const tEnd = new Date(t.end_date).getTime();
 
-          const matchingSubs = subjSubs.filter((sub: any) => {
+          const matchingSubs = subjSubs.filter((sub) => {
             if (sub.academic_term_id === t.id) return true;
             if (!sub.academic_term_id && sub.created_at) {
               const cTime = new Date(sub.created_at).getTime();
@@ -609,7 +833,7 @@ export class StudentAnalyticsService {
             return false;
           });
 
-          const matchingExams = subjExams.filter((ex: any) => ex.academic_term_id === t.id);
+          const matchingExams = subjExams.filter((ex) => ex.academic_term_id === t.id);
           const { asg, exam, blendedScore } = this.computeBlendedTermScore(
             matchingSubs,
             matchingExams
@@ -652,7 +876,7 @@ export class StudentAnalyticsService {
         });
       }
     } else {
-      for (const s of raw.subjects) {
+      for (const s of raw.subjects as Array<{ id: string; name: string }>) {
         const subjSubs = subsBySubject.get(s.id) || [];
         const subjExams = examsBySubject.get(s.id) || [];
         const { asg, exam, blendedScore } = this.computeBlendedTermScore(subjSubs, subjExams);
@@ -674,17 +898,38 @@ export class StudentAnalyticsService {
       }
     }
 
+    const cambridgeResultsRaw = (await this.repository.fetchReleasedCambridgeResults(
+      studentId
+    )) as ReleasedCambridgeResultRow[];
+    const cambridgeQualificationResults = cambridgeResultsRaw.map((r) => ({
+      id: r.id,
+      seriesId: r.series_id,
+      seriesName: r.series_name,
+      seriesCode: r.series_code,
+      optionId: r.option_id,
+      optionCode: r.option_code,
+      optionTitle: r.option_title,
+      qualificationType: r.qualification_type,
+      tier: r.tier,
+      maxGradeCap: r.max_grade_cap,
+      subjectId: r.subject_id,
+      subjectName: r.subject_name,
+      syllabusCode: r.syllabus_code,
+      awardedGrade: r.awarded_grade,
+      totalWeightedMark: r.total_weighted_mark !== null ? Number(r.total_weighted_mark) : null,
+      pumScore: r.pum_score !== null ? Number(r.pum_score) : null,
+      isUngraded: Boolean(r.is_ungraded),
+      fallbackAsAwarded: Boolean(r.fallback_as_awarded),
+      releasedAt: r.released_at,
+    }));
+
     return {
       topicEvidence,
       subjects: raw.subjects,
       progressions,
       terms: raw.terms,
       currentTerm: activeTerm || null,
+      cambridgeQualificationResults,
     };
   }
 }
-
-export const studentAnalyticsService = new StudentAnalyticsService(
-  studentAnalyticsRepository,
-  notificationsService
-);

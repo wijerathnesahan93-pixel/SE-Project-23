@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
-import { AttendanceService, attendanceService } from './attendance.service';
+import { attendanceService } from '../../core/composition';
+import { AttendanceService } from './attendance.service';
 
 /**
  * HTTP Transport Layer for Admin Attendance & RFID Turnstile endpoints.
@@ -45,7 +46,7 @@ export class AttendanceController extends BaseController {
       status,
       source,
       remarks,
-      actorUserId: req.user?.id || 'usr_admin_01',
+      actorUserId: this.requireUserId(req),
     });
 
     res.status(200).json({

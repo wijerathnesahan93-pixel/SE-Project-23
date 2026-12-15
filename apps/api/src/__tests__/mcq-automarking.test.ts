@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BadRequestError } from '../core/AppError';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../core/AppError';
 import { StudentAssignmentsService } from '../modules/student-assignments/studentAssignments.service';
 import type { StudentAssignmentsRepository } from '../modules/student-assignments/studentAssignments.repository';
 
@@ -87,5 +87,59 @@ test('StudentAssignmentsService enforces single attempt on MCQ submissions', asy
       assert.equal(err.code, 'ALREADY_SUBMITTED');
       return true;
     }
+  );
+});
+
+test('StudentAssignmentsService blocks URL-tampered access to another class/subject assignment (IDOR protection)', async () => {
+  const mockRepo = {
+    isStudentEnrolledInSubject: async (_studentId: string, subjectId: string) => subjectId === 'sbj_enrolled',
+    findStudentActiveGroupIds: async () => ['grp_10a'],
+    findPublishedMcqForSubmission: async () => ({
+      id: 'asg_10b',
+      subject_id: 'sbj_enrolled',
+      academic_group_id: 'grp_10b',
+      title: 'Other Class Quiz',
+      max_mark: '10',
+      deadline: new Date(Date.now() + 60_000).toISOString(),
+    }),
+    findPublishedAssignmentByIds: async () => ({
+      id: 'asg_other_sbj',
+      subject_id: 'sbj_other',
+      academic_group_id: 'grp_10a',
+      title: 'Other Subject Essay',
+      assignment_type: 'ESSAY',
+      deadline: new Date(Date.now() + 60_000).toISOString(),
+    }),
+    fetchAssignmentResult: async (asgId: string) => {
+      if (asgId === 'asg_draft') {
+        return { row: { id: 'asg_draft', is_published: false, subject_id: 'sbj_enrolled', academic_group_id: 'grp_10a' }, mcqRows: [] };
+      }
+      return {
+        row: { id: asgId, is_published: true, subject_id: 'sbj_enrolled', academic_group_id: 'grp_10b' },
+        mcqRows: [],
+      };
+    },
+  } as unknown as StudentAssignmentsRepository;
+
+  const service = new StudentAssignmentsService(mockRepo);
+
+  await assert.rejects(
+    () => service.submitMcq('asg_10b', 'stu_10a', { q1: 'A' }),
+    (err: unknown) => err instanceof ForbiddenError && err.statusCode === 403
+  );
+
+  await assert.rejects(
+    () => service.submitEssay('asg_other_sbj', 'stu_10a', { fileName: 'essay.pdf' }),
+    (err: unknown) => err instanceof ForbiddenError && err.statusCode === 403
+  );
+
+  await assert.rejects(
+    () => service.getAssignmentResult('asg_10b', 'stu_10a'),
+    (err: unknown) => err instanceof ForbiddenError && err.statusCode === 403
+  );
+
+  await assert.rejects(
+    () => service.getAssignmentResult('asg_draft', 'stu_10a'),
+    (err: unknown) => err instanceof NotFoundError && err.statusCode === 404
   );
 });

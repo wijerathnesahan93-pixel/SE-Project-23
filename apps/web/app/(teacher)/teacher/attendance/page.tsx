@@ -1,19 +1,66 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Users, CheckCircle2, AlertTriangle, Calendar, Search } from 'lucide-react';
 import { TeacherHeader } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
+
+interface AttendanceGroupOption {
+  id: string;
+  name: string;
+}
+
+interface AttendanceTermOption {
+  id: string;
+  name: string;
+}
+
+interface AttendanceStudentRow {
+  studentId: string;
+  fullName: string;
+  studentCode: string;
+  email: string;
+  presentDays: number;
+  lateDays?: number;
+  absentDays: number;
+  excusedDays: number;
+  eligibleDays?: number;
+  totalDays: number;
+  attendancePercentage: number | null;
+  displayRate?: string;
+  eligibilityStatus?: 'ELIGIBLE' | 'AT_RISK' | 'NO_DATA';
+  isEligible: boolean;
+}
+
+interface TeacherAttendanceData {
+  selectedGroupId?: string;
+  selectedTermId?: string;
+  selectedGroupName?: string;
+  selectedTermName?: string;
+  groups: AttendanceGroupOption[];
+  terms: AttendanceTermOption[];
+  summary?: {
+    totalStudents?: number;
+    averageAttendancePercentage?: number | null;
+    eligibleCount?: number;
+    below80Count?: number;
+    noDataCount?: number;
+  };
+  students: AttendanceStudentRow[];
+}
 
 export default function TeacherAttendancePage() {
   const [groupId, setGroupId] = useState('');
   const [termId, setTermId] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<TeacherAttendanceData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAttendance = useCallback(async (gId?: string, tId?: string) => {
+  const attendanceSeqRef = useRef(0);
+
+  const loadAttendance = useCallback(async (gId?: string, tId?: string, signal?: AbortSignal) => {
+    const requestSeq = ++attendanceSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -21,26 +68,36 @@ export default function TeacherAttendancePage() {
       if (gId) params.set('groupId', gId);
       if (tId) params.set('termId', tId);
       const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetchAPI<any>(`/teacher/attendance${qs}`);
+      const res = await fetchAPI<TeacherAttendanceData>(
+        `/teacher/attendance${qs}`,
+        signal ? { signal } : {}
+      );
+      if (signal?.aborted || requestSeq !== attendanceSeqRef.current) return;
       if (res.success && res.data) {
         setData(res.data);
         if (!gId && res.data.selectedGroupId) setGroupId(res.data.selectedGroupId);
         if (!tId && res.data.selectedTermId) setTermId(res.data.selectedTermId);
-      } else {
+      } else if (res.error?.code !== 'ABORTED') {
         setError(res.error?.message || 'Unable to load class attendance.');
       }
     } catch {
-      setError('Network error loading attendance summary.');
+      if (!signal?.aborted && requestSeq === attendanceSeqRef.current) {
+        setError('Network error loading attendance summary.');
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && requestSeq === attendanceSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadAttendance();
+    const controller = new AbortController();
+    loadAttendance(undefined, undefined, controller.signal);
+    return () => controller.abort();
   }, [loadAttendance]);
 
-  const students = (data?.students || []).filter((s: any) => {
+  const students = (data?.students || []).filter((s) => {
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
     return (
@@ -83,7 +140,7 @@ export default function TeacherAttendancePage() {
               {(data?.groups || []).length === 0 ? (
                 <option value="">No Assigned Groups</option>
               ) : (
-                data.groups.map((g: any) => (
+                (data?.groups || []).map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name}
                   </option>
@@ -100,7 +157,7 @@ export default function TeacherAttendancePage() {
               }}
               className="px-3 py-2 rounded-xl border border-[#EAE7F0] bg-white text-xs font-bold text-[#24212D] outline-none focus:border-[#7655C9]"
             >
-              {(data?.terms || []).map((t: any) => (
+              {(data?.terms || []).map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
                 </option>
@@ -127,7 +184,10 @@ export default function TeacherAttendancePage() {
               <Calendar size={16} className="text-[#7655C9]" />
             </div>
             <p className="text-2xl font-extrabold text-[#24212D] mt-2">
-              {data?.summary?.averageAttendancePercentage ?? 0}%
+              {data?.summary?.averageAttendancePercentage !== null &&
+              data?.summary?.averageAttendancePercentage !== undefined
+                ? `${data.summary.averageAttendancePercentage}%`
+                : 'No Data'}
             </p>
           </div>
 
@@ -195,31 +255,35 @@ export default function TeacherAttendancePage() {
                   <tr className="bg-[#FAF9FD] text-[11px] font-bold uppercase text-[#777386] border-b border-[#EAE7F0]">
                     <th className="py-3 px-4">Student</th>
                     <th className="py-3 px-4">Present</th>
+                    <th className="py-3 px-4">Late</th>
                     <th className="py-3 px-4">Absent</th>
                     <th className="py-3 px-4">Excused</th>
-                    <th className="py-3 px-4">Total Days</th>
+                    <th className="py-3 px-4">Eligible</th>
                     <th className="py-3 px-4">Term Rate</th>
                     <th className="py-3 px-4">Standing</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0EDF5] text-xs">
-                  {students.map((st: any) => (
+                  {students.map((st) => {
+                    const hasData = st.eligibilityStatus !== 'NO_DATA' && st.attendancePercentage !== null && (st.eligibleDays ?? st.totalDays) > 0;
+                    return (
                     <tr key={st.studentId} className="hover:bg-[#FAF9FD] transition-colors">
                       <td className="py-3 px-4">
                         <div className="font-bold text-[#24212D]">{st.fullName}</div>
                         <div className="text-[11px] text-[#777386]">{st.studentCode}</div>
                       </td>
                       <td className="py-3 px-4 font-bold text-emerald-700">{st.presentDays}</td>
+                      <td className="py-3 px-4 font-semibold text-amber-700">{st.lateDays ?? 0}</td>
                       <td className="py-3 px-4 font-bold text-rose-600">{st.absentDays}</td>
-                      <td className="py-3 px-4 font-semibold text-amber-600">{st.excusedDays}</td>
-                      <td className="py-3 px-4 font-semibold text-[#24212D]">{st.totalDays}</td>
+                      <td className="py-3 px-4 font-semibold text-blue-600">{st.excusedDays}</td>
+                      <td className="py-3 px-4 font-semibold text-[#24212D]">{st.eligibleDays ?? st.totalDays}</td>
                       <td className="py-3 px-4 font-extrabold text-[#24212D]">
-                        {st.attendancePercentage}%
+                        {hasData ? `${st.attendancePercentage}%` : 'No Data'}
                       </td>
                       <td className="py-3 px-4">
-                        {st.totalDays === 0 ? (
+                        {!hasData ? (
                           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
-                            No Logs Yet
+                            No Data
                           </span>
                         ) : st.isEligible ? (
                           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -232,7 +296,8 @@ export default function TeacherAttendancePage() {
                         )}
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>

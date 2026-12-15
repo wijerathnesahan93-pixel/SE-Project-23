@@ -22,10 +22,16 @@
     "start:api": "npm --workspace @lpf/api run start",
     "start:web": "npm --workspace @lpf/web run start",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm --workspace @lpf/api run test"
+    "lint": "eslint apps/api/src apps/web packages/shared/src e2e scripts playwright.config.ts",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "playwright test",
+    "test:load": "tsx scripts/load-test.ts"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "@playwright/test": "^1.66.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^10.17.0",
+    "typescript-eslint": "^8.75.0"
   },
   "engines": {
     "node": ">=20.9.0"

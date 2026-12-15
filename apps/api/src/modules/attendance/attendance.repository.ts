@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { pool, query } from '../../db/index';
+import { query, withTransaction } from '../../db/index';
+import { generateId } from '../../lib/id';
 
 export class AttendanceRepository {
   async getSummaryStats(today: string) {
@@ -8,6 +9,8 @@ export class AttendanceRepository {
         SELECT 
           COUNT(DISTINCT u.id)::int as total_students,
           COUNT(DISTINCT ar.student_id) FILTER (WHERE ar.date = $1 AND ar.status = 'PRESENT')::int as present_today,
+          COUNT(DISTINCT ar.student_id) FILTER (WHERE ar.date = $1 AND ar.status = 'LATE')::int as late_today,
+          COUNT(DISTINCT ar.student_id) FILTER (WHERE ar.date = $1 AND ar.status = 'EXCUSED')::int as excused_today,
           COUNT(DISTINCT ar.student_id) FILTER (WHERE ar.date = $1 AND ar.status = 'ABSENT')::int as absent_today,
           COUNT(ar.id)::int as total_logs
         FROM users u
@@ -54,7 +57,8 @@ export class AttendanceRepository {
           SELECT 
             gs.academic_group_id,
             gs.student_id,
-            COUNT(ar.id) FILTER (WHERE ar.status = 'PRESENT')::float / GREATEST(COUNT(ar.id), 1)::float as att_rate
+            COUNT(ar.id) FILTER (WHERE ar.status IN ('PRESENT', 'LATE'))::float
+              / NULLIF(COUNT(ar.id) FILTER (WHERE ar.status IN ('PRESENT', 'ABSENT', 'LATE')), 0)::float as att_rate
           FROM group_students gs
           LEFT JOIN attendance_records ar ON ar.student_id = gs.student_id
           GROUP BY gs.academic_group_id, gs.student_id
@@ -64,10 +68,10 @@ export class AttendanceRepository {
           g.custom_name as name,
           l.custom_name as level_name,
           COUNT(DISTINCT gs.student_id)::int as student_count,
-          COALESCE(ROUND(AVG(ss.att_rate)::numeric * 100, 1), 0)::float as average_percentage,
+          ROUND(AVG(ss.att_rate)::numeric * 100, 1)::float as average_percentage,
           COUNT(CASE WHEN ss.att_rate >= 0.8 THEN 1 END)::int as eligible_count,
-          COUNT(CASE WHEN ss.att_rate < 0.8 AND ss.student_id IS NOT NULL THEN 1 END)::int as at_risk_count,
-          COUNT(DISTINCT CASE WHEN ar_today.status = 'PRESENT' THEN ar_today.student_id END)::int as present_today_count
+          COUNT(CASE WHEN ss.att_rate < 0.8 THEN 1 END)::int as at_risk_count,
+          COUNT(DISTINCT CASE WHEN ar_today.status IN ('PRESENT', 'LATE') THEN ar_today.student_id END)::int as present_today_count
         FROM academic_groups g
         JOIN academic_levels l ON g.academic_level_id = l.id
         LEFT JOIN group_students gs ON gs.academic_group_id = g.id
@@ -106,16 +110,18 @@ export class AttendanceRepository {
             u.id as student_id, u.first_name, u.last_name, u.email,
             COALESCE(rfid.rfid_card_uid, 'NO_CARD_MAPPED') as rfid_card_uid,
             COUNT(ar.id)::int as total_days,
-            COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::int as attended_days,
-            COALESCE(
-              ROUND(
-                (COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::numeric / GREATEST(COUNT(ar.id), 1)::numeric) * 100, 
-                1
-              ),
-              0
+            COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::int as present_days,
+            COUNT(CASE WHEN ar.status = 'LATE' THEN 1 END)::int as late_days,
+            COUNT(CASE WHEN ar.status = 'ABSENT' THEN 1 END)::int as absent_days,
+            COUNT(CASE WHEN ar.status = 'EXCUSED' THEN 1 END)::int as excused_days,
+            COUNT(CASE WHEN ar.status IN ('PRESENT', 'LATE') THEN 1 END)::int as attended_days,
+            ROUND(
+              (COUNT(CASE WHEN ar.status IN ('PRESENT', 'LATE') THEN 1 END)::numeric
+                / NULLIF(COUNT(CASE WHEN ar.status IN ('PRESENT', 'ABSENT', 'LATE') THEN 1 END), 0)::numeric) * 100,
+              1
             )::float as percentage,
-            MAX(CASE WHEN ar.date = CURRENT_DATE THEN ar.status ELSE 'ABSENT' END) as today_status,
-            MAX(CASE WHEN ar.date = CURRENT_DATE AND ar.status = 'PRESENT' THEN ar.recorded_at ELSE NULL END) as today_recorded_at
+            MAX(CASE WHEN ar.date = CURRENT_DATE THEN ar.status ELSE NULL END) as today_status,
+            MAX(CASE WHEN ar.date = CURRENT_DATE AND ar.status IN ('PRESENT', 'LATE') THEN ar.recorded_at ELSE NULL END) as today_recorded_at
           FROM student_group_assignments sga
           JOIN users u ON u.id = sga.student_id AND u.is_active = true
           LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true
@@ -214,10 +220,7 @@ export class AttendanceRepository {
     actorUserId: string;
     alreadyMarked: boolean;
   }) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    return withTransaction(async (client) => {
       const upsertRes = await client.query(
         `
           INSERT INTO attendance_records (id, student_id, date, status, source, remarks, recorded_at)
@@ -247,7 +250,7 @@ export class AttendanceRepository {
           VALUES ($1, $2, 'ATTENDANCE_RECORDED', 'attendance_records', $3, $4);
         `,
         [
-          `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          generateId('aud'),
           params.actorUserId,
           record.id,
           JSON.stringify({
@@ -261,14 +264,8 @@ export class AttendanceRepository {
         ]
       );
 
-      await client.query('COMMIT');
       return record;
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async getActiveStudentIdsInGroup(classId: string): Promise<string[]> {
@@ -289,39 +286,36 @@ export class AttendanceRepository {
     presentCount: number,
     date: string
   ): Promise<void> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    if (studentIds.length === 0) return;
+    const recordIds: string[] = [];
+    const statuses: string[] = [];
+    const sources: string[] = [];
+    const remarksList: string[] = [];
 
-      for (let i = 0; i < studentIds.length; i++) {
-        const sId = studentIds[i];
-        const isPresent = i < presentCount;
-        const recordId = `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
-        const status = isPresent ? 'PRESENT' : 'ABSENT';
-        const source = isPresent ? 'TAP_SIMULATOR' : 'SYSTEM';
-        const remarks = isPresent ? 'Virtual Gate Tap Check-in' : 'Absent (No QR Scan)';
-
-        await client.query(
-          `
-            INSERT INTO attendance_records (id, student_id, date, status, source, remarks, recorded_at)
-            VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
-            ON CONFLICT (student_id, date) DO UPDATE 
-            SET status = EXCLUDED.status, 
-                source = EXCLUDED.source, 
-                remarks = EXCLUDED.remarks, 
-                recorded_at = CURRENT_TIMESTAMP;
-          `,
-          [recordId, sId, date, status, source, remarks]
-        );
-      }
-
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
+    for (let i = 0; i < studentIds.length; i++) {
+      const isPresent = i < presentCount;
+      recordIds.push(`att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`);
+      statuses.push(isPresent ? 'PRESENT' : 'ABSENT');
+      sources.push(isPresent ? 'TAP_SIMULATOR' : 'SYSTEM');
+      remarksList.push(isPresent ? 'Virtual Gate Tap Check-in' : 'Absent (No QR Scan)');
     }
+
+    await withTransaction(async (client) => {
+      await client.query(
+        `
+          INSERT INTO attendance_records (id, student_id, date, status, source, remarks, recorded_at)
+          SELECT id, student_id, $3::date, status, source, remarks, CURRENT_TIMESTAMP
+          FROM UNNEST($1::text[], $2::text[], $4::text[], $5::text[], $6::text[])
+            AS t(id, student_id, status, source, remarks)
+          ON CONFLICT (student_id, date) DO UPDATE
+          SET status = EXCLUDED.status,
+              source = EXCLUDED.source,
+              remarks = EXCLUDED.remarks,
+              recorded_at = CURRENT_TIMESTAMP;
+        `,
+        [recordIds, studentIds, date, statuses, sources, remarksList]
+      );
+    });
   }
 
   async getClassExportData(classId: string) {
@@ -333,8 +327,16 @@ export class AttendanceRepository {
             u.first_name, u.last_name, u.email,
             COALESCE(rfid.rfid_card_uid, 'N/A') as qr_token,
             COUNT(ar.id)::int as total_days,
-            COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::int as attended_days,
-            COALESCE(ROUND((COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::numeric / GREATEST(COUNT(ar.id), 1)::numeric) * 100, 1), 0)::float as percentage
+            COUNT(CASE WHEN ar.status = 'PRESENT' THEN 1 END)::int as present_days,
+            COUNT(CASE WHEN ar.status = 'LATE' THEN 1 END)::int as late_days,
+            COUNT(CASE WHEN ar.status = 'ABSENT' THEN 1 END)::int as absent_days,
+            COUNT(CASE WHEN ar.status = 'EXCUSED' THEN 1 END)::int as excused_days,
+            COUNT(CASE WHEN ar.status IN ('PRESENT', 'LATE') THEN 1 END)::int as attended_days,
+            ROUND(
+              (COUNT(CASE WHEN ar.status IN ('PRESENT', 'LATE') THEN 1 END)::numeric
+                / NULLIF(COUNT(CASE WHEN ar.status IN ('PRESENT', 'ABSENT', 'LATE') THEN 1 END), 0)::numeric) * 100,
+              1
+            )::float as percentage
           FROM student_group_assignments sga
           JOIN users u ON u.id = sga.student_id AND u.is_active = true
           LEFT JOIN attendance_student_mappings rfid ON rfid.student_id = u.id AND rfid.is_active = true

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Link2, Plus, RefreshCw, UserCheck } from 'lucide-react';
+import { Link2, Plus, RefreshCw } from 'lucide-react';
 
 interface EmptyRelationshipsStateProps {
   isFiltered?: boolean;

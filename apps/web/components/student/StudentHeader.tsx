@@ -22,12 +22,12 @@ interface StudentHeaderProps {
 export const StudentHeader: React.FC<StudentHeaderProps> = ({
   student = {
     id: 'usr_student',
-    firstName: 'Kavindi',
-    lastName: 'Perera',
-    fullName: 'Kavindi Perera',
-    email: 'kavindi.perera@student.lpf.lk',
-    initials: 'KP',
-    studentCode: 'LPF-ST-0284',
+    firstName: 'Student',
+    lastName: '',
+    fullName: 'Student Account',
+    email: 'student@lpf.lk',
+    initials: 'ST',
+    studentCode: 'LPF-ST',
   },
   breadcrumbCurrent = 'Assignments',
   breadcrumbParent = { label: 'Home', href: '/student/assignments' },

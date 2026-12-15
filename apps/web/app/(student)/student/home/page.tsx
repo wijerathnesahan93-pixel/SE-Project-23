@@ -2,19 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Clock,
-  Sparkles,
-  ChevronRight,
   BookOpen,
   CheckCircle2,
-  AlertCircle,
   FileText,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI, getCachedApiResponse } from '@/lib/api';
-import { getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser } from '@/lib/auth';
 
 interface EnrolledSubject {
   id: string;
@@ -49,8 +45,14 @@ interface TopicPerformance {
   tierColor: 'red' | 'amber' | 'green';
 }
 
+interface DashboardOverviewResponse {
+  enrolledSubjects?: EnrolledSubject[];
+  upcomingAssignments?: UpcomingAssignment[];
+  topicPerformance?: TopicPerformance[];
+  studentProfile?: StudentProfile;
+}
+
 export default function StudentHomePage() {
-  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -81,12 +83,12 @@ export default function StudentHomePage() {
           fullName: `${stored.firstName || 'Student'} ${stored.lastName || ''}`.trim(),
           email: stored.email || 'student@lpf.lk',
           initials: `${(stored.firstName || 'S')[0]}${(stored.lastName || 'T')[0] || ''}`.toUpperCase(),
-          studentCode: (stored as any).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
+          studentCode: (stored as AuthUser & { classCode?: string }).classCode || `LPF-ST-${stored.id.substring(Math.max(0, stored.id.length - 4)).toUpperCase()}`,
         });
       }
     }
 
-    const cached = getCachedApiResponse<any>('/student/dashboard-overview', { allowLocalStorage: true });
+    const cached = getCachedApiResponse<DashboardOverviewResponse>('/student/dashboard-overview', { allowLocalStorage: true });
     if (cached?.data) {
       const d = cached.data;
       if (Array.isArray(d.enrolledSubjects)) setSubjects(d.enrolledSubjects);
@@ -97,7 +99,7 @@ export default function StudentHomePage() {
 
     async function fetchOverview() {
       try {
-        const res = await fetchAPI<any>('/student/dashboard-overview');
+        const res = await fetchAPI<DashboardOverviewResponse>('/student/dashboard-overview');
         if (isMounted && res.success && res.data) {
           const d = res.data;
           setSubjects(Array.isArray(d.enrolledSubjects) ? d.enrolledSubjects : []);

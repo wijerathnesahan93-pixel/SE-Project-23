@@ -18,7 +18,7 @@ export class InstituteController extends BaseController {
   public updateProfile = this.handle(async (req: Request, res: Response): Promise<void> => {
     const result = await this.service.updateProfile(
       req.body,
-      req.user?.id || 'usr_admin_01'
+      this.requireUserId(req)
     );
     res.status(200).json({
       success: true,

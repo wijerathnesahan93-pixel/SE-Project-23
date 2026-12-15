@@ -27,7 +27,7 @@ export class UsersController extends BaseController {
   });
 
   public createUser = this.handle(async (req: Request, res: Response): Promise<void> => {
-    const data = await this.service.createUser(req.body, req.user?.id || 'usr_admin_01');
+    const data = await this.service.createUser(req.body, this.requireUserId(req));
     this.created(res, data);
   });
 
@@ -35,7 +35,7 @@ export class UsersController extends BaseController {
     const data = await this.service.updateUser(
       String(req.params.id),
       req.body,
-      req.user?.id || 'usr_admin_01'
+      this.requireUserId(req)
     );
     this.ok(res, data);
   });
@@ -43,7 +43,7 @@ export class UsersController extends BaseController {
   public toggleUserStatus = this.handle(async (req: Request, res: Response): Promise<void> => {
     const data = await this.service.toggleUserStatus(
       String(req.params.id),
-      req.user?.id || 'usr_admin_01'
+      this.requireUserId(req)
     );
     this.ok(res, data);
   });
@@ -51,7 +51,7 @@ export class UsersController extends BaseController {
   public deleteUser = this.handle(async (req: Request, res: Response): Promise<void> => {
     const result = await this.service.deleteUser(
       String(req.params.id),
-      req.user?.id || 'usr_admin_01'
+      this.requireUserId(req)
     );
     res.status(200).json({ success: true, message: result.message });
   });

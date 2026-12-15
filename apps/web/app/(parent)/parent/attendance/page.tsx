@@ -2,25 +2,53 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  Calendar as CalendarIcon,
   CheckCircle2,
   AlertTriangle,
   Clock,
   Download,
-  Filter,
-  FileText,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { ParentHeader } from '@/components/parent/ParentHeader';
-import { apiRequest } from '@/lib/api';
+import { fetchAPI } from '@/lib/api';
+
+interface AttendanceSummary {
+  totalDaysHeld: number;
+  totalHeld?: number;
+  presentDays: number;
+  totalAbsences: number;
+  excusedAbsences: number;
+  unexcusedAbsences: number;
+  attendancePercentage: number;
+  isEligible: boolean;
+  eligibilityStatus: string;
+  daysAboveCutoff: number;
+  policyCutoff: number;
+  policyRuleNotice: string;
+}
+
+interface AttendanceLogItem {
+  id: string;
+  date: string;
+  dateFormatted: string;
+  session: string;
+  checkInTime: string;
+  terminalLocation: string;
+  status: string;
+  verificationMethod: string;
+}
+
+interface ChildAttendanceResponse {
+  summary: AttendanceSummary;
+  dailyLogs: AttendanceLogItem[];
+}
 
 export default function ParentAttendancePage() {
   const { selectedChild, selectedChildId } = useParentContext();
 
-  const [attendanceData, setAttendanceData] = useState<any>(null);
+  const [attendanceData, setAttendanceData] = useState<ChildAttendanceResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,36 +57,47 @@ export default function ParentAttendancePage() {
   const pageSize = 10;
 
   useEffect(() => {
-    async function loadAttendance() {
-      if (!selectedChildId) {
-        setLoading(false);
-        return;
-      }
+    if (!selectedChildId) {
+      setLoading(false);
+      return;
+    }
 
+    const controller = new AbortController();
+
+    async function loadAttendance() {
       try {
         setLoading(true);
         setError(null);
-        const res = await apiRequest<any>(`/parent/children/${selectedChildId}/attendance`);
+        const res = await fetchAPI<ChildAttendanceResponse>(
+          `/parent/children/${selectedChildId}/attendance`,
+          { signal: controller.signal }
+        );
+        if (controller.signal.aborted) return;
         if (res.success && res.data) {
           setAttendanceData(res.data);
-        } else {
+        } else if (res.error?.code !== 'ABORTED') {
           setError(res.error?.message || 'Failed to load attendance logs.');
         }
-      } catch (err: any) {
-        setError(err.message || 'Network error fetching attendance.');
+      } catch (err: unknown) {
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Network error fetching attendance.');
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     loadAttendance();
+    return () => controller.abort();
   }, [selectedChildId]);
 
   const summary = attendanceData?.summary;
   const allLogs = attendanceData?.dailyLogs || [];
 
   // Client-side status filtering
-  const filteredLogs = allLogs.filter((log: any) => {
+  const filteredLogs = allLogs.filter((log) => {
     if (statusFilter === 'ALL') return true;
     if (statusFilter === 'PRESENT') return log.status === 'Present';
     if (statusFilter === 'EXCUSED') return log.status === 'Excused';
@@ -72,7 +111,7 @@ export default function ParentAttendancePage() {
   const handleExportCSV = () => {
     if (!filteredLogs.length) return;
     const headers = ['Date', 'Session', 'Check-in Time', 'Terminal / Remarks', 'Status', 'Verification'];
-    const rows = filteredLogs.map((l: any) => [
+    const rows: string[][] = filteredLogs.map((l) => [
       `"${l.dateFormatted}"`,
       `"${l.session}"`,
       `"${l.checkInTime}"`,
@@ -129,14 +168,28 @@ export default function ParentAttendancePage() {
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-extrabold text-[#1F2937]">
-                {summary?.attendancePercentage ?? 100}%
+                {typeof summary?.attendancePercentage === 'number' && (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) > 0
+                  ? `${summary.attendancePercentage}%`
+                  : 'No Data'}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                Target Met (&gt;80%)
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  typeof summary?.attendancePercentage !== 'number' || (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) === 0
+                    ? 'bg-gray-100 text-gray-600'
+                    : summary?.isEligible
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-rose-50 text-rose-700'
+                }`}
+              >
+                {typeof summary?.attendancePercentage !== 'number' || (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) === 0
+                  ? 'No Data'
+                  : summary?.isEligible
+                  ? 'Target Met (>=80%)'
+                  : 'Below 80% Cutoff'}
               </span>
             </div>
             <p className="text-[11px] text-gray-400">
-              {summary?.presentDays ?? 37} Present of {summary?.totalDaysHeld ?? 40} Days Held
+              {summary?.presentDays ?? 0} Present of {summary?.totalDaysHeld ?? summary?.totalHeld ?? 0} Days Held
             </p>
           </div>
 
@@ -151,15 +204,41 @@ export default function ParentAttendancePage() {
               </div>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-xl sm:text-2xl font-extrabold text-emerald-600">
-                {summary?.isEligible ? 'ELIGIBLE' : 'AT RISK'}
+              <span
+                className={`text-xl sm:text-2xl font-extrabold ${
+                  typeof summary?.attendancePercentage !== 'number' || (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) === 0
+                    ? 'text-gray-500'
+                    : summary?.isEligible
+                    ? 'text-emerald-600'
+                    : 'text-rose-600'
+                }`}
+              >
+                {typeof summary?.attendancePercentage !== 'number' || (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) === 0
+                  ? 'No Data'
+                  : summary?.isEligible
+                  ? 'ELIGIBLE'
+                  : 'AT RISK'}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                Cleared
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  typeof summary?.attendancePercentage !== 'number' || (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) === 0
+                    ? 'bg-gray-100 text-gray-600'
+                    : summary?.isEligible
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-rose-50 text-rose-700'
+                }`}
+              >
+                {typeof summary?.attendancePercentage !== 'number' || (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) === 0
+                  ? 'Awaiting Logs'
+                  : summary?.isEligible
+                  ? 'Cleared'
+                  : 'Action Needed'}
               </span>
             </div>
             <p className="text-[11px] text-gray-400">
-              +{summary?.daysAboveCutoff ?? 5} Days above 80% cutoff
+              {typeof summary?.attendancePercentage === 'number' && (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) > 0
+                ? `${(summary?.daysAboveCutoff ?? 0) >= 0 ? `+${summary?.daysAboveCutoff ?? 0}` : summary?.daysAboveCutoff ?? 0} Days vs 80% cutoff`
+                : 'Awaiting recorded attendance'}
             </p>
           </div>
 
@@ -175,14 +254,14 @@ export default function ParentAttendancePage() {
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-extrabold text-[#1F2937]">
-                0{summary?.totalAbsences ?? 3} Days
+                {summary?.totalAbsences ?? 0} Days
               </span>
               <span className="text-xs font-semibold text-gray-400">
-                {summary?.excusedAbsences ?? 2} Exc / {summary?.unexcusedAbsences ?? 1} Unex
+                {summary?.excusedAbsences ?? 0} Exc / {summary?.unexcusedAbsences ?? 0} Unex
               </span>
             </div>
             <p className="text-[11px] text-gray-400">
-              Medical excuses registered
+              Excused excluded from percentage
             </p>
           </div>
 
@@ -190,7 +269,7 @@ export default function ParentAttendancePage() {
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#EAE7F0] shadow-2xs space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-                Term 1 Days Held
+                Eligible Days Held
               </span>
               <div className="w-6 h-6 rounded-full bg-purple-50 text-[#7655C9] flex items-center justify-center">
                 <Clock size={14} />
@@ -198,7 +277,7 @@ export default function ParentAttendancePage() {
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-extrabold text-[#1F2937]">
-                {summary?.totalDaysHeld ?? 40} Days
+                {summary?.totalDaysHeld ?? summary?.totalHeld ?? 0} Days
               </span>
               <span className="px-2 py-0.5 rounded-full bg-purple-50 text-[#7655C9] text-[10px] font-bold">
                 RFID Synced
@@ -270,8 +349,9 @@ export default function ParentAttendancePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {paginatedLogs.map((log: any) => {
+                  {paginatedLogs.map((log) => {
                     const isPresent = log.status === 'Present';
+                    const isLate = log.status === 'Late';
                     const isExcused = log.status === 'Excused';
                     const isAbsent = log.status === 'Absent';
 
@@ -279,7 +359,7 @@ export default function ParentAttendancePage() {
                       <tr
                         key={log.id}
                         className={`transition-colors ${
-                          isExcused
+                          isExcused || isLate
                             ? 'bg-amber-50/50 hover:bg-amber-50'
                             : isAbsent
                             ? 'bg-rose-50/40 hover:bg-rose-50'
@@ -293,7 +373,7 @@ export default function ParentAttendancePage() {
                           {log.session}
                         </td>
                         <td className={`py-3.5 px-3 font-mono font-bold whitespace-nowrap ${
-                          isPresent ? 'text-emerald-600' : 'text-gray-400'
+                          isPresent ? 'text-emerald-600' : isLate ? 'text-amber-600' : 'text-gray-400'
                         }`}>
                           {log.checkInTime}
                         </td>
@@ -305,7 +385,7 @@ export default function ParentAttendancePage() {
                             className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                               isPresent
                                 ? 'bg-emerald-50 text-emerald-700'
-                                : isExcused
+                                : isExcused || isLate
                                 ? 'bg-amber-100 text-amber-800'
                                 : 'bg-rose-100 text-rose-800'
                             }`}
@@ -331,7 +411,7 @@ export default function ParentAttendancePage() {
           {/* Pagination & Policy Footnote */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-gray-100">
             <span className="text-[11px] text-gray-400">
-              Showing {(page - 1) * pageSize + 1} to {Math.min(page * pageSize, filteredLogs.length)} of {filteredLogs.length} turnstile logs
+              Showing {filteredLogs.length === 0 ? 0 : (page - 1) * pageSize + 1} to {Math.min(page * pageSize, filteredLogs.length)} of {filteredLogs.length} turnstile logs
             </span>
 
             {totalPages > 1 && (
@@ -367,16 +447,25 @@ export default function ParentAttendancePage() {
             )}
           </div>
 
+          {/* Error Banner */}
+          {error && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {error}
+            </div>
+          )}
+
           {/* Attendance Policy Rule Banner */}
           <div className="p-3.5 rounded-2xl bg-[#F4F0FF]/60 border border-[#E8DEF8] text-xs text-[#5D3EA8]">
             <p className="text-gray-600 text-[11px] leading-relaxed">
               <strong>Attendance Policy Rule:</strong> Students must maintain minimum 80% attendance (
               {summary?.totalHeld
                 ? `${Math.ceil(summary.totalHeld * 0.8)} of ${summary.totalHeld} days`
-                : '80% of held days'}
+                : '80% of eligible held days'}
               ) to qualify for physical term examinations. {selectedChild?.firstName || 'Student'} is currently{' '}
-              {(summary?.attendancePercentage ?? 100) >= 80 ? 'eligible' : 'below threshold'} at{' '}
-              {summary?.attendancePercentage ?? 100}%.
+              {typeof summary?.attendancePercentage === 'number' && (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) > 0
+                ? `${summary.attendancePercentage >= 80 ? 'eligible' : 'below threshold'} at ${summary.attendancePercentage}%`
+                : 'awaiting recorded attendance (No Data)'}
+              .
             </p>
           </div>
         </div>

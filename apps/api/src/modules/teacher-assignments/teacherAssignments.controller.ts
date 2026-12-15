@@ -1,10 +1,8 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
-import { resolveTeacherId } from '../../core/teacherContext';
-import {
-  TeacherAssignmentsService,
-  teacherAssignmentsService,
-} from './teacherAssignments.service';
+import { teacherAssignmentsService } from '../../core/composition';
+import { resolveTeacherId } from '../../middleware/teacherContext.middleware';
+import { TeacherAssignmentsService } from './teacherAssignments.service';
 
 /**
  * HTTP Transport Layer for Teacher Assignments, Questions, Submissions & Grading.

@@ -12,24 +12,85 @@ interface GenerateOptions {
   model?: string;
 }
 
-const FALLBACK_MODELS = [
-  process.env.GEMINI_MODEL || 'gemini-3.8-flash',
-  'gemini-3.8-flash',
-  'gemini-3.5-flash',
+export interface GeminiResponsePart {
+  text?: string;
+}
+
+export interface GeminiResponseData {
+  candidates?: Array<{
+    content?: {
+      parts?: GeminiResponsePart[];
+    };
+  }>;
+  error?: { message?: string };
+}
+
+export interface GeminiPayload {
+  contents: GeminiMessage[];
+  generationConfig?: {
+    temperature?: number;
+    topK?: number;
+    topP?: number;
+    maxOutputTokens?: number;
+  };
+  systemInstruction?: { parts: Array<{ text: string }> };
+}
+
+export type GeminiApiCaller = (
+  model: string,
+  apiKey: string,
+  payload: GeminiPayload,
+  timeoutMs?: number
+) => Promise<{ ok: boolean; statusCode: number; data?: GeminiResponseData; error?: string }>;
+
+const DEFAULT_FALLBACK_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-flash-lite-latest',
-  'gemini-2.5-flash',
+  'gemini-3.5-flash',
+  'gemini-3.8-flash',
   'gemini-flash-latest',
 ];
+
+const PER_MODEL_TIMEOUT_MS = 8000;
+const TOTAL_CASCADE_BUDGET_MS = 22000;
+const TRANSIENT_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutes for 503/429/timeouts
+const UNAVAILABLE_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour for 404/model retired
+
+const modelCooldownUntil = new Map<string, number>();
+
+export function resetGeminiModelCooldowns(): void {
+  modelCooldownUntil.clear();
+}
+
+export function getCandidateGeminiModels(preferredModel?: string, now = Date.now()): string[] {
+  const configured = preferredModel || process.env.GEMINI_MODEL?.trim();
+  const base = Array.from(
+    new Set([configured, ...DEFAULT_FALLBACK_MODELS].filter((m): m is string => Boolean(m)))
+  );
+  const healthy: string[] = [];
+  const coolingDown: string[] = [];
+
+  for (const model of base) {
+    const until = modelCooldownUntil.get(model) || 0;
+    if (until > now) {
+      coolingDown.push(model);
+    } else {
+      healthy.push(model);
+    }
+  }
+
+  return [...healthy, ...coolingDown];
+}
 
 /**
  * Low-level HTTPS request to Google Generative Language API
  */
-async function callGeminiApi(
+export async function callGeminiApi(
   model: string,
   apiKey: string,
-  payload: any
-): Promise<{ ok: boolean; statusCode: number; data?: any; error?: string }> {
+  payload: GeminiPayload,
+  timeoutMs = PER_MODEL_TIMEOUT_MS
+): Promise<{ ok: boolean; statusCode: number; data?: GeminiResponseData; error?: string }> {
   return new Promise((resolve) => {
     const postData = JSON.stringify(payload);
 
@@ -43,14 +104,14 @@ async function callGeminiApi(
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(postData),
         },
-        timeout: 25000,
+        timeout: timeoutMs,
       },
       (res) => {
         let body = '';
         res.on('data', (chunk) => (body += chunk));
         res.on('end', () => {
           try {
-            const json = JSON.parse(body);
+            const json = JSON.parse(body) as GeminiResponseData;
             if (res.statusCode === 200) {
               resolve({ ok: true, statusCode: 200, data: json });
             } else {
@@ -60,8 +121,12 @@ async function callGeminiApi(
                 error: json.error?.message || `HTTP ${res.statusCode}`,
               });
             }
-          } catch (e: any) {
-            resolve({ ok: false, statusCode: res.statusCode || 500, error: e.message || 'Malformed JSON' });
+          } catch (e: unknown) {
+            resolve({
+              ok: false,
+              statusCode: res.statusCode || 500,
+              error: e instanceof Error ? e.message : 'Malformed JSON',
+            });
           }
         });
       }
@@ -82,10 +147,13 @@ async function callGeminiApi(
 }
 
 /**
- * Generate tutoring response using Gemini API with automatic model cascade failover
+ * Generate tutoring response using Gemini API with bounded timeouts, cooldown tracking, and failover
  */
-export async function generateGeminiTutoringReply(options: GenerateOptions): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
+export async function generateGeminiTutoringReply(
+  options: GenerateOptions,
+  apiCaller: GeminiApiCaller = callGeminiApi
+): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in backend environment.');
   }
@@ -108,7 +176,7 @@ export async function generateGeminiTutoringReply(options: GenerateOptions): Pro
     parts: [{ text: options.prompt }],
   });
 
-  const payload: any = {
+  const payload: GeminiPayload = {
     contents,
     generationConfig: {
       temperature: 0.6,
@@ -125,25 +193,44 @@ export async function generateGeminiTutoringReply(options: GenerateOptions): Pro
     };
   }
 
-  // Deduplicate models to try
-  const modelsToTry = Array.from(new Set(FALLBACK_MODELS));
+  const startedAt = Date.now();
+  const modelsToTry = getCandidateGeminiModels(options.model, startedAt);
   let lastError = 'No models available';
 
   for (const model of modelsToTry) {
+    const elapsedMs = Date.now() - startedAt;
+    const remainingMs = TOTAL_CASCADE_BUDGET_MS - elapsedMs;
+    if (remainingMs < 1500) {
+      break;
+    }
+
+    const attemptTimeoutMs = Math.min(PER_MODEL_TIMEOUT_MS, remainingMs);
     try {
-      const res = await callGeminiApi(model, apiKey, payload);
+      const res = await apiCaller(model, apiKey, payload, attemptTimeoutMs);
       if (res.ok && res.data) {
-        const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) {
+        const parts = res.data.candidates?.[0]?.content?.parts;
+        const text = Array.isArray(parts)
+          ? parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('')
+          : '';
+        if (text.trim()) {
+          modelCooldownUntil.delete(model);
           return text;
         }
       }
 
+      const cooldownMs =
+        res.statusCode === 404 || res.statusCode === 400
+          ? UNAVAILABLE_COOLDOWN_MS
+          : TRANSIENT_COOLDOWN_MS;
+      modelCooldownUntil.set(model, Date.now() + cooldownMs);
+
       console.warn(`[Gemini Service] Model ${model} returned error: ${res.error}. Trying fallback...`);
       lastError = res.error || `Model ${model} failed`;
-    } catch (err: any) {
-      console.warn(`[Gemini Service] Exception calling model ${model}:`, err.message);
-      lastError = err.message;
+    } catch (err: unknown) {
+      modelCooldownUntil.set(model, Date.now() + TRANSIENT_COOLDOWN_MS);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.warn(`[Gemini Service] Exception calling model ${model}:`, errMsg);
+      lastError = errMsg;
     }
   }
 

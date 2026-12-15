@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pool } from './index';
+import { pool, withTransaction } from './index';
+import { generateId } from '../lib/id';
 import { BackupEnvelope, unpackBackupArchive } from './backup';
 
 /**
@@ -22,12 +23,10 @@ export async function restoreDatabaseFromBackup(backupFilePath: string): Promise
   const secret = process.env.BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET || undefined;
   const unpacked = unpackBackupArchive(envelope, secret);
 
-  const client = await pool.connect();
-  let restoredTables = 0;
-  let restoredRows = 0;
+  return withTransaction(async (client) => {
+    let restoredTables = 0;
+    let restoredRows = 0;
 
-  try {
-    await client.query('BEGIN');
     await client.query(`SET session_replication_role = 'replica';`);
 
     const existingTablesRes = await client.query(
@@ -62,20 +61,14 @@ export async function restoreDatabaseFromBackup(backupFilePath: string): Promise
       `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
        VALUES ($1, NULL, 'SYSTEM_BACKUP_RESTORED', 'database', $2, $3)`,
       [
-        `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        generateId('aud'),
         path.basename(resolvedPath),
         JSON.stringify({ restoredTables, restoredRows }),
       ]
     );
-    await client.query('COMMIT');
 
     return { restoredTables, restoredRows };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 if (require.main === module) {

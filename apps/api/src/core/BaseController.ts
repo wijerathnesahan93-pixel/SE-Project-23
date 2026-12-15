@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction, RequestHandler } from 'express';
 import { APIResponse } from '@lpf/shared';
+import { UnauthorizedError } from './AppError';
 
 /**
  * BaseController provides standardized response envelopes and async error forwarding
@@ -26,5 +27,13 @@ export abstract class BaseController {
 
   protected created<T>(res: Response<APIResponse<T>>, data: T): void {
     this.ok(res, data, 201);
+  }
+
+  protected requireUserId(req: Request): string {
+    const userId = req.user?.id;
+    if (!userId) {
+      throw new UnauthorizedError('Authenticated user context is required.');
+    }
+    return userId;
   }
 }

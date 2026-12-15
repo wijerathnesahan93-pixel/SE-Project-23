@@ -1,8 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Search, ChevronDown, Filter as FilterIcon } from 'lucide-react';
-import { UserRoleType, UserStatusType } from './types';
+import { Search, ChevronDown } from 'lucide-react';
 
 interface UserFilterBarProps {
   searchQuery: string;

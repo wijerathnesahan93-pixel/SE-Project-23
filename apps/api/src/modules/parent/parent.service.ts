@@ -1,11 +1,166 @@
-import { getDiagnosticTier } from '@lpf/shared';
+import {
+  computeAttendanceSummary,
+  formatStudentCode,
+  getDiagnosticTier,
+} from '@lpf/shared';
+
+interface ParentCambridgeResultRow {
+  id: string;
+  series_id: string;
+  series_name: string;
+  series_code: string;
+  option_id: string;
+  option_code: string;
+  option_title: string;
+  qualification_type: string;
+  tier?: string | null;
+  max_grade_cap?: string | null;
+  subject_id: string;
+  subject_name: string;
+  syllabus_code: string;
+  awarded_grade: string;
+  total_weighted_mark: number | string | null;
+  pum_score: number | string | null;
+  is_ungraded?: boolean;
+  fallback_as_awarded?: boolean;
+  released_at?: string | null;
+}
+
+interface ParentAttendanceAggRow {
+  total_held?: number | string | null;
+  present_count?: number | string | null;
+  late_count?: number | string | null;
+  excused_count?: number | string | null;
+  unexcused_count?: number | string | null;
+}
+
+interface ParentAttendanceLogRow {
+  id: string;
+  date: string;
+  status: string;
+  source?: string | null;
+  remarks?: string | null;
+  recorded_at?: string | null;
+}
+
+interface LinkedChildDbRow {
+  id: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  email: string;
+  academic_group_id?: string | null;
+  class_name?: string | null;
+  level_name?: string | null;
+  cambridge_stage?: string | null;
+  rfid_card_uid?: string | null;
+  is_active?: boolean;
+  enrolled_subjects_count?: number | string | null;
+}
+
+interface RecentAssignmentDbRow {
+  submission_id: string;
+  assignment_id: string;
+  assignment_title: string;
+  subject_name: string;
+  topic_name?: string | null;
+  assignment_type: string;
+  final_score?: number | string | null;
+  max_mark?: number | string | null;
+  final_percentage?: number | string | null;
+  final_feedback?: string | null;
+  teacher_name?: string | null;
+  graded_at?: string | null;
+}
+
+interface ChildSubjectDbRow {
+  id: string;
+  name: string;
+  code?: string | null;
+  instructor_name?: string | null;
+  faculty_id?: string | null;
+  instructor_email?: string | null;
+  recent_topic?: string | null;
+  last_score?: number | string | null;
+  topic_avg_percentage?: number | string | null;
+  assessments_count?: number | string | null;
+}
+
+interface ChildProgressCourseworkRow {
+  submission_id: string;
+  assignment_id: string;
+  title: string;
+  subject_id: string;
+  subject_name: string;
+  topic_name?: string | null;
+  assignment_type: string;
+  max_mark: number | string;
+  deadline?: string | null;
+  status: string;
+  final_percentage: number | string | null;
+  final_score: number | string | null;
+  final_feedback?: string | null;
+  teacher_name?: string | null;
+  faculty_id?: string | null;
+  graded_at?: string | null;
+  submitted_at?: string | null;
+}
+
+interface ChildPhysicalExamDbRow {
+  id: string;
+  subject_name: string;
+  term_name: string;
+  awarded_mark: number | string;
+  max_mark: number | string;
+  percentage: number | string;
+  awarded_grade_snapshot?: string | null;
+  is_locked?: boolean;
+  recorded_by_name?: string | null;
+  created_at?: string | null;
+}
+
+interface ChildTopicDiagnosticDbRow {
+  topic_id: string;
+  topic_name: string;
+  subject_name: string;
+  avg_percentage?: number | string | null;
+  assessments_count?: number | string | null;
+}
+
+interface ParentTermReportDbRow {
+  id: string;
+  term_name: string;
+  status: string;
+  released_at?: string | null;
+  pdf_file_url?: string | null;
+  report_data_json?: {
+    title?: string;
+    issueDate?: string;
+    serialNumber?: string;
+    fileSize?: string;
+    attendancePercentage?: number | null;
+    overallGrade?: string | null;
+    overallPercentage?: number | null;
+    standing?: string | null;
+    subjects?: unknown[];
+  } | null;
+}
+
+interface ParentNotificationDbRow {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  link_url?: string | null;
+  is_read?: boolean;
+  created_at: string;
+}
 import {
   BadRequestError,
   ForbiddenError,
   NotFoundError,
 } from '../../core/AppError';
-import { studentAnalyticsService } from '../student-analytics/studentAnalytics.service';
-import { ParentRepository, parentRepository } from './parent.repository';
+import { StudentReportGeneratorPort } from '../../core/ports';
+import { ParentRepository } from './parent.repository';
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -15,7 +170,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * Enforces strict Parent-Child ABAC ownership on every child-scoped operation.
  */
 export class ParentService {
-  constructor(private readonly repository: ParentRepository) {}
+  constructor(
+    private readonly repository: ParentRepository,
+    private readonly reportGenerator?: StudentReportGeneratorPort
+  ) {}
 
   private async assertParentChildAccess(parentId: string, studentId: string): Promise<void> {
     const isAuthorized = await this.repository.isParentLinkedToStudent(parentId, studentId);
@@ -24,41 +182,78 @@ export class ParentService {
     }
   }
 
-  private computeAttendanceMetrics(attRow: any) {
-    const row = attRow || { total_held: 0, present_count: 0, excused_count: 0, unexcused_count: 0 };
-    const totalHeld = Number(row.total_held) || 0;
-    const presentCount = Number(row.present_count) || 0;
-    const excusedCount = Number(row.excused_count) || 0;
-    const unexcusedCount = Number(row.unexcused_count) || 0;
-    const totalAbsent = excusedCount + unexcusedCount;
+  private formatCambridgeResults(rows: ParentCambridgeResultRow[] = []) {
+    return rows.map((r) => ({
+      id: r.id,
+      seriesId: r.series_id,
+      seriesName: r.series_name,
+      seriesCode: r.series_code,
+      optionId: r.option_id,
+      optionCode: r.option_code,
+      optionTitle: r.option_title,
+      qualificationType: r.qualification_type,
+      tier: r.tier,
+      maxGradeCap: r.max_grade_cap,
+      subjectId: r.subject_id,
+      subjectName: r.subject_name,
+      syllabusCode: r.syllabus_code,
+      awardedGrade: r.awarded_grade,
+      totalWeightedMark: r.total_weighted_mark !== null ? Number(r.total_weighted_mark) : null,
+      pumScore: r.pum_score !== null ? Number(r.pum_score) : null,
+      isUngraded: Boolean(r.is_ungraded),
+      fallbackAsAwarded: Boolean(r.fallback_as_awarded),
+      releasedAt: r.released_at,
+    }));
+  }
 
-    const effectiveAttended = presentCount + excusedCount;
-    const attendancePercentage =
-      totalHeld > 0 ? Math.round((effectiveAttended / totalHeld) * 1000) / 10 : 100.0;
-    const isEligible = attendancePercentage >= 80.0;
-    const cutoffRequired = Math.ceil(totalHeld * 0.8);
-    const daysDifference = effectiveAttended - cutoffRequired;
+  private computeAttendanceMetrics(attRow: ParentAttendanceAggRow | null | undefined) {
+    const row = attRow || {
+      total_held: 0,
+      present_count: 0,
+      late_count: 0,
+      excused_count: 0,
+      unexcused_count: 0,
+    };
+    const summary = computeAttendanceSummary({
+      presentDays: Number(row.present_count) || 0,
+      absentDays: Number(row.unexcused_count) || 0,
+      excusedDays: Number(row.excused_count) || 0,
+      lateDays: Number(row.late_count) || 0,
+    });
 
     return {
-      totalHeld,
-      presentCount,
-      totalAbsent,
-      excusedCount,
-      unexcusedCount,
-      attendancePercentage,
-      isEligible,
-      cutoffRequired,
-      daysDifference,
+      totalHeld: summary.totalRecordedDays,
+      eligibleDays: summary.eligibleDays,
+      presentCount: summary.presentDays,
+      lateCount: summary.lateDays,
+      effectivePresentCount: summary.effectivePresentDays,
+      totalAbsent: summary.excusedDays + summary.absentDays,
+      excusedCount: summary.excusedDays,
+      unexcusedCount: summary.absentDays,
+      attendancePercentage: summary.percentage,
+      displayRate: summary.displayRate,
+      eligibilityTier: summary.eligibilityStatus,
+      isEligible: summary.isEligible,
+      cutoffRequired: summary.cutoffRequired,
+      daysDifference: summary.daysAboveOrBelowCutoff,
     };
   }
 
-  private formatAttendanceLogs(rows: any[], defaultAbsentLocation: string) {
-    return rows.map((row: any) => {
+  private formatAttendanceLogs(rows: ParentAttendanceLogRow[], defaultAbsentLocation: string) {
+    return rows.map((row) => {
       const isExcused =
-        row.status === 'ABSENT' &&
-        (String(row.remarks).toLowerCase().includes('excuse') ||
-          String(row.remarks).toLowerCase().includes('medical'));
-      const statusLabel = row.status === 'PRESENT' ? 'Present' : isExcused ? 'Excused' : 'Absent';
+        row.status === 'EXCUSED' ||
+        (row.status === 'ABSENT' &&
+          (String(row.remarks).toLowerCase().includes('excuse') ||
+            String(row.remarks).toLowerCase().includes('medical')));
+      const statusLabel =
+        row.status === 'PRESENT'
+          ? 'Present'
+          : row.status === 'LATE'
+            ? 'Late'
+            : isExcused
+              ? 'Excused'
+              : 'Absent';
       const verificationMethod = isExcused
         ? 'Doctor Note'
         : row.source === 'COMMERCIAL_RFID'
@@ -74,7 +269,7 @@ export class ParentService {
         dateFormatted,
         session: 'Regular Morning Session',
         checkInTime:
-          row.status === 'PRESENT'
+          row.status === 'PRESENT' || row.status === 'LATE'
             ? row.recorded_at
               ? new Date(row.recorded_at).toLocaleTimeString('en-US', {
                   hour: '2-digit',
@@ -84,7 +279,11 @@ export class ParentService {
             : '--:--',
         terminalLocation:
           row.remarks ||
-          (row.status === 'PRESENT' ? 'Main Gate Turnstile 01' : defaultAbsentLocation),
+          (row.status === 'PRESENT'
+            ? 'Main Gate Turnstile 01'
+            : row.status === 'LATE'
+              ? 'Late Arrival Check-in'
+              : defaultAbsentLocation),
         status: statusLabel,
         verificationMethod,
       };
@@ -92,14 +291,14 @@ export class ParentService {
   }
 
   async getLinkedChildren(parentId: string) {
-    const rows = await this.repository.findLinkedChildren(parentId);
-    const children = rows.map((row: any) => ({
+    const rows = (await this.repository.findLinkedChildren(parentId)) as LinkedChildDbRow[];
+    const children = rows.map((row) => ({
       id: row.id,
       firstName: row.first_name,
       lastName: row.last_name,
       fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
       email: row.email,
-      studentCode: `LPF-ST-${String(row.id).slice(-4).toUpperCase()}`,
+      studentCode: formatStudentCode(row.id),
       academicGroupId: row.academic_group_id,
       className: row.class_name,
       levelName: row.level_name,
@@ -134,16 +333,27 @@ export class ParentService {
     const m = this.computeAttendanceMetrics(data.attendanceStats);
     const attendanceSummary = {
       totalHeld: m.totalHeld,
+      eligibleDays: m.eligibleDays,
       presentCount: m.presentCount,
+      lateCount: m.lateCount,
       totalAbsent: m.totalAbsent,
       excusedCount: m.excusedCount,
       unexcusedCount: m.unexcusedCount,
       percentage: m.attendancePercentage,
+      displayRate: m.displayRate,
       isEligible: m.isEligible,
       targetCutoff: 80.0,
       daysAboveOrBelowCutoff: m.daysDifference,
-      policyStatus: m.isEligible ? 'ELIGIBLE (Cleared)' : 'AT RISK (< 80%)',
-      policyExplanation: `Students must maintain a minimum 80% attendance rate (${m.cutoffRequired} of ${m.totalHeld} days) to qualify for physical Cambridge term examinations.`,
+      policyStatus:
+        m.eligibilityTier === 'NO_DATA'
+          ? 'NO DATA'
+          : m.isEligible
+            ? 'ELIGIBLE (Cleared)'
+            : 'AT RISK (< 80%)',
+      policyExplanation:
+        m.eligibilityTier === 'NO_DATA'
+          ? 'No attendance sessions have been recorded yet. Minimum 80% attendance is tracked once sessions begin.'
+          : `Students must maintain a minimum 80% attendance rate (${m.cutoffRequired} of ${m.eligibleDays} eligible days) to qualify for physical Cambridge term examinations.`,
     };
 
     const recentAttendance = this.formatAttendanceLogs(
@@ -151,7 +361,7 @@ export class ParentService {
       'Medical Absence Registered'
     );
 
-    const recentAssignments = data.recentAssignments.map((row: any) => {
+    const recentAssignments = (data.recentAssignments as RecentAssignmentDbRow[]).map((row) => {
       const pct = Number(row.final_percentage) || 0;
       const tierInfo = getDiagnosticTier(pct);
 
@@ -179,7 +389,7 @@ export class ParentService {
     let goodTopicsCount = 0;
     let veryGoodTopicsCount = 0;
 
-    data.topicSummary.forEach((r: any) => {
+    (data.topicSummary as Array<{ avg_percentage?: number | string | null }>).forEach((r) => {
       const pct = Number(r.avg_percentage) || 0;
       if (pct < 50) weakTopicsCount++;
       else if (pct >= 75) veryGoodTopicsCount++;
@@ -216,7 +426,7 @@ export class ParentService {
     const rows = await this.repository.findChildSubjects(studentId);
     const accentColors = ['#7655C9', '#10B981', '#EF4444', '#3B82F6', '#F59E0B'];
 
-    const subjects = rows.map((row: any, idx: number) => {
+    const subjects = (rows as ChildSubjectDbRow[]).map((row, idx: number) => {
       const lastScorePct = row.last_score !== null ? Number(row.last_score) : 0;
       const topicAvgPct = row.topic_avg_percentage !== null ? Number(row.topic_avg_percentage) : 0;
       const topicTierInfo = getDiagnosticTier(topicAvgPct);
@@ -265,7 +475,7 @@ export class ParentService {
       filters.type
     );
 
-    const coursework = data.coursework.map((row: any) => {
+    const coursework = (data.coursework as ChildProgressCourseworkRow[]).map((row) => {
       const isGraded = row.status === 'GRADED' && row.final_percentage !== null;
       const pct = isGraded ? Number(row.final_percentage) || 0 : null;
       const tierInfo = pct !== null ? getDiagnosticTier(pct) : null;
@@ -305,20 +515,22 @@ export class ParentService {
       };
     });
 
-    const physicalExams = data.examMarks.map((row: any) => ({
+    const physicalExams = (data.examMarks as ChildPhysicalExamDbRow[]).map((row) => ({
       id: row.id,
       subjectName: row.subject_name,
       termName: row.term_name,
       awardedMark: Number(row.awarded_mark),
       maxMark: Number(row.max_mark),
       percentage: Number(row.percentage),
+      awardedGrade: row.awarded_grade_snapshot || null,
+      isLocked: Boolean(row.is_locked),
       scoreFormatted: `${Number(row.awarded_mark).toFixed(1)} / ${Number(row.max_mark).toFixed(0)} (${Number(row.percentage).toFixed(1)}%)`,
       recordedBy: row.recorded_by_name,
       recordedAt: row.created_at,
-      status: 'Released Formal Examination Mark',
+      status: row.is_locked ? 'Verified Term Examination Mark' : 'Released Formal Examination Mark',
     }));
 
-    const topicDiagnostics = data.topicBreakdown.map((r: any) => {
+    const topicDiagnostics = (data.topicBreakdown as ChildTopicDiagnosticDbRow[]).map((r) => {
       const pct = Number(r.avg_percentage) || 0;
       const tierInfo = getDiagnosticTier(pct);
       return {
@@ -340,6 +552,7 @@ export class ParentService {
       coursework,
       physicalExams,
       topicDiagnostics,
+      cambridgeQualificationResults: this.formatCambridgeResults(data.cambridgeResults),
     };
   }
 
@@ -353,16 +566,27 @@ export class ParentService {
     return {
       summary: {
         totalDaysHeld: m.totalHeld,
+        eligibleDays: m.eligibleDays,
         presentDays: m.presentCount,
+        lateDays: m.lateCount,
         totalAbsences: m.totalAbsent,
         excusedAbsences: m.excusedCount,
         unexcusedAbsences: m.unexcusedCount,
         attendancePercentage: m.attendancePercentage,
+        displayRate: m.displayRate,
         isEligible: m.isEligible,
-        eligibilityStatus: m.isEligible ? 'ELIGIBLE (Cleared)' : 'UNQUALIFIED (< 80%)',
+        eligibilityStatus:
+          m.eligibilityTier === 'NO_DATA'
+            ? 'NO_DATA'
+            : m.isEligible
+              ? 'ELIGIBLE (Cleared)'
+              : 'UNQUALIFIED (< 80%)',
         daysAboveCutoff: m.daysDifference,
         policyCutoff: 80,
-        policyRuleNotice: `Attendance Policy Rule: Students must maintain minimum 80% attendance (${m.cutoffRequired} of ${m.totalHeld} days) to qualify for physical Cambridge term examinations.`,
+        policyRuleNotice:
+          m.eligibilityTier === 'NO_DATA'
+            ? 'Attendance Policy Rule: No recorded sessions yet. Minimum 80% attendance applies once eligible sessions are recorded (excused absences excluded).'
+            : `Attendance Policy Rule: Students must maintain minimum 80% attendance (${m.cutoffRequired} of ${m.eligibleDays} eligible days; excused absences excluded) to qualify for physical Cambridge term examinations.`,
       },
       dailyLogs,
     };
@@ -376,12 +600,12 @@ export class ParentService {
     const studentInfo = {
       id: stu.id,
       fullName: `${stu.first_name || ''} ${stu.last_name || ''}`.trim(),
-      registrationNumber: `LPF-ST-${String(stu.id).slice(-4).toUpperCase()}`,
+      registrationNumber: formatStudentCode(stu.id),
       className: stu.class_name,
       levelName: stu.level_name,
     };
 
-    const reports: any[] = data.reports.map((row: any) => {
+    const reports = (data.reports as ParentTermReportDbRow[]).map((row) => {
       const reportData = row.report_data_json || {};
       const isReleased = row.status === 'RELEASED';
 
@@ -415,7 +639,11 @@ export class ParentService {
       };
     });
 
-    return { student: studentInfo, reports };
+    return {
+      student: studentInfo,
+      reports,
+      cambridgeQualificationResults: this.formatCambridgeResults(data.cambridgeResults),
+    };
   }
 
   async downloadChildReportPdf(parentId: string, studentId: string, reportId: string) {
@@ -424,12 +652,15 @@ export class ParentService {
     if (!row) {
       throw new NotFoundError('Released term academic report not found.');
     }
-    return studentAnalyticsService.generateReportPdf(studentId, row.academic_term_id);
+    if (!this.reportGenerator) {
+      throw new NotFoundError('Report generator service is not configured.');
+    }
+    return this.reportGenerator.generateReportPdf(studentId, row.academic_term_id);
   }
 
   async getNotifications(parentId: string) {
     const rows = await this.repository.findNotifications(parentId);
-    const notifications = rows.map((row: any) => ({
+    const notifications = (rows as ParentNotificationDbRow[]).map((row) => ({
       id: row.id,
       title: row.title,
       message: row.message,
@@ -465,5 +696,3 @@ export class ParentService {
     throw new BadRequestError('notificationId or markAll is required.', 'VALIDATION_ERROR');
   }
 }
-
-export const parentService = new ParentService(parentRepository);

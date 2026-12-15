@@ -1,8 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '../lib/api';
-import { getStoredUser } from '../lib/auth';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { fetchAPI } from '../lib/api';
 
 export interface LinkedChild {
   id: string;
@@ -36,6 +35,7 @@ interface ParentContextType {
   selectedChildId: string;
   setSelectedChildId: (id: string) => void;
   isLoadingChildren: boolean;
+  childrenError: string | null;
   notifications: ParentNotification[];
   unreadNotificationsCount: number;
   markNotificationAsRead: (id: string) => Promise<void>;
@@ -53,6 +53,7 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
   const [linkedChildren, setLinkedChildren] = useState<LinkedChild[]>([]);
   const [selectedChildId, setSelectedChildIdState] = useState<string>('');
   const [isLoadingChildren, setIsLoadingChildren] = useState<boolean>(true);
+  const [childrenError, setChildrenError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<ParentNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [mobileOpen, setMobileOpen] = useState<boolean>(false);
@@ -71,28 +72,35 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
   const fetchChildren = useCallback(async () => {
     try {
       setIsLoadingChildren(true);
-      const res = await apiRequest<{ total: number; children: LinkedChild[] }>('/parent/children');
-      if (res.success && res.data && res.data.children.length > 0) {
-        const list = res.data.children;
+      setChildrenError(null);
+      const res = await fetchAPI<{ total: number; children: LinkedChild[] }>('/parent/children');
+      if (res.success && res.data) {
+        const list = res.data.children || [];
         setLinkedChildren(list);
 
-        // Retrieve persisted child ID or default to first child
-        const savedChildId = typeof window !== 'undefined' ? localStorage.getItem('lpf_parent_selected_child_id') : null;
-        const exists = list.find(c => c.id === savedChildId);
-        if (exists) {
-          setSelectedChildIdState(exists.id);
-        } else {
-          setSelectedChildIdState(list[0].id);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('lpf_parent_selected_child_id', list[0].id);
+        if (list.length > 0) {
+          // Retrieve persisted child ID or default to first child
+          const savedChildId = typeof window !== 'undefined' ? localStorage.getItem('lpf_parent_selected_child_id') : null;
+          const exists = list.find(c => c.id === savedChildId);
+          if (exists) {
+            setSelectedChildIdState(exists.id);
+          } else {
+            setSelectedChildIdState(list[0].id);
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('lpf_parent_selected_child_id', list[0].id);
+            }
           }
+        } else {
+          setSelectedChildIdState('');
         }
       } else {
+        setChildrenError(res.error?.message || 'Failed to load linked students.');
         setLinkedChildren([]);
         setSelectedChildIdState('');
       }
     } catch (err) {
       console.error('[ParentContext] Error fetching linked children:', err);
+      setChildrenError(err instanceof Error ? err.message : 'Network error loading linked students.');
     } finally {
       setIsLoadingChildren(false);
     }
@@ -100,7 +108,7 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
 
   const fetchNotifications = useCallback(async () => {
     try {
-      const res = await apiRequest<{ unreadCount: number; notifications: ParentNotification[] }>('/parent/notifications');
+      const res = await fetchAPI<{ unreadCount: number; notifications: ParentNotification[] }>('/parent/notifications');
       if (res.success && res.data) {
         setNotifications(res.data.notifications || []);
         setUnreadCount(res.data.unreadCount || 0);
@@ -112,7 +120,7 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
 
   const markNotificationAsRead = useCallback(async (id: string) => {
     try {
-      const res = await apiRequest('/parent/notifications/read', {
+      const res = await fetchAPI('/parent/notifications/read', {
         method: 'POST',
         body: JSON.stringify({ notificationId: id }),
       });
@@ -127,7 +135,7 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
 
   const markAllNotificationsAsRead = useCallback(async () => {
     try {
-      const res = await apiRequest('/parent/notifications/read', {
+      const res = await fetchAPI('/parent/notifications/read', {
         method: 'POST',
         body: JSON.stringify({ markAll: true }),
       });
@@ -145,27 +153,49 @@ export function ParentProvider({ children }: { children: React.ReactNode }) {
     fetchNotifications();
   }, [fetchChildren, fetchNotifications]);
 
-  const selectedChild = linkedChildren.find(c => c.id === selectedChildId) || linkedChildren[0] || null;
+  const selectedChild = useMemo(
+    () => linkedChildren.find(c => c.id === selectedChildId) || linkedChildren[0] || null,
+    [linkedChildren, selectedChildId]
+  );
+
+  const contextValue = useMemo<ParentContextType>(
+    () => ({
+      children: linkedChildren,
+      selectedChild,
+      selectedChildId,
+      setSelectedChildId,
+      isLoadingChildren,
+      childrenError,
+      notifications,
+      unreadNotificationsCount: unreadCount,
+      markNotificationAsRead,
+      markAllNotificationsAsRead,
+      refreshChildren: fetchChildren,
+      refreshNotifications: fetchNotifications,
+      mobileOpen,
+      setMobileOpen,
+      toggleMobileOpen,
+    }),
+    [
+      linkedChildren,
+      selectedChild,
+      selectedChildId,
+      setSelectedChildId,
+      isLoadingChildren,
+      childrenError,
+      notifications,
+      unreadCount,
+      markNotificationAsRead,
+      markAllNotificationsAsRead,
+      fetchChildren,
+      fetchNotifications,
+      mobileOpen,
+      toggleMobileOpen,
+    ]
+  );
 
   return (
-    <ParentContext.Provider
-      value={{
-        children: linkedChildren,
-        selectedChild,
-        selectedChildId,
-        setSelectedChildId,
-        isLoadingChildren,
-        notifications,
-        unreadNotificationsCount: unreadCount,
-        markNotificationAsRead,
-        markAllNotificationsAsRead,
-        refreshChildren: fetchChildren,
-        refreshNotifications: fetchNotifications,
-        mobileOpen,
-        setMobileOpen,
-        toggleMobileOpen,
-      }}
-    >
+    <ParentContext.Provider value={contextValue}>
       {children}
     </ParentContext.Provider>
   );

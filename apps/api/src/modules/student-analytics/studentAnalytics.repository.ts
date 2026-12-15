@@ -22,7 +22,11 @@ export class StudentAnalyticsRepository {
         `
           SELECT 
             count(*)::int as total_records,
-            count(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_count
+            count(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_count,
+            count(CASE WHEN status = 'LATE' THEN 1 END)::int as late_count,
+            count(CASE WHEN status = 'EXCUSED' THEN 1 END)::int as excused_count,
+            count(CASE WHEN status = 'ABSENT' THEN 1 END)::int as absent_count,
+            MAX(CASE WHEN date = CURRENT_DATE THEN status ELSE NULL END) as today_status
           FROM attendance_records
           WHERE student_id = $1
         `,
@@ -36,19 +40,21 @@ export class StudentAnalyticsRepository {
             (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
           FROM subjects s
           INNER JOIN (
-            SELECT se.subject_id, NULL::varchar as group_id
+            SELECT se.subject_id
             FROM subject_enrollments se
             WHERE se.student_id = $1 AND se.status = 'ACTIVE'
             UNION
-            SELECT ta.subject_id, sga.academic_group_id as group_id
+            SELECT ta.subject_id
             FROM student_group_assignments sga
             JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
             LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
             WHERE sga.student_id = $1 AND sga.is_active = true
               AND (se.status IS NULL OR se.status = 'ACTIVE')
           ) enr ON enr.subject_id = s.id
-          LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
+          LEFT JOIN student_group_assignments sga_stu ON sga_stu.student_id = $1 AND sga_stu.is_active = true
+          LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga_stu.academic_group_id IS NULL OR ta.academic_group_id = sga_stu.academic_group_id)
           LEFT JOIN users u ON u.id = ta.teacher_id
+          WHERE COALESCE(s.is_active, TRUE) = TRUE
           GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
           ORDER BY s.name ASC
         `,
@@ -61,14 +67,16 @@ export class StudentAnalyticsRepository {
             s.name as subject_name, t.name as topic_name,
             sub.id as submission_id, sub.status as submission_status
           FROM assignments a
-          JOIN subjects s ON s.id = a.subject_id
+          JOIN subjects s ON s.id = a.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
           INNER JOIN (
-            SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1
+            SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1 AND se.status = 'ACTIVE'
             UNION
             SELECT ta.subject_id
             FROM student_group_assignments sga
             JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+            LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
             WHERE sga.student_id = $1 AND sga.is_active = true
+              AND (se.status IS NULL OR se.status = 'ACTIVE')
           ) enr ON enr.subject_id = a.subject_id
           LEFT JOIN topics t ON t.id = a.topic_id
           LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
@@ -149,19 +157,21 @@ export class StudentAnalyticsRepository {
           (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) as topics_count
         FROM subjects s
         INNER JOIN (
-          SELECT se.subject_id, NULL::varchar as group_id
+          SELECT se.subject_id
           FROM subject_enrollments se
           WHERE se.student_id = $1 AND se.status = 'ACTIVE'
           UNION
-          SELECT ta.subject_id, sga.academic_group_id as group_id
+          SELECT ta.subject_id
           FROM student_group_assignments sga
           JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
           LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
           WHERE sga.student_id = $1 AND sga.is_active = true
             AND (se.status IS NULL OR se.status = 'ACTIVE')
         ) enr ON enr.subject_id = s.id
-        LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = enr.group_id OR enr.group_id IS NULL)
+        LEFT JOIN student_group_assignments sga_stu ON sga_stu.student_id = $1 AND sga_stu.is_active = true
+        LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga_stu.academic_group_id IS NULL OR ta.academic_group_id = sga_stu.academic_group_id)
         LEFT JOIN users u ON u.id = ta.teacher_id
+        WHERE COALESCE(s.is_active, TRUE) = TRUE
         GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
         ORDER BY s.name ASC
       `,
@@ -207,6 +217,7 @@ export class StudentAnalyticsRepository {
         `
           SELECT 
             COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
+            COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
             COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
             COUNT(*) FILTER (WHERE status = 'UNEXCUSED' OR status = 'ABSENT')::int as unexcused_count,
             COUNT(*) FILTER (WHERE status = 'ABSENT')::int as absent_count,
@@ -283,7 +294,7 @@ export class StudentAnalyticsRepository {
       `
         SELECT id, report_data_json, pdf_file_url, status, generated_at, released_at
         FROM term_reports
-        WHERE student_id = $1 AND academic_term_id = $2
+        WHERE student_id = $1 AND academic_term_id = $2 AND status = 'RELEASED'
         LIMIT 1
       `,
       [studentId, termId]
@@ -296,62 +307,89 @@ export class StudentAnalyticsRepository {
     groupId: string | null,
     termId: string | null = null
   ) {
-    const [enrolledSubjRes, courseworkRes, physicalRes, attRes, instRes] = await Promise.all([
-      query(
-        `
-          SELECT DISTINCT s.id, s.name, s.code, COALESCE(s.credit_hours, 4) as credit_hours,
-                 COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Faculty Specialist') as teacher_name
-          FROM subjects s
-          JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
-          LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = $2 OR $2 IS NULL)
-          LEFT JOIN users tu ON tu.id = ta.teacher_id
-          ORDER BY s.name ASC
-        `,
-        [studentId, groupId]
-      ),
-      query(
-        `
-          SELECT a.subject_id,
-                 ROUND(AVG(sub.final_percentage))::int as avg_percentage,
-                 COUNT(sub.id)::int as assessments_count
-          FROM submissions sub
-          JOIN assignments a ON a.id = sub.assignment_id
-          WHERE sub.student_id = $1
-            AND sub.status = 'GRADED'
-            AND ($2::varchar IS NULL OR a.academic_term_id = $2)
-          GROUP BY a.subject_id
-        `,
-        [studentId, termId]
-      ),
-      query(
-        `
-          SELECT pem.subject_id, pem.percentage::numeric as exam_percentage
-          FROM physical_exam_marks pem
-          WHERE pem.student_id = $1
-            AND ($2::varchar IS NULL OR pem.academic_term_id = $2)
-        `,
-        [studentId, termId]
-      ),
-      query(
-        `
-          SELECT 
-            COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
-            COUNT(*) FILTER (WHERE status = 'ABSENT')::int as absent_count,
-            COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
-            COUNT(*)::int as total_records
-          FROM attendance_records
-          WHERE student_id = $1
-        `,
-        [studentId]
-      ),
-      query(
-        `
-          SELECT name, address, telephone, email, signatory_name, signatory_title, active_academic_year_id
-          FROM institute_settings
-          LIMIT 1
-        `
-      ),
-    ]);
+    const [enrolledSubjRes, courseworkRes, physicalRes, attRes, instRes, boundariesRes] =
+      await Promise.all([
+        query(
+          `
+            SELECT DISTINCT s.id, s.name, s.code, COALESCE(s.credit_hours, 4) as credit_hours,
+                   COALESCE(CONCAT(tu.first_name, ' ', tu.last_name), 'Faculty Specialist') as teacher_name
+            FROM subjects s
+            INNER JOIN (
+              SELECT se.subject_id
+              FROM subject_enrollments se
+              WHERE se.student_id = $1 AND se.status = 'ACTIVE'
+              UNION
+              SELECT ta.subject_id
+              FROM student_group_assignments sga
+              JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+              LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
+              WHERE sga.student_id = $1 AND sga.is_active = true
+                AND (se.status IS NULL OR se.status = 'ACTIVE')
+            ) enr ON enr.subject_id = s.id
+            LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (ta.academic_group_id = $2 OR $2 IS NULL)
+            LEFT JOIN users tu ON tu.id = ta.teacher_id
+            ORDER BY s.name ASC
+          `,
+          [studentId, groupId]
+        ),
+        query(
+          `
+            SELECT a.subject_id,
+                   ROUND(AVG(sub.final_percentage))::int as avg_percentage,
+                   COUNT(sub.id)::int as assessments_count
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            WHERE sub.student_id = $1
+              AND sub.status = 'GRADED'
+              AND ($2::varchar IS NULL OR a.academic_term_id = $2)
+            GROUP BY a.subject_id
+          `,
+          [studentId, termId]
+        ),
+        query(
+          `
+            SELECT pem.subject_id,
+                   ROUND((pem.awarded_mark / NULLIF(pem.max_mark, 0)) * 100, 1)::numeric as exam_percentage,
+                   pem.awarded_grade_snapshot,
+                   pem.is_locked
+            FROM physical_exam_marks pem
+            WHERE pem.student_id = $1
+              AND ($2::varchar IS NULL OR pem.academic_term_id = $2)
+          `,
+          [studentId, termId]
+        ),
+        query(
+          `
+            SELECT 
+              COUNT(*) FILTER (WHERE ar.status = 'PRESENT')::int as present_count,
+              COUNT(*) FILTER (WHERE ar.status = 'LATE')::int as late_count,
+              COUNT(*) FILTER (WHERE ar.status = 'ABSENT')::int as absent_count,
+              COUNT(*) FILTER (WHERE ar.status = 'EXCUSED')::int as excused_count,
+              COUNT(ar.id)::int as total_records
+            FROM attendance_records ar
+            LEFT JOIN academic_terms at_sel ON at_sel.id = $2
+            WHERE ar.student_id = $1
+              AND ($2::varchar IS NULL OR (at_sel.id IS NOT NULL AND ar.date BETWEEN at_sel.start_date AND at_sel.end_date))
+          `,
+          [studentId, termId]
+        ),
+        query(
+          `
+            SELECT name, address, telephone, email, signatory_name, signatory_title, active_academic_year_id
+            FROM institute_settings
+            LIMIT 1
+          `
+        ),
+        query(
+          `
+            SELECT gsb.grade_label, gsb.min_percentage, gsb.grade_points, gsb.is_passing, gsb.descriptor
+            FROM grading_schemes gs
+            JOIN grading_scheme_boundaries gsb ON gsb.scheme_id = gs.id
+            WHERE gs.code = 'INTERNAL_TERM_REPORT' AND gs.is_active = true
+            ORDER BY gsb.min_percentage DESC
+          `
+        ),
+      ]);
 
     return {
       enrolledSubjects: enrolledSubjRes.rows,
@@ -359,7 +397,58 @@ export class StudentAnalyticsRepository {
       physicalExams: physicalRes.rows,
       attendance: attRes.rows[0] || null,
       institute: instRes.rows[0] || null,
+      reportBoundaries: boundariesRes.rows,
     };
+  }
+
+  async lockPhysicalMarksForTerm(studentIds: string[], academicTermId: string) {
+    if (studentIds.length === 0) return;
+    await query(
+      `
+        UPDATE physical_exam_marks
+        SET is_locked = TRUE, updated_at = CURRENT_TIMESTAMP
+        WHERE academic_term_id = $1 AND student_id = ANY($2::varchar[])
+      `,
+      [academicTermId, studentIds]
+    );
+  }
+
+  async fetchReleasedCambridgeResults(studentId: string) {
+    const res = await query(
+      `
+        SELECT
+          sqr.id,
+          sqr.awarded_grade,
+          sqr.total_weighted_mark,
+          sqr.pum_score,
+          sqr.is_ungraded,
+          sqr.fallback_as_awarded,
+          sqr.status,
+          sqr.released_at,
+          sqr.result_snapshot_json,
+          es.id AS series_id,
+          es.name AS series_name,
+          es.series_code,
+          so.id AS option_id,
+          so.option_code,
+          so.option_title,
+          so.qualification_type,
+          so.tier,
+          so.max_grade_cap,
+          s.id AS subject_id,
+          s.name AS subject_name,
+          s.code AS syllabus_code
+        FROM student_qualification_results sqr
+        JOIN student_exam_entries see ON see.id = sqr.student_exam_entry_id
+        JOIN examination_series es ON es.id = see.examination_series_id
+        JOIN syllabus_options so ON so.id = see.syllabus_option_id
+        JOIN subjects s ON s.id = so.subject_id
+        WHERE see.student_id = $1 AND sqr.status = 'RELEASED'
+        ORDER BY es.series_date DESC, s.name ASC
+      `,
+      [studentId]
+    );
+    return res.rows;
   }
 
   async upsertTermReportRow(params: {
@@ -487,13 +576,16 @@ export class StudentAnalyticsRepository {
             SELECT DISTINCT s.id, s.name, s.code
             FROM subjects s
             INNER JOIN (
-              SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1
+              SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1 AND se.status = 'ACTIVE'
               UNION
               SELECT ta.subject_id
               FROM student_group_assignments sga
               JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+              LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
               WHERE sga.student_id = $1 AND sga.is_active = true
+                AND (se.status IS NULL OR se.status = 'ACTIVE')
             ) enr ON enr.subject_id = s.id
+            WHERE COALESCE(s.is_active, TRUE) = TRUE
             ORDER BY s.name ASC
           `,
           [studentId]

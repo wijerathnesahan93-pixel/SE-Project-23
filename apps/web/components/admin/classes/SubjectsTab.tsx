@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { BookOpen, Plus, Search, Filter, CheckCircle2, XCircle, Users, GraduationCap, Edit3, X, Eye } from 'lucide-react';
+import { BookOpen, Plus, Search, Users, GraduationCap, X, Eye } from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
 
 interface SubjectItem {
@@ -59,7 +59,7 @@ export const SubjectsTab: React.FC = () => {
 
   // Subject enrollment/detail modal
   const [detailModalData, setDetailModalData] = useState<SubjectDetailModalData | null>(null);
-  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [, setLoadingDetails] = useState(false);
 
   const loadSubjects = async () => {
     setLoading(true);
@@ -89,15 +89,15 @@ export const SubjectsTab: React.FC = () => {
       setSubjects((prev) =>
         prev.map((s) => (s.id === sbj.id ? { ...s, is_active: nextStatus } : s))
       );
-    } catch (err: any) {
-      alert(err.message || 'Failed to toggle status.');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to toggle status.');
     }
   };
 
   const handleViewDetails = async (sbj: SubjectItem) => {
     setLoadingDetails(true);
     try {
-      const res = await fetchAPI<any>(`/admin/subjects/${sbj.id}/enrollments`);
+      const res = await fetchAPI<SubjectDetailModalData>(`/admin/subjects/${sbj.id}/enrollments`);
       if (res.success && res.data) {
         setDetailModalData(res.data);
       }
@@ -118,7 +118,7 @@ export const SubjectsTab: React.FC = () => {
     setCreateError('');
 
     try {
-      const res = await fetchAPI<any>('/admin/subjects', {
+      const res = await fetchAPI<unknown>('/admin/subjects', {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
@@ -140,8 +140,8 @@ export const SubjectsTab: React.FC = () => {
       } else {
         setCreateError(res.error?.message || 'Failed to create subject.');
       }
-    } catch (err: any) {
-      setCreateError(err.message || 'Request failed.');
+    } catch (err: unknown) {
+      setCreateError(err instanceof Error ? err.message : 'Request failed.');
     } finally {
       setSaving(false);
     }
@@ -180,7 +180,7 @@ export const SubjectsTab: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs text-[#777386] mt-1">
-            Manage reusable subject records with official Cambridge syllabus codes (0580, 0610, 9709), key stages, and active status.
+            Manage reusable Cambridge &amp; academy subjects (codes, key stages, active status) and inspect rosters. Assign subjects to classes &amp; students inside the Classes, Terms &amp; Students tab.
           </p>
         </div>
 
@@ -222,7 +222,7 @@ export const SubjectsTab: React.FC = () => {
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
             className="px-3 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl text-xs font-semibold text-[#24212D] outline-none"
           >
             <option value="ALL">All Status</option>

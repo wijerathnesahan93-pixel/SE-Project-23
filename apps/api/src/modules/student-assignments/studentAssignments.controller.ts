@@ -1,10 +1,8 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
+import { studentAssignmentsService } from '../../core/composition';
 import { resolveTargetStudentId } from '../../core/studentContext';
-import {
-  StudentAssignmentsService,
-  studentAssignmentsService,
-} from './studentAssignments.service';
+import { StudentAssignmentsService } from './studentAssignments.service';
 
 /**
  * HTTP Transport Layer for Student Assignments, Submissions, Results & Subject Materials.
@@ -33,15 +31,21 @@ export class StudentAssignmentsController extends BaseController {
   public submitEssay = this.handle(async (req: Request, res: Response): Promise<void> => {
     const { studentId, fileName, fileUrl, fileSize, noteText, base64Data } = req.body;
     const targetStudentId = resolveTargetStudentId(req, studentId);
+    const uploadedFile = req.uploadedFiles?.[0];
     this.ok(
       res,
-      await this.service.submitEssay(String(req.params.id), targetStudentId, {
-        fileName,
-        fileUrl,
-        fileSize,
-        noteText,
-        base64Data,
-      })
+      await this.service.submitEssay(
+        String(req.params.id),
+        targetStudentId,
+        {
+          fileName,
+          fileUrl,
+          fileSize,
+          noteText,
+          base64Data,
+        },
+        uploadedFile
+      )
     );
   });
 

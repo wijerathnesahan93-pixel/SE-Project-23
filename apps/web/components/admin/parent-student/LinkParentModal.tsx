@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, CheckCircle2, Search, Link2, AlertCircle } from 'lucide-react';
+import { X, Search, Link2, AlertCircle } from 'lucide-react';
 import { CandidateUser } from './types';
 
 interface LinkParentModalProps {
@@ -102,8 +102,8 @@ export const LinkParentModal: React.FC<LinkParentModalProps> = ({
       });
 
       onClose();
-    } catch (err: any) {
-      setErrorText(err.message || 'Failed to create parent-student relationship link.');
+    } catch (err: unknown) {
+      setErrorText(err instanceof Error ? err.message : 'Failed to create parent-student relationship link.');
     } finally {
       setIsSubmitting(false);
     }

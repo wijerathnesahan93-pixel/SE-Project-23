@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, UserPlus, GraduationCap, BookOpen, UserCheck, Shield, Sparkles, QrCode } from 'lucide-react';
+import { X, UserPlus, GraduationCap, BookOpen, UserCheck, Shield, Sparkles } from 'lucide-react';
 import { UserRoleType, UserAccount } from './types';
 
 export interface DropdownClassOption {
@@ -35,7 +35,7 @@ interface CreateUserModalProps {
     classId?: string;
     subjectId?: string;
     linkedStudentId?: string;
-  }) => void;
+  }) => void | boolean | Promise<void | boolean>;
   classesList?: DropdownClassOption[];
   subjectsList?: DropdownSubjectOption[];
   studentsList?: DropdownStudentOption[];
@@ -105,7 +105,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       allocPrimary = 'System Administration';
     }
 
-    const ok: any = await Promise.resolve(onCreate({
+    const ok = await Promise.resolve(onCreate({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim().toLowerCase(),

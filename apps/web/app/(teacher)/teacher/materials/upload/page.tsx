@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowLeft,
-  BookOpen,
 } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
@@ -26,6 +25,30 @@ interface UploadFileItem {
   status: 'READY' | 'UPLOADING' | 'DONE';
 }
 
+interface SubjectOption {
+  id: string;
+  name: string;
+  code: string;
+}
+
+interface AcademicGroupOption {
+  id: string;
+  name: string;
+  subject_id?: string;
+}
+
+interface RawTopicOption {
+  id?: string;
+  name: string;
+  subject_id?: string;
+}
+
+interface MaterialsMetaResponse {
+  subjects?: SubjectOption[];
+  academicGroups?: AcademicGroupOption[];
+  topics?: RawTopicOption[];
+}
+
 function UploadMaterialsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -35,18 +58,18 @@ function UploadMaterialsContent() {
 
   const [teacher, setTeacher] = useState<TeacherProfile>({
     id: 'usr_teacher',
-    firstName: 'Nuwan',
-    lastName: 'Pradeep',
-    fullName: 'Nuwan Pradeep',
-    email: 'nuwan.pradeep@teacher.lpf.lk',
-    initials: 'NP',
+    firstName: 'Teacher',
+    lastName: '',
+    fullName: 'Teacher Account',
+    email: 'teacher@lpf.lk',
+    initials: 'TC',
     roleTitle: 'Teacher Account',
   });
 
   // Dropdown options
-  const [subjects, setSubjects] = useState<{ id: string; name: string; code: string }[]>([]);
-  const [academicGroups, setAcademicGroups] = useState<{ id: string; name: string }[]>([]);
-  const [rawTopics, setRawTopics] = useState<any[]>([]);
+  const [subjects, setSubjects] = useState<SubjectOption[]>([]);
+  const [academicGroups, setAcademicGroups] = useState<AcademicGroupOption[]>([]);
+  const [rawTopics, setRawTopics] = useState<RawTopicOption[]>([]);
   const [existingTopics, setExistingTopics] = useState<string[]>([]);
 
   // Form states - strictly empty clean initial data
@@ -88,7 +111,7 @@ function UploadMaterialsContent() {
 
     async function loadMeta() {
       try {
-        const res = await fetchAPI<any>('/teacher/materials/meta');
+        const res = await fetchAPI<MaterialsMetaResponse>('/teacher/materials/meta');
         if (res.success && res.data) {
           const fetchedSubjects = res.data.subjects || [];
           const fetchedGroups = res.data.academicGroups || [];
@@ -104,7 +127,7 @@ function UploadMaterialsContent() {
 
           if (res.data.topics && res.data.topics.length > 0) {
             setRawTopics(res.data.topics);
-            const topicNames = res.data.topics.map((t: any) => t.name);
+            const topicNames = res.data.topics.map((t) => t.name);
             setExistingTopics(topicNames);
             if (!topicName && topicNames.length > 0) {
               setTopicName(topicNames[0]);
@@ -126,9 +149,9 @@ function UploadMaterialsContent() {
     if (!selectedSubjectId) return;
 
     // Filter available groups for this subject
-    const filteredGroups = academicGroups.filter((g: any) => !g.subject_id || g.subject_id === selectedSubjectId);
+    const filteredGroups = academicGroups.filter((g) => !g.subject_id || g.subject_id === selectedSubjectId);
     if (filteredGroups.length > 0) {
-      const stillValid = filteredGroups.some((g: any) => g.id === selectedGroupId);
+      const stillValid = filteredGroups.some((g) => g.id === selectedGroupId);
       if (!stillValid) {
         setSelectedGroupId(filteredGroups[0].id);
       }
@@ -139,8 +162,8 @@ function UploadMaterialsContent() {
     // Filter available topics for this subject
     if (rawTopics.length > 0) {
       const filteredTopics = rawTopics
-        .filter((t: any) => !t.subject_id || t.subject_id === selectedSubjectId)
-        .map((t: any) => t.name);
+        .filter((t) => !t.subject_id || t.subject_id === selectedSubjectId)
+        .map((t) => t.name);
       setExistingTopics(filteredTopics);
       if (!isCustomTopic && filteredTopics.length > 0 && !filteredTopics.includes(topicName)) {
         setTopicName(filteredTopics[0]);
@@ -270,7 +293,7 @@ function UploadMaterialsContent() {
         files: filesWithData,
       };
 
-      const res = await fetchAPI<any>('/teacher/materials', {
+      const res = await fetchAPI<unknown>('/teacher/materials', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
@@ -283,8 +306,8 @@ function UploadMaterialsContent() {
       } else {
         setErrorMessage(res.error?.message || 'Failed to publish learning material.');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to connect to server.');
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to connect to server.');
     } finally {
       setSubmitting(false);
     }

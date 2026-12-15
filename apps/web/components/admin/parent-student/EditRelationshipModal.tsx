@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, Trash2, AlertCircle, Search, UserCheck } from 'lucide-react';
+import { X, Plus, Trash2, AlertCircle, Search } from 'lucide-react';
 import { ParentStudentRelationship, CandidateUser } from './types';
 
 interface EditRelationshipModalProps {
@@ -111,8 +111,8 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
         addStudentIds: addIds.length > 0 ? addIds : undefined,
       });
       onClose();
-    } catch (err: any) {
-      setErrorText(err.message || 'Failed to update relationship.');
+    } catch (err: unknown) {
+      setErrorText(err instanceof Error ? err.message : 'Failed to update relationship.');
     } finally {
       setIsSubmitting(false);
     }
@@ -128,8 +128,8 @@ export const EditRelationshipModal: React.FC<EditRelationshipModalProps> = ({
         unlinkStudentId: studentId,
       });
       onClose();
-    } catch (err: any) {
-      setErrorText(err.message || 'Failed to unlink student.');
+    } catch (err: unknown) {
+      setErrorText(err instanceof Error ? err.message : 'Failed to unlink student.');
     } finally {
       setIsSubmitting(false);
     }
