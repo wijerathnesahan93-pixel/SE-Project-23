@@ -99,11 +99,11 @@ async function runMigration() {
     const schemaPath = path.resolve(__dirname, 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
 
-    console.log('[2/3] Executing Master Schema DDL (35 Tables)...');
+    console.log('[2/3] Executing Master Schema DDL (47 Tables)...');
     await dbClient.query(schemaSql);
     const migrationResult = await runPendingMigrations(dbClient);
     console.log(
-      `[2/3] Master Schema executed (35 tables). Migrations applied: ${migrationResult.applied.length}, skipped: ${migrationResult.skipped.length}.`
+      `[2/3] Master Schema executed (47 tables). Migrations applied: ${migrationResult.applied.length}, skipped: ${migrationResult.skipped.length}.`
     );
 
     // Step: Seed initial data
@@ -150,11 +150,11 @@ async function runMigration() {
     `);
 
     await dbClient.query(`
-      INSERT INTO academic_groups (id, academic_level_id, custom_name)
+      INSERT INTO academic_groups (id, academic_year_id, academic_level_id, custom_name)
       VALUES 
-        ('grp_10a', 'lvl_g10', '10-A'),
-        ('grp_10b', 'lvl_g10', '10-B')
-      ON CONFLICT (academic_level_id, custom_name) DO NOTHING;
+        ('grp_10a', 'ay_2026', 'lvl_g10', '10-A'),
+        ('grp_10b', 'ay_2026', 'lvl_g10', '10-B')
+      ON CONFLICT (academic_year_id, academic_level_id, custom_name) DO NOTHING;
     `);
 
     // 4.5 Seed Core Demo Users with Argon2id Hashes
@@ -184,9 +184,9 @@ async function runMigration() {
 
     // 4.7 Assign Student to Group 10-A
     await dbClient.query(`
-      INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
-      VALUES ('sga_sahan_10a', 'usr_student_01', 'grp_10a', 'ay_2026', TRUE)
-      ON CONFLICT (student_id, academic_year_id) DO NOTHING;
+      INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active, status)
+      VALUES ('sga_sahan_10a', 'usr_student_01', 'grp_10a', 'ay_2026', TRUE, 'ACTIVE')
+      ON CONFLICT (student_id, academic_year_id) WHERE status = 'ACTIVE' AND is_active = TRUE DO NOTHING;
     `);
 
     // 4.8 Subjects
@@ -213,7 +213,7 @@ async function runMigration() {
     await dbClient.query(`
       INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
       VALUES ('ta_kamal_phy_10a', 'usr_teacher_01', 'sbj_phy_10', 'grp_10a', 'ay_2026')
-      ON CONFLICT (teacher_id, subject_id, academic_group_id, academic_year_id) DO NOTHING;
+      ON CONFLICT (academic_group_id, subject_id, academic_year_id, teacher_id) DO NOTHING;
     `);
 
     // 4.11 Topics & Subtopics

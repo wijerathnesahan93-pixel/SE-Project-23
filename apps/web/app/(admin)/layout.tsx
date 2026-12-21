@@ -13,6 +13,7 @@ import {
 import { AcademicTermProvider } from '@/context/AcademicTermContext';
 import { fetchAPI } from '@/lib/api';
 import { useAuthSession } from '@/hooks/useAuthSession';
+import { performLogout } from '@/lib/auth';
 
 const ROUTE_BREADCRUMBS: Record<string, string> = {
   '/admin': 'Admin Dashboard',
@@ -29,7 +30,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [academicPeriodText, setAcademicPeriodText] = useState<string>('2026 - Term 1');
   const [headerConfig, setHeaderConfig] = useState<AdminHeaderConfig>({});
-  const { user, logout } = useAuthSession(['ADMIN'], pathname);
+  const { user } = useAuthSession(['ADMIN'], pathname);
 
   const adminUser = useMemo<AdminUserProfile>(() => {
     if (!user) return DEFAULT_ADMIN_USER;
@@ -50,13 +51,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [pathname]);
 
   const handleLogout = useCallback(async () => {
-    try {
-      await fetchAPI('/auth/logout', { method: 'POST' });
-    } catch (err) {
-      console.warn('[AdminLayout] Remote logout failed:', err);
-    }
-    logout(true);
-  }, [logout]);
+    await performLogout('/login');
+  }, []);
 
   const defaultBreadcrumb = ROUTE_BREADCRUMBS[pathname] || 'Admin Dashboard';
 

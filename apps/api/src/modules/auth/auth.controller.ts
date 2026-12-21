@@ -42,9 +42,20 @@ export class AuthController extends BaseController {
       if (match) token = decodeURIComponent(match[1]);
     }
 
-    const result = await this.service.logout(token);
-    res.clearCookie('lpf_auth_token', { path: '/' });
-    this.ok(res, result);
+    // Always clear HttpOnly cookie with identical attributes as login, even if DB revocation fails/is slow.
+    res.clearCookie('lpf_auth_token', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+
+    try {
+      const result = await this.service.logout(token);
+      this.ok(res, result);
+    } catch {
+      this.ok(res, { message: 'Logged out successfully.' });
+    }
   });
 
   public me = this.handle(async (req: Request, res: Response): Promise<void> => {

@@ -88,42 +88,49 @@ export class StudentAnalyticsRepository {
       ),
       query(
         `
-          WITH topic_evidence AS (
+          WITH graded_subs AS (
+            SELECT
+              sub.id AS submission_id,
+              a.subject_id,
+              a.topic_id AS fallback_topic_id,
+              a.assignment_type,
+              sub.final_percentage
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+          ),
+          mcq_evidence AS (
             -- Per-question topic percentages for MCQ submissions (US-053)
             SELECT
-              COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-              a.subject_id,
-              sub.id AS submission_id,
+              COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+              gs.subject_id,
+              gs.submission_id,
               ROUND(
                 (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
                 / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
                 2
               ) AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+            FROM graded_subs gs
+            JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
             JOIN mcq_questions mq ON mq.id = msa.question_id
-            WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'MCQ'
-            GROUP BY COALESCE(mq.topic_id, a.topic_id), a.subject_id, sub.id
+            WHERE gs.assignment_type = 'MCQ'
+            GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.subject_id, gs.submission_id
+          ),
+          topic_evidence AS (
+            SELECT topic_id, subject_id, submission_id, topic_pct FROM mcq_evidence
 
             UNION ALL
 
             -- Essay/File submissions & legacy MCQ submissions without answer rows
             SELECT
-              a.topic_id,
-              a.subject_id,
-              sub.id AS submission_id,
-              sub.final_percentage AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE sub.student_id = $1
-              AND sub.status = 'GRADED'
-              AND (
-                a.assignment_type <> 'MCQ'
-                OR NOT EXISTS (
-                  SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-                )
-              )
+              gs.fallback_topic_id AS topic_id,
+              gs.subject_id,
+              gs.submission_id,
+              gs.final_percentage AS topic_pct
+            FROM graded_subs gs
+            LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+              ON me.submission_id = gs.submission_id
+            WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
           )
           SELECT
             t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
@@ -200,18 +207,23 @@ export class StudentAnalyticsRepository {
           terms.find((t: any) => t.is_current_session) ||
           null;
 
+    const monthStart = `${year}-${String(month).padStart(2, '0')}-01`;
+    const nextMonthYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const monthEnd = `${nextMonthYear}-${String(nextMonth).padStart(2, '0')}-01`;
+
     const [records, summaryRes, studentBadgeRes] = await Promise.all([
       query(
         `
           SELECT date, status, COALESCE(remarks, '') as notes,
                  EXTRACT(DAY FROM date)::int as day_number
           FROM attendance_records
-          WHERE student_id = $1 
-            AND EXTRACT(YEAR FROM date) = $2 
-            AND EXTRACT(MONTH FROM date) = $3
+          WHERE student_id = $1
+            AND date >= $2::date
+            AND date < $3::date
           ORDER BY date ASC
         `,
-        [studentId, year, month]
+        [studentId, monthStart, monthEnd]
       ),
       query(
         `
@@ -219,7 +231,7 @@ export class StudentAnalyticsRepository {
             COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
             COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
             COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
-            COUNT(*) FILTER (WHERE status = 'UNEXCUSED' OR status = 'ABSENT')::int as unexcused_count,
+            COUNT(*) FILTER (WHERE status = 'ABSENT')::int as unexcused_count,
             COUNT(*) FILTER (WHERE status = 'ABSENT')::int as absent_count,
             COUNT(*)::int as total_records
           FROM attendance_records
@@ -431,9 +443,9 @@ export class StudentAnalyticsRepository {
           es.series_code,
           so.id AS option_id,
           so.option_code,
-          so.option_title,
+          so.title AS option_title,
           so.qualification_type,
-          so.tier,
+          so.assessment_route AS tier,
           so.max_grade_cap,
           s.id AS subject_id,
           s.name AS subject_name,
@@ -510,40 +522,47 @@ export class StudentAnalyticsRepository {
       await Promise.all([
         query(
           `
-            WITH topic_evidence AS (
+            WITH graded_subs AS (
               SELECT
-                COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-                a.subject_id,
                 sub.id AS submission_id,
+                a.subject_id,
+                a.topic_id AS fallback_topic_id,
+                a.assignment_type,
+                sub.final_percentage
+              FROM submissions sub
+              JOIN assignments a ON a.id = sub.assignment_id
+              WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+            ),
+            mcq_evidence AS (
+              SELECT
+                COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+                gs.subject_id,
+                gs.submission_id,
                 ROUND(
                   (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
                   / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
                   2
                 ) AS topic_pct
-              FROM submissions sub
-              JOIN assignments a ON a.id = sub.assignment_id
-              JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+              FROM graded_subs gs
+              JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
               JOIN mcq_questions mq ON mq.id = msa.question_id
-              WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'MCQ'
-              GROUP BY COALESCE(mq.topic_id, a.topic_id), a.subject_id, sub.id
+              WHERE gs.assignment_type = 'MCQ'
+              GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.subject_id, gs.submission_id
+            ),
+            topic_evidence AS (
+              SELECT topic_id, subject_id, submission_id, topic_pct FROM mcq_evidence
 
               UNION ALL
 
               SELECT
-                a.topic_id,
-                a.subject_id,
-                sub.id AS submission_id,
-                sub.final_percentage AS topic_pct
-              FROM submissions sub
-              JOIN assignments a ON a.id = sub.assignment_id
-              WHERE sub.student_id = $1
-                AND sub.status = 'GRADED'
-                AND (
-                  a.assignment_type <> 'MCQ'
-                  OR NOT EXISTS (
-                    SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-                  )
-                )
+                gs.fallback_topic_id AS topic_id,
+                gs.subject_id,
+                gs.submission_id,
+                gs.final_percentage AS topic_pct
+              FROM graded_subs gs
+              LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+                ON me.submission_id = gs.submission_id
+              WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
             )
             SELECT
               t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
@@ -562,11 +581,12 @@ export class StudentAnalyticsRepository {
             SELECT t.id, t.name, t.start_date, t.end_date, t.status, t.is_current_session,
                    EXTRACT(YEAR FROM t.start_date)::int as year
             FROM academic_terms t
-            WHERE t.academic_group_id IN (
-              SELECT sga.academic_group_id
-              FROM student_group_assignments sga
-              WHERE sga.student_id = $1 AND sga.is_active = true
-            )
+            WHERE t.academic_group_id IS NULL
+               OR t.academic_group_id IN (
+                 SELECT sga.academic_group_id
+                 FROM student_group_assignments sga
+                 WHERE sga.student_id = $1 AND sga.is_active = true
+               )
             ORDER BY t.start_date ASC
           `,
           [studentId]

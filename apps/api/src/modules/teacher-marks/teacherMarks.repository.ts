@@ -102,46 +102,52 @@ export class TeacherMarksRepository {
   async getTopicPerformance(subjectId: string, targetGroupId: string | null) {
     const topicsRes = await query(
       `
-        WITH topic_evidence AS (
+        WITH graded_subs AS (
           SELECT
-            COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-            sub.student_id,
             sub.id AS submission_id,
+            sub.student_id,
             a.id AS assignment_id,
+            a.topic_id AS fallback_topic_id,
+            a.assignment_type,
+            sub.final_percentage
+          FROM submissions sub
+          JOIN assignments a ON a.id = sub.assignment_id
+          WHERE a.subject_id = $1
+            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+            AND sub.status = 'GRADED'
+        ),
+        mcq_evidence AS (
+          SELECT
+            COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+            gs.student_id,
+            gs.submission_id,
+            gs.assignment_id,
             ROUND(
               (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
               / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
               2
             ) AS topic_pct
-          FROM submissions sub
-          JOIN assignments a ON a.id = sub.assignment_id
-          JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+          FROM graded_subs gs
+          JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
           JOIN mcq_questions mq ON mq.id = msa.question_id
-          WHERE a.subject_id = $1
-            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-            AND sub.status = 'GRADED'
-            AND a.assignment_type = 'MCQ'
-          GROUP BY COALESCE(mq.topic_id, a.topic_id), sub.student_id, sub.id, a.id
+          WHERE gs.assignment_type = 'MCQ'
+          GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.student_id, gs.submission_id, gs.assignment_id
+        ),
+        topic_evidence AS (
+          SELECT topic_id, student_id, submission_id, assignment_id, topic_pct FROM mcq_evidence
 
           UNION ALL
 
           SELECT
-            a.topic_id,
-            sub.student_id,
-            sub.id AS submission_id,
-            a.id AS assignment_id,
-            sub.final_percentage AS topic_pct
-          FROM submissions sub
-          JOIN assignments a ON a.id = sub.assignment_id
-          WHERE a.subject_id = $1
-            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-            AND sub.status = 'GRADED'
-            AND (
-              a.assignment_type <> 'MCQ'
-              OR NOT EXISTS (
-                SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-              )
-            )
+            gs.fallback_topic_id AS topic_id,
+            gs.student_id,
+            gs.submission_id,
+            gs.assignment_id,
+            gs.final_percentage AS topic_pct
+          FROM graded_subs gs
+          LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+            ON me.submission_id = gs.submission_id
+          WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
         )
         SELECT 
           t.id as topic_id, t.name as topic_name,
@@ -169,46 +175,52 @@ export class TeacherMarksRepository {
     if (activeTopicIds.length > 0) {
       const studentsRes = await query(
         `
-          WITH topic_evidence AS (
+          WITH graded_subs AS (
             SELECT
-              COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-              sub.student_id,
               sub.id AS submission_id,
+              sub.student_id,
+              a.topic_id AS fallback_topic_id,
               a.title AS assignment_title,
+              a.assignment_type,
+              sub.final_percentage
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            WHERE a.subject_id = $1
+              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+              AND sub.status = 'GRADED'
+          ),
+          mcq_evidence AS (
+            SELECT
+              COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+              gs.student_id,
+              gs.submission_id,
+              gs.assignment_title,
               ROUND(
                 (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
                 / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
                 2
               ) AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+            FROM graded_subs gs
+            JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
             JOIN mcq_questions mq ON mq.id = msa.question_id
-            WHERE a.subject_id = $1
-              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-              AND sub.status = 'GRADED'
-              AND a.assignment_type = 'MCQ'
-            GROUP BY COALESCE(mq.topic_id, a.topic_id), sub.student_id, sub.id, a.title
+            WHERE gs.assignment_type = 'MCQ'
+            GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.student_id, gs.submission_id, gs.assignment_title
+          ),
+          topic_evidence AS (
+            SELECT topic_id, student_id, submission_id, assignment_title, topic_pct FROM mcq_evidence
 
             UNION ALL
 
             SELECT
-              a.topic_id,
-              sub.student_id,
-              sub.id AS submission_id,
-              a.title AS assignment_title,
-              sub.final_percentage AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = $1
-              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-              AND sub.status = 'GRADED'
-              AND (
-                a.assignment_type <> 'MCQ'
-                OR NOT EXISTS (
-                  SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-                )
-              )
+              gs.fallback_topic_id AS topic_id,
+              gs.student_id,
+              gs.submission_id,
+              gs.assignment_title,
+              gs.final_percentage AS topic_pct
+            FROM graded_subs gs
+            LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+              ON me.submission_id = gs.submission_id
+            WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
           )
           SELECT 
             te.topic_id, u.id,

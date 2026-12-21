@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
     last_name VARCHAR(100) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'TEACHER', 'STUDENT', 'PARENT')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    specialization_subject_id VARCHAR(36),
+    specialization_subject_id VARCHAR(36) REFERENCES subjects(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -143,7 +143,6 @@ CREATE TABLE IF NOT EXISTS academic_categories (
     description TEXT,
     sort_order INT NOT NULL DEFAULT 1,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -174,7 +173,6 @@ CREATE TABLE IF NOT EXISTS academic_groups (
     default_category_id VARCHAR(36) REFERENCES academic_categories(id) ON DELETE SET NULL,
     description TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_year_level_group UNIQUE (academic_year_id, academic_level_id, custom_name)
 );
@@ -189,7 +187,6 @@ CREATE TABLE IF NOT EXISTS student_group_assignments (
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'TRANSFERRED', 'PROMOTED', 'COMPLETED')),
     enrolled_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     left_at TIMESTAMP WITH TIME ZONE,
-    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -433,7 +430,7 @@ CREATE TABLE IF NOT EXISTS physical_exam_marks (
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     awarded_mark NUMERIC(5, 2) NOT NULL,
     max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
-    grading_scheme_id VARCHAR(36),
+    grading_scheme_id VARCHAR(36) REFERENCES grading_schemes(id) ON DELETE SET NULL,
     awarded_grade_snapshot VARCHAR(16),
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
     recorded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
@@ -566,24 +563,15 @@ CREATE TABLE IF NOT EXISTS notification_recipients (
 -- 10. Performance Indexes for Speed & Scalability
 -- ------------------------------------------------------------------------------
 
-CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
-CREATE INDEX IF NOT EXISTS idx_parent_student_parent ON parent_student_links(parent_id);
+CREATE INDEX IF NOT EXISTS idx_users_role_active ON users(role, is_active);
 CREATE INDEX IF NOT EXISTS idx_parent_student_student ON parent_student_links(student_id);
-CREATE INDEX IF NOT EXISTS idx_topics_subject ON topics(subject_id);
-CREATE INDEX IF NOT EXISTS idx_subtopics_topic ON subtopics(topic_id);
 CREATE INDEX IF NOT EXISTS idx_assignments_subject_group ON assignments(subject_id, academic_group_id);
 CREATE INDEX IF NOT EXISTS idx_mcq_questions_assignment ON mcq_questions(assignment_id);
-CREATE INDEX IF NOT EXISTS idx_submissions_assignment_student ON submissions(assignment_id, student_id);
-CREATE INDEX IF NOT EXISTS idx_mcq_answers_submission ON mcq_submission_answers(submission_id);
-CREATE INDEX IF NOT EXISTS idx_physical_marks_term_student ON physical_exam_marks(academic_term_id, student_id);
-CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON attendance_records(student_id, date);
 CREATE INDEX IF NOT EXISTS idx_attendance_status_date ON attendance_records(status, date);
 CREATE INDEX IF NOT EXISTS idx_academic_groups_stage ON academic_groups(cambridge_stage);
 CREATE INDEX IF NOT EXISTS idx_academic_groups_created ON academic_groups(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_teacher_assignments_group_subj ON teacher_assignments(academic_group_id, subject_id);
 CREATE INDEX IF NOT EXISTS idx_teacher_assignments_teacher ON teacher_assignments(teacher_id);
 CREATE INDEX IF NOT EXISTS idx_subjects_key_stage ON subjects(key_stage);
-CREATE INDEX IF NOT EXISTS idx_ai_messages_conversation ON ai_chat_messages(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_ai_messages_conv_created ON ai_chat_messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_conversations_student_updated ON ai_chat_conversations(student_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notif_recipients_user ON notification_recipients(user_id, is_read);
@@ -594,6 +582,7 @@ CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_academic_levels_category ON academic_levels(category_id);
 CREATE INDEX IF NOT EXISTS idx_student_group_assignments_group_active ON student_group_assignments(academic_group_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_student_group_assignments_student ON student_group_assignments(student_id);
 CREATE INDEX IF NOT EXISTS idx_subject_enrollments_subject_status ON subject_enrollments(subject_id, status);
 CREATE INDEX IF NOT EXISTS idx_subject_enrollments_student_status ON subject_enrollments(student_id, status);
 CREATE INDEX IF NOT EXISTS idx_teacher_assignments_subject ON teacher_assignments(subject_id);
@@ -603,25 +592,36 @@ CREATE INDEX IF NOT EXISTS idx_learning_material_files_material ON learning_mate
 CREATE INDEX IF NOT EXISTS idx_assignments_created_by ON assignments(created_by);
 CREATE INDEX IF NOT EXISTS idx_assignments_topic ON assignments(topic_id);
 CREATE INDEX IF NOT EXISTS idx_assignments_term ON assignments(academic_term_id);
+CREATE INDEX IF NOT EXISTS idx_assignments_academic_group ON assignments(academic_group_id);
 CREATE INDEX IF NOT EXISTS idx_assignments_published_group_deadline ON assignments(is_published, academic_group_id, deadline);
 CREATE INDEX IF NOT EXISTS idx_mcq_questions_topic ON mcq_questions(topic_id);
+CREATE INDEX IF NOT EXISTS idx_mcq_answers_question ON mcq_submission_answers(question_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_student_status ON submissions(student_id, status);
 CREATE INDEX IF NOT EXISTS idx_submission_files_version ON submission_files(submission_version_id);
 CREATE INDEX IF NOT EXISTS idx_physical_marks_student ON physical_exam_marks(student_id);
+CREATE INDEX IF NOT EXISTS idx_physical_marks_subject ON physical_exam_marks(subject_id);
+CREATE INDEX IF NOT EXISTS idx_physical_marks_year ON physical_exam_marks(academic_year_id);
+CREATE INDEX IF NOT EXISTS idx_physical_marks_recorded_by ON physical_exam_marks(recorded_by);
 CREATE INDEX IF NOT EXISTS idx_physical_marks_group_term_subject ON physical_exam_marks(academic_group_id, academic_term_id, subject_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_records_date ON attendance_records(date);
+CREATE INDEX IF NOT EXISTS idx_attendance_records_group ON attendance_records(academic_group_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_records_recorded_at ON attendance_records(recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_attendance_mappings_student_active ON attendance_student_mappings(student_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_attendance_mappings_upper_rfid ON attendance_student_mappings(UPPER(rfid_card_uid));
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON audit_logs(user_id);
+CREATE INDEX IF NOT EXISTS idx_term_reports_group ON term_reports(academic_group_id);
+CREATE INDEX IF NOT EXISTS idx_term_reports_term ON term_reports(academic_term_id);
+CREATE INDEX IF NOT EXISTS idx_term_reports_year ON term_reports(academic_year_id);
 CREATE INDEX IF NOT EXISTS idx_student_group_active ON student_group_assignments(student_id, is_active) INCLUDE (academic_group_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_student_year_active_group ON student_group_assignments(student_id, academic_year_id) WHERE status = 'ACTIVE' AND is_active = TRUE;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_year_institutional_term ON academic_terms(academic_year_id, LOWER(TRIM(name))) WHERE academic_group_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_academic_groups_year ON academic_groups(academic_year_id);
+CREATE INDEX IF NOT EXISTS idx_academic_groups_level ON academic_groups(academic_level_id);
+CREATE INDEX IF NOT EXISTS idx_academic_groups_default_category ON academic_groups(default_category_id);
 CREATE INDEX IF NOT EXISTS idx_subject_enrollments_group ON subject_enrollments(academic_group_id, status);
 CREATE INDEX IF NOT EXISTS idx_subject_enrollments_class_enr ON subject_enrollments(class_enrollment_id);
 CREATE INDEX IF NOT EXISTS idx_class_subjects_group ON class_subjects(academic_group_id, is_active);
-CREATE INDEX IF NOT EXISTS idx_examinations_term_group ON examinations(academic_term_id, academic_group_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_subject_student_mark ON physical_exam_marks(examination_id, subject_id, student_id) WHERE examination_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_legacy_term_subject_student_mark ON physical_exam_marks(academic_term_id, subject_id, student_id) WHERE examination_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_student_promotions_years ON student_promotions(from_academic_year_id, to_academic_year_id);
@@ -779,8 +779,7 @@ CREATE TABLE IF NOT EXISTS student_qualification_results (
 );
 
 CREATE INDEX IF NOT EXISTS idx_syllabus_options_subject ON syllabus_options(subject_id, is_active);
-CREATE INDEX IF NOT EXISTS idx_assessment_components_option ON assessment_components(syllabus_option_id);
-CREATE INDEX IF NOT EXISTS idx_grade_thresholds_lookup ON grade_thresholds(examination_series_id, syllabus_option_id, scope_key);
-CREATE INDEX IF NOT EXISTS idx_student_exam_entries_student ON student_exam_entries(student_id, examination_series_id);
-CREATE INDEX IF NOT EXISTS idx_student_comp_results_entry ON student_component_results(student_exam_entry_id);
+CREATE INDEX IF NOT EXISTS idx_student_comp_results_component ON student_component_results(component_id);
+CREATE INDEX IF NOT EXISTS idx_student_exam_entries_series ON student_exam_entries(examination_series_id);
+CREATE INDEX IF NOT EXISTS idx_student_exam_entries_option ON student_exam_entries(syllabus_option_id);
 CREATE INDEX IF NOT EXISTS idx_student_qual_results_status ON student_qualification_results(status);

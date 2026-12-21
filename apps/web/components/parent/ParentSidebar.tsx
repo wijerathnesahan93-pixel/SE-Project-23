@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useInstitute } from '@/context/InstituteContext';
-import { AuthUser, clearAuthSession, getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser, performLogout } from '@/lib/auth';
 
 interface ParentSidebarProps {
   mobileOpen?: boolean;
@@ -42,8 +42,7 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
   }, [institute.logoUrl]);
 
   const handleLogout = () => {
-    clearAuthSession();
-    router.push('/login');
+    void performLogout('/login');
   };
 
   const navItems = [
