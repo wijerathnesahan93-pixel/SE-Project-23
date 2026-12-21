@@ -184,6 +184,9 @@ export async function fetchAPI<T>(
     }
     if (endpoint.includes('academic-terms') || endpoint.includes('academic-years') || endpoint.includes('classes')) {
       invalidateApiCache('auth/current-term');
+      invalidateApiCache('admin/academic-calendar');
+      invalidateApiCache('admin/classes');
+      invalidateApiCache('admin/dashboard-overview');
     }
     if (endpoint.includes('institute-profile')) {
       invalidateApiCache('auth/institute');

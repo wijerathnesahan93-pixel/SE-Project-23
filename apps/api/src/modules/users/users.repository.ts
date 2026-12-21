@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { ConflictError } from '../../core/AppError';
 import { query, withTransaction } from '../../db/index';
 import { generateId } from '../../lib/id';
 
@@ -193,25 +194,38 @@ export class UsersRepository {
           `SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`
         );
         const yearId = yrRes.rows[0]?.id || 'ay_2026';
+        const sgaId = `sga_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
         await client.query(
-          `INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
-           VALUES ($1, $2, $3, $4, TRUE)
-           ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true;`,
-          [
-            `sga_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-            params.userId,
-            params.classId,
-            yearId,
-          ]
+          `UPDATE student_group_assignments
+           SET is_active = FALSE, status = 'TRANSFERRED', left_at = CURRENT_TIMESTAMP
+           WHERE student_id = $1 AND academic_year_id = $2 AND is_active = TRUE AND academic_group_id <> $3`,
+          [params.userId, yearId, params.classId]
         );
 
-        await client.query(
-          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
-           FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
-           ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
+        const existingSga = await client.query(
+          `SELECT id FROM student_group_assignments
+           WHERE student_id = $1 AND academic_year_id = $2 AND academic_group_id = $3 AND is_active = TRUE
+           LIMIT 1`,
           [params.userId, yearId, params.classId]
+        );
+
+        const effectiveSgaId = existingSga.rows[0]?.id || sgaId;
+        if (!existingSga.rows[0]) {
+          await client.query(
+            `INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active, status, enrolled_at)
+             VALUES ($1, $2, $3, $4, TRUE, 'ACTIVE', CURRENT_TIMESTAMP)`,
+            [effectiveSgaId, params.userId, params.classId, yearId]
+          );
+        }
+
+        await client.query(
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, class_enrollment_id, academic_group_id)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2, $4, $3
+           FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3 AND academic_year_id = $2) s
+           ON CONFLICT (student_id, subject_id, academic_year_id)
+           DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL, class_enrollment_id = EXCLUDED.class_enrollment_id, academic_group_id = EXCLUDED.academic_group_id`,
+          [params.userId, yearId, params.classId, effectiveSgaId]
         );
       } else if (params.role === 'PARENT' && params.linkedStudentId) {
         await client.query(
@@ -323,6 +337,22 @@ export class UsersRepository {
 
   async deleteUserWithAudit(id: string, email: string, actorUserId: string) {
     await withTransaction(async (client) => {
+      const recordCheck = await client.query(
+        `SELECT
+           EXISTS(SELECT 1 FROM assignments WHERE created_by = $1) AS has_assignments,
+           EXISTS(SELECT 1 FROM submissions WHERE student_id = $1) AS has_submissions,
+           EXISTS(SELECT 1 FROM physical_exam_marks WHERE student_id = $1 OR recorded_by = $1) AS has_marks,
+           EXISTS(SELECT 1 FROM term_reports WHERE student_id = $1) AS has_reports`,
+        [id]
+      );
+      const flags = recordCheck.rows[0];
+      if (flags?.has_assignments || flags?.has_submissions || flags?.has_marks || flags?.has_reports) {
+        throw new ConflictError(
+          'Cannot permanently delete a user with existing academic records, submissions, marks, or reports. Deactivate the account instead to preserve historical integrity.',
+          'USER_HAS_ACADEMIC_RECORDS'
+        );
+      }
+
       await client.query(`DELETE FROM users WHERE id = $1`, [id]);
       await client.query(
         `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)

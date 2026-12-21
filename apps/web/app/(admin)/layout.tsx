@@ -17,7 +17,8 @@ import { useAuthSession } from '@/hooks/useAuthSession';
 const ROUTE_BREADCRUMBS: Record<string, string> = {
   '/admin': 'Admin Dashboard',
   '/admin/users': 'User Management',
-  '/admin/classes': 'Classes, Terms and Enrolments',
+  '/admin/classes': 'Classes & Enrolments',
+  '/admin/academic-calendar': 'Academic Calendar & Promotions',
   '/admin/parent-student': 'Parent-Student Linking',
   '/admin/attendance': 'Class Attendance',
   '/admin/institute-profile': 'Institute Profile',
@@ -83,6 +84,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px] w-full max-w-full">
             <AdminHeader
+              key="admin-header"
               user={adminUser}
               breadcrumbCurrent={headerConfig.breadcrumbCurrent ?? defaultBreadcrumb}
               academicPeriodText={academicPeriodText}
@@ -91,7 +93,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               onSearchChange={headerConfig.onSearchChange}
             />
 
-            {children}
+            <div key="admin-content" className="contents">
+              {children}
+            </div>
           </div>
         </div>
       </AdminLayoutContext.Provider>

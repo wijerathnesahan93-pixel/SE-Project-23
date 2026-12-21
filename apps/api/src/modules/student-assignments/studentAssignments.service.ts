@@ -558,12 +558,16 @@ export class StudentAssignmentsService {
     }
 
     const { row, mcqRows } = data;
-    await this.assertStudentAccessToAssignment(
-      studentId,
-      row.subject_id,
-      row.academic_group_id,
-      'You do not have access to this assignment result.'
-    );
+    // Allow read-only access to historical results for assignments the student actually submitted
+    // even after a mid-year class transfer or subject withdrawal.
+    if (!row.submission_id) {
+      await this.assertStudentAccessToAssignment(
+        studentId,
+        row.subject_id,
+        row.academic_group_id,
+        'You do not have access to this assignment result.'
+      );
+    }
     const percentage = row.final_percentage !== null ? parseFloat(row.final_percentage) : 0;
     const tier = getDiagnosticTier(percentage, 'long');
 

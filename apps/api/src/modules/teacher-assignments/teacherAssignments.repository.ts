@@ -17,12 +17,15 @@ export class TeacherAssignmentsRepository {
           JOIN subjects s ON a.subject_id = s.id
           JOIN academic_groups g ON a.academic_group_id = g.id
           JOIN topics t ON a.topic_id = t.id
-          JOIN teacher_assignments ta
-            ON ta.subject_id = a.subject_id
-           AND ta.academic_group_id = a.academic_group_id
-           AND ta.teacher_id = $1
-          WHERE a.created_by = $1
-            AND COALESCE(s.is_active, TRUE) = TRUE
+          LEFT JOIN academic_terms tm ON tm.id = a.academic_term_id
+          WHERE COALESCE(s.is_active, TRUE) = TRUE
+            AND EXISTS (
+              SELECT 1 FROM teacher_assignments ta
+              WHERE ta.subject_id = a.subject_id
+                AND ta.academic_group_id = a.academic_group_id
+                AND ta.teacher_id = $1
+                AND (tm.academic_year_id IS NULL OR ta.academic_year_id = tm.academic_year_id)
+            )
           ORDER BY a.created_at DESC
         `,
         [teacherId]
@@ -30,7 +33,7 @@ export class TeacherAssignmentsRepository {
       query(`
         SELECT academic_group_id, count(student_id)::int as count
         FROM student_group_assignments
-        WHERE is_active = true
+        WHERE is_active = true AND status = 'ACTIVE'
         GROUP BY academic_group_id
       `),
       query(
@@ -41,7 +44,14 @@ export class TeacherAssignmentsRepository {
             count(CASE WHEN sub.status = 'GRADED' THEN 1 END)::int as graded_subs
           FROM submissions sub
           JOIN assignments a ON a.id = sub.assignment_id
-          WHERE a.created_by = $1
+          LEFT JOIN academic_terms tm ON tm.id = a.academic_term_id
+          WHERE EXISTS (
+            SELECT 1 FROM teacher_assignments ta
+            WHERE ta.subject_id = a.subject_id
+              AND ta.academic_group_id = a.academic_group_id
+              AND ta.teacher_id = $1
+              AND (tm.academic_year_id IS NULL OR ta.academic_year_id = tm.academic_year_id)
+          )
           GROUP BY sub.assignment_id
         `,
         [teacherId]
@@ -56,14 +66,17 @@ export class TeacherAssignmentsRepository {
   }
 
   async findCurrentTermIdForGroup(academicGroupId: string): Promise<string | null> {
+    // Phase 1: Prefer canonical institutional current term for the active academic year,
+    // falling back to a group-scoped current term if any legacy row still exists.
     const termRes = await query(
       `
-        SELECT id
-        FROM academic_terms
-        WHERE academic_group_id = $1
-          AND is_current_session = true
-          AND COALESCE(status, 'in-progress') = 'in-progress'
-        ORDER BY start_date DESC, created_at DESC
+        SELECT t.id
+        FROM academic_terms t
+        JOIN academic_years y ON y.id = t.academic_year_id
+        WHERE (t.academic_group_id IS NULL OR t.academic_group_id = $1)
+          AND t.is_current_session = true
+          AND COALESCE(t.status, 'in-progress') = 'in-progress'
+        ORDER BY y.is_active DESC, (t.academic_group_id IS NULL) DESC, t.start_date DESC, t.created_at DESC
         LIMIT 1
       `,
       [academicGroupId]
@@ -227,10 +240,28 @@ export class TeacherAssignmentsRepository {
   async isTeacherAssignedTo(
     teacherId: string,
     subjectId: string,
-    academicGroupId: string
+    academicGroupId: string,
+    academicYearId?: string
   ): Promise<boolean> {
+    if (academicYearId) {
+      const res = await query(
+        `SELECT 1 FROM teacher_assignments
+         WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 AND academic_year_id = $4
+         LIMIT 1`,
+        [teacherId, subjectId, academicGroupId, academicYearId]
+      );
+      return res.rows.length > 0;
+    }
+
     const res = await query(
-      'SELECT 1 FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 LIMIT 1',
+      `SELECT 1
+       FROM teacher_assignments ta
+       JOIN academic_years ay ON ay.id = ta.academic_year_id
+       WHERE ta.teacher_id = $1
+         AND ta.subject_id = $2
+         AND ta.academic_group_id = $3
+         AND ay.is_active = TRUE
+       LIMIT 1`,
       [teacherId, subjectId, academicGroupId]
     );
     return res.rows.length > 0;

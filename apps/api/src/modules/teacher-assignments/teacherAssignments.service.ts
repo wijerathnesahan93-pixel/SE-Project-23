@@ -253,6 +253,7 @@ export class TeacherAssignmentsService {
       title,
       subjectId,
       academicGroupId,
+      academicTermId,
       topicId,
       topicName,
       instructions,
@@ -283,10 +284,12 @@ export class TeacherAssignmentsService {
       }
     }
 
-    const termId = await this.repository.findCurrentTermIdForGroup(academicGroupId);
+    const termId =
+      (typeof academicTermId === 'string' && academicTermId.trim()) ||
+      (await this.repository.findCurrentTermIdForGroup(academicGroupId));
     if (!termId) {
       throw new AppError(
-        'No current in-progress term is selected for this class. Ask an administrator to choose the ongoing term in Class Terms.',
+        'No current in-progress institutional term is selected. Ask an administrator to activate the ongoing term.',
         409,
         'ACADEMIC_TERM_REQUIRED'
       );

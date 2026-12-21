@@ -101,6 +101,11 @@ export default function TeacherPhysicalMarksPage() {
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'ALL' | 'MARKED' | 'PENDING'>('ALL');
+  const [examinations, setExaminations] = useState<Array<{ id: string; title: string; exam_type: string; max_mark: number | string }>>([]);
+  const [selectedExaminationId, setSelectedExaminationId] = useState('');
+  const [newExamTitle, setNewExamTitle] = useState('');
+  const [newExamType, setNewExamType] = useState<'MONTHLY_TEST' | 'MID_TERM' | 'END_TERM' | 'MOCK_EXAM' | 'PRACTICAL' | 'OTHER'>('MID_TERM');
+  const [creatingExam, setCreatingExam] = useState(false);
 
   // Real Student Data
   const [students, setStudents] = useState<StudentMarkRow[]>([]);
@@ -109,6 +114,67 @@ export default function TeacherPhysicalMarksPage() {
   // Marks Editing State: Map of studentId -> string value
   const [marksState, setMarksState] = useState<Record<string, string>>({});
   const [initialMarksState, setInitialMarksState] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!selectedYearId || !selectedTermId || !selectedGroupId) {
+      setExaminations([]);
+      setSelectedExaminationId('');
+      return;
+    }
+    const qs = new URLSearchParams({
+      academicYearId: selectedYearId,
+      academicTermId: selectedTermId,
+      academicGroupId: selectedGroupId,
+    });
+    fetchAPI<{ examinations: Array<{ id: string; title: string; exam_type: string; max_mark: number | string }> }>(
+      `/teacher/examinations?${qs.toString()}`
+    )
+      .then((res) => {
+        if (res.success && Array.isArray(res.data?.examinations)) {
+          setExaminations(res.data.examinations);
+          if (res.data.examinations.length > 0) {
+            setSelectedExaminationId((prev) =>
+              res.data!.examinations.some((ex) => ex.id === prev) ? prev : res.data!.examinations[0].id
+            );
+          } else {
+            setSelectedExaminationId('');
+          }
+        }
+      })
+      .catch(() => {});
+  }, [selectedYearId, selectedTermId, selectedGroupId]);
+
+  const handleCreateExam = async () => {
+    if (!newExamTitle.trim() || !selectedYearId || !selectedTermId || !selectedGroupId) return;
+    setCreatingExam(true);
+    try {
+      const res = await fetchAPI<{ examination: { id: string; title: string; exam_type: string; max_mark: number | string } }>(
+        '/teacher/examinations',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            academicYearId: selectedYearId,
+            academicTermId: selectedTermId,
+            academicGroupId: selectedGroupId,
+            title: newExamTitle.trim(),
+            examType: newExamType,
+            maxMark: maxExamMark,
+          }),
+        }
+      );
+      if (res.success && res.data?.examination) {
+        const created = res.data.examination;
+        setExaminations((prev) => [...prev, created]);
+        setSelectedExaminationId(created.id);
+        setNewExamTitle('');
+        showToast(`Created examination "${created.title}".`);
+      } else {
+        showToast(res.error?.message || 'Failed to create examination.', 'error');
+      }
+    } finally {
+      setCreatingExam(false);
+    }
+  };
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -279,6 +345,7 @@ export default function TeacherPhysicalMarksPage() {
           academicTermId: selectedTermId,
           academicGroupId: selectedGroupId,
           subjectId: selectedSubjectId,
+          examinationId: selectedExaminationId || null,
           maxMark: maxExamMark,
           marks: marksToSubmit,
         }),
@@ -551,6 +618,57 @@ export default function TeacherPhysicalMarksPage() {
                 </div>
               </div>
             )}
+
+            {/* Examination Picker (Multi-Exam per Term) */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <select
+                  value={selectedExaminationId}
+                  onChange={(e) => setSelectedExaminationId(e.target.value)}
+                  className="h-10 px-3.5 pr-8 rounded-xl bg-[#F8F9FC] border border-[#EAE7F0] text-xs font-semibold text-[#1E1B4B] focus:outline-none focus:border-[#7655C9] focus:bg-white appearance-none transition-colors cursor-pointer max-w-[240px] truncate"
+                >
+                  <option value="">Exam: End-of-Term (Default)</option>
+                  {examinations.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title} ({ex.exam_type})
+                    </option>
+                  ))}
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-[#64748B]">
+                  <ChevronRight size={13} className="rotate-90" />
+                </div>
+              </div>
+              <input
+                type="text"
+                placeholder="New exam title…"
+                value={newExamTitle}
+                onChange={(e) => setNewExamTitle(e.target.value)}
+                className="h-10 px-3 rounded-xl bg-[#F8F9FC] border border-[#EAE7F0] text-xs text-[#1E1B4B] focus:outline-none focus:border-[#7655C9] focus:bg-white w-40"
+              />
+              <select
+                value={newExamType}
+                onChange={(e) =>
+                  setNewExamType(
+                    e.target.value as 'MONTHLY_TEST' | 'MID_TERM' | 'END_TERM' | 'MOCK_EXAM' | 'PRACTICAL' | 'OTHER'
+                  )
+                }
+                className="h-10 px-2.5 rounded-xl bg-[#F8F9FC] border border-[#EAE7F0] text-xs font-semibold text-[#1E1B4B]"
+              >
+                <option value="MONTHLY_TEST">Monthly</option>
+                <option value="MID_TERM">Mid-Term</option>
+                <option value="END_TERM">End-Term</option>
+                <option value="MOCK_EXAM">Mock</option>
+                <option value="PRACTICAL">Practical</option>
+              </select>
+              <button
+                type="button"
+                disabled={creatingExam || !newExamTitle.trim()}
+                onClick={() => void handleCreateExam()}
+                className="h-10 px-3 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-bold hover:bg-[#E7DFF8] disabled:opacity-50"
+              >
+                + Exam
+              </button>
+            </div>
 
             {/* Status Filter */}
             <div className="relative">

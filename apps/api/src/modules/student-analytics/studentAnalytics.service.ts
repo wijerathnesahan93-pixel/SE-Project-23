@@ -932,4 +932,108 @@ export class StudentAnalyticsService {
       cambridgeQualificationResults,
     };
   }
+
+  async getAnnualReport(studentId: string, _requestedYearId?: string) {
+    if (!studentId) {
+      throw new UnauthorizedError();
+    }
+
+    const { stUser, terms } = await this.repository.fetchStudentProfileAndTerms(studentId);
+    const termList = terms as TermMetaRow[];
+    const termReports = await Promise.all(
+      termList.map((t) => this.getReports(studentId, t.id))
+    );
+
+    const subjectAccumulator = new Map<
+      string,
+      {
+        subjectId: string;
+        subjectName: string;
+        subjectCode: string;
+        termScores: Array<{ termId: string; termName: string; mark: number | null; grade: string }>;
+        marks: number[];
+      }
+    >();
+
+    let totalAttendancePresent = 0;
+    let totalAttendanceDays = 0;
+
+    termReports.forEach((rep, idx) => {
+      const termMeta = termList[idx];
+      const subjects = (rep.subjects || []) as ReportSubjectBreakdownItem[];
+      for (const s of subjects) {
+        const subjId = String(s.id || s.code || s.name);
+        if (!subjectAccumulator.has(subjId)) {
+          subjectAccumulator.set(subjId, {
+            subjectId: subjId,
+            subjectName: s.name || 'Subject',
+            subjectCode: s.code || '',
+            termScores: [],
+            marks: [],
+          });
+        }
+        const bucket = subjectAccumulator.get(subjId)!;
+        const composite = s.compositeTotal !== null && s.compositeTotal !== undefined ? Number(s.compositeTotal) : null;
+        bucket.termScores.push({
+          termId: termMeta.id,
+          termName: termMeta.name,
+          mark: composite,
+          grade: s.grade || 'PENDING',
+        });
+        if (composite !== null && Number.isFinite(composite)) {
+          bucket.marks.push(composite);
+        }
+      }
+
+      if (rep.summary?.attendancePresent !== undefined && rep.summary?.attendanceTotal !== undefined) {
+        totalAttendancePresent += Number(rep.summary.attendancePresent) || 0;
+        totalAttendanceDays += Number(rep.summary.attendanceTotal) || 0;
+      }
+    });
+
+    const subjects = Array.from(subjectAccumulator.values()).map((entry) => {
+      const annualAverage =
+        entry.marks.length > 0
+          ? Math.round((entry.marks.reduce((a, b) => a + b, 0) / entry.marks.length) * 10) / 10
+          : null;
+      return {
+        subjectId: entry.subjectId,
+        subjectName: entry.subjectName,
+        subjectCode: entry.subjectCode,
+        termScores: entry.termScores,
+        annualAverage,
+      };
+    });
+
+    const overallMarks = subjects
+      .map((s) => s.annualAverage)
+      .filter((v): v is number => v !== null && Number.isFinite(v));
+    const overallAnnualAverage =
+      overallMarks.length > 0
+        ? Math.round((overallMarks.reduce((a, b) => a + b, 0) / overallMarks.length) * 10) / 10
+        : null;
+
+    return {
+      student: stUser
+        ? {
+            id: stUser.id,
+            fullName: `${stUser.first_name || 'Student'} ${stUser.last_name || ''}`.trim(),
+            studentCode: formatStudentCode(stUser.id),
+            className: stUser.class_name,
+            levelName: stUser.level_name,
+          }
+        : null,
+      terms: termList.map((t) => ({ id: t.id, name: t.name, startDate: t.start_date, endDate: t.end_date })),
+      subjects,
+      summary: {
+        overallAnnualAverage,
+        termsIncluded: termList.length,
+        attendanceRate:
+          totalAttendanceDays > 0
+            ? Math.round((totalAttendancePresent / totalAttendanceDays) * 1000) / 10
+            : null,
+      },
+      generatedAt: new Date().toISOString(),
+    };
+  }
 }

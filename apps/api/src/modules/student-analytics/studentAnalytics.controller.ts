@@ -63,6 +63,12 @@ export class StudentAnalyticsController extends BaseController {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
     this.ok(res, await this.service.getPerformance(studentId));
   });
+
+  public getAnnualReport = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+    const yearId = req.query.yearId ? String(req.query.yearId) : undefined;
+    this.ok(res, await this.service.getAnnualReport(studentId, yearId));
+  });
 }
 
 export const studentAnalyticsController = new StudentAnalyticsController(

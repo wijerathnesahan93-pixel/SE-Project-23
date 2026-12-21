@@ -1,10 +1,14 @@
 import crypto from 'node:crypto';
+import { ConflictError } from '../../core/AppError';
 import { hashPassword } from '../../lib/passwordHash';
 import { query, withTransaction } from '../../db/index';
 
 export class AcademicsClassesRepository {
   async listClassesWithDetails() {
-    const groupsRes = await query(`
+    const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
+
+    const groupsRes = await query(
+      `
       SELECT 
         g.id, g.custom_name as name,
         COALESCE(g.class_code, 'LPF-CLS-' || SUBSTRING(g.id, 5, 2)) as class_code,
@@ -13,11 +17,15 @@ export class AcademicsClassesRepository {
         COALESCE(g.cambridge_stage, 'ADVANCED') as cambridge_stage,
         COALESCE(g.year_group, 'Year 12') as year_group,
         COALESCE(g.badge_color, 'purple') as badge_color,
+        g.academic_year_id,
         g.created_at
       FROM academic_groups g
       LEFT JOIN academic_levels l ON l.id = g.academic_level_id
+      WHERE g.academic_year_id = $1 OR g.academic_year_id IS NULL
       ORDER BY g.created_at ASC
-    `);
+    `,
+      [yearId]
+    );
 
     const groups = groupsRes.rows;
     const groupIds = groups.map((g) => g.id);
@@ -26,22 +34,20 @@ export class AcademicsClassesRepository {
       return { groups, terms: [], students: [], subjects: [], studentSubjects: [] };
     }
 
-    const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
-
     const [termsRes, studentsRes, subjectsRes, studentSubjectsRes] = await Promise.all([
       query(
         `SELECT 
-          id, academic_group_id, name as term_name,
-          COALESCE(cycle_code, 'Cycle Code: Term ' || ROW_NUMBER() OVER(PARTITION BY academic_group_id ORDER BY start_date ASC)) as cycle_code,
+          id, academic_year_id, name as term_name,
+          COALESCE(cycle_code, 'Cycle Code: Term ' || ROW_NUMBER() OVER(ORDER BY start_date ASC)) as cycle_code,
           TO_CHAR(start_date, 'DD Mon YYYY') || ' - ' || TO_CHAR(end_date, 'DD Mon YYYY') as date_range,
           COALESCE(date_note, 'Term Opening to Vacation') as date_note,
           COALESCE(status, 'in-progress') as status,
           COALESCE(is_current_session, false) as is_current_session,
-          ROW_NUMBER() OVER(PARTITION BY academic_group_id ORDER BY start_date ASC) as term_number
+          ROW_NUMBER() OVER(ORDER BY start_date ASC) as term_number
         FROM academic_terms
-        WHERE academic_group_id = ANY($1)
+        WHERE academic_year_id = $1 AND academic_group_id IS NULL
         ORDER BY start_date ASC`,
-        [groupIds]
+        [yearId]
       ),
       query(
         `SELECT 
@@ -51,9 +57,12 @@ export class AcademicsClassesRepository {
         FROM student_group_assignments sga
         JOIN users u ON u.id = sga.student_id AND u.is_active = true
         LEFT JOIN attendance_student_mappings m ON m.student_id = u.id AND m.is_active = true
-        WHERE sga.academic_group_id = ANY($1) AND sga.is_active = true
+        WHERE sga.academic_group_id = ANY($1)
+          AND sga.academic_year_id = $2
+          AND sga.is_active = true
+          AND sga.status = 'ACTIVE'
         ORDER BY sga.created_at DESC`,
-        [groupIds]
+        [groupIds, yearId]
       ),
       query(
         `SELECT 
@@ -65,14 +74,18 @@ export class AcademicsClassesRepository {
         JOIN subjects s ON s.id = ta.subject_id
         LEFT JOIN users u ON u.id = ta.teacher_id
         WHERE ta.academic_group_id = ANY($1)
+          AND ta.academic_year_id = $2
         ORDER BY s.name ASC`,
-        [groupIds]
+        [groupIds, yearId]
       ),
       query(
         `SELECT DISTINCT sga.academic_group_id, se.student_id, se.subject_id
          FROM subject_enrollments se
          JOIN student_group_assignments sga
-           ON sga.student_id = se.student_id AND sga.is_active = true
+           ON sga.student_id = se.student_id
+          AND sga.academic_year_id = $2
+          AND sga.is_active = true
+          AND sga.status = 'ACTIVE'
          JOIN teacher_assignments ta
            ON ta.academic_group_id = sga.academic_group_id
           AND ta.subject_id = se.subject_id
@@ -84,9 +97,16 @@ export class AcademicsClassesRepository {
       ),
     ]);
 
+    const expandedTerms = groupIds.flatMap((groupId) =>
+      termsRes.rows.map((t) => ({
+        ...t,
+        academic_group_id: groupId,
+      }))
+    );
+
     return {
       groups,
-      terms: termsRes.rows,
+      terms: expandedTerms,
       students: studentsRes.rows,
       subjects: subjectsRes.rows,
       studentSubjects: studentSubjectsRes.rows,
@@ -135,11 +155,17 @@ export class AcademicsClassesRepository {
       nextIdx = (countRes.rows[0]?.count || 0) + 1;
       badgeColor = badgeColors[(nextIdx - 1) % badgeColors.length] || 'purple';
 
+      const yrResForGroup = await client.query(
+        `SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`
+      );
+      const yearId = yrResForGroup.rows[0]?.id || 'ay_2026';
+
       await client.query(
-        `INSERT INTO academic_groups (id, academic_level_id, default_category_id, custom_name, class_code, stream, badge_color, cambridge_stage, year_group)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO academic_groups (id, academic_year_id, academic_level_id, default_category_id, custom_name, class_code, stream, badge_color, cambridge_stage, year_group)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           params.groupId,
+          yearId,
           levelId,
           defaultCategoryId,
           params.name,
@@ -152,21 +178,29 @@ export class AcademicsClassesRepository {
       );
 
       if (Array.isArray(params.selectedSubjectIds) && params.selectedSubjectIds.length > 0) {
-        const yrRes = await client.query(
-          `SELECT id FROM academic_years WHERE is_active = true ORDER BY created_at DESC LIMIT 1`
-        );
-        const yearId = yrRes.rows[0]?.id || 'ay_2026';
-
         const sInfo = await client.query(
           `SELECT id, name, code, key_stage, exam_board, pathway FROM subjects WHERE id = ANY($1)`,
           [params.selectedSubjectIds]
         );
 
-        const assignValues: any[] = [];
-        const assignClauses = sInfo.rows.map((s, idx) => {
+        for (const s of sInfo.rows) {
+          const csRes = await client.query(
+            `INSERT INTO class_subjects (id, academic_group_id, subject_id, is_elective, is_active)
+             VALUES ($1, $2, $3, FALSE, TRUE)
+             ON CONFLICT (academic_group_id, subject_id) DO UPDATE SET is_active = TRUE
+             RETURNING id`,
+            [`cs_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, params.groupId, s.id]
+          );
+          const classSubjectId = csRes.rows[0]?.id || null;
           const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-          const offset = idx * 4;
-          assignValues.push(assignId, s.id, params.groupId, yearId);
+
+          await client.query(
+            `INSERT INTO teacher_assignments (id, subject_id, academic_group_id, academic_year_id, class_subject_id)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT DO NOTHING`,
+            [assignId, s.id, params.groupId, yearId, classSubjectId]
+          );
+
           initialSubjects.push({
             id: s.id,
             name: s.name,
@@ -179,16 +213,6 @@ export class AcademicsClassesRepository {
             teacherName: null,
             teacherEmail: null,
           });
-          return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4})`;
-        });
-
-        if (assignClauses.length > 0) {
-          await client.query(
-            `INSERT INTO teacher_assignments (id, subject_id, academic_group_id, academic_year_id)
-             VALUES ${assignClauses.join(', ')}
-             ON CONFLICT DO NOTHING`,
-            assignValues
-          );
         }
       }
 
@@ -223,25 +247,26 @@ export class AcademicsClassesRepository {
 
   async deleteClass(id: string): Promise<boolean> {
     return withTransaction(async (client) => {
+      const depRes = await client.query(
+        `SELECT
+           EXISTS(SELECT 1 FROM assignments WHERE academic_group_id = $1) AS has_assignments,
+           EXISTS(SELECT 1 FROM physical_exam_marks WHERE academic_group_id = $1) AS has_marks,
+           EXISTS(SELECT 1 FROM term_reports WHERE academic_group_id = $1) AS has_reports`,
+        [id]
+      );
+      const deps = depRes.rows[0];
+      if (deps?.has_assignments || deps?.has_marks || deps?.has_reports) {
+        throw new ConflictError(
+          'Cannot delete a class cohort with existing assignments, examination marks, or term reports.',
+          'CLASS_HAS_ACADEMIC_RECORDS'
+        );
+      }
+
       await client.query(
         `
-          DELETE FROM subject_enrollments se
-          USING student_group_assignments sga, teacher_assignments ta
-          WHERE sga.academic_group_id = $1
-            AND sga.is_active = true
-            AND se.student_id = sga.student_id
-            AND ta.academic_group_id = $1
-            AND se.subject_id = ta.subject_id
-            AND NOT EXISTS (
-              SELECT 1
-              FROM student_group_assignments sga_other
-              JOIN teacher_assignments ta_other
-                ON ta_other.academic_group_id = sga_other.academic_group_id
-               AND ta_other.subject_id = se.subject_id
-              WHERE sga_other.student_id = se.student_id
-                AND sga_other.is_active = true
-                AND sga_other.academic_group_id <> $1
-            );
+          UPDATE subject_enrollments se
+          SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
+          WHERE se.academic_group_id = $1 AND se.status = 'ACTIVE';
         `,
         [id]
       );
@@ -270,9 +295,62 @@ export class AcademicsClassesRepository {
     isCurrent: boolean;
   }) {
     await withTransaction(async (client) => {
+      // Phase 1: Terms are institutional (academic_group_id IS NULL) within the academic year.
+      const existingByName = await client.query(
+        `SELECT id FROM academic_terms
+         WHERE academic_year_id = $1 AND academic_group_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+         LIMIT 1`,
+        [params.yearId, params.termName]
+      );
+
+      if (existingByName.rows.length > 0) {
+        const existingId = existingByName.rows[0].id;
+        if (params.isCurrent) {
+          await client.query(
+            `UPDATE academic_terms SET is_current_session = FALSE WHERE academic_year_id = $1`,
+            [params.yearId]
+          );
+        }
+        await client.query(
+          `UPDATE academic_terms
+           SET start_date = $1, end_date = $2, cycle_code = COALESCE($3, cycle_code),
+               date_note = COALESCE($4, date_note), status = $5,
+               is_current_session = CASE WHEN $6 THEN TRUE ELSE is_current_session END
+           WHERE id = $7`,
+          [
+            params.startDate,
+            params.endDate,
+            params.cycleCode,
+            params.dateNote,
+            params.termStatus,
+            params.isCurrent,
+            existingId,
+          ]
+        );
+        return;
+      }
+
+      const overlap = await client.query(
+        `SELECT name FROM academic_terms
+         WHERE academic_year_id = $1 AND academic_group_id IS NULL
+           AND (
+             (start_date <= $2 AND end_date >= $2)
+             OR (start_date <= $3 AND end_date >= $3)
+             OR (start_date >= $2 AND end_date <= $3)
+           )
+         LIMIT 1`,
+        [params.yearId, params.startDate, params.endDate]
+      );
+      if (overlap.rows.length > 0) {
+        throw new ConflictError(
+          `Term dates overlap with existing institutional term: '${overlap.rows[0].name}'.`,
+          'TERM_DATE_OVERLAP'
+        );
+      }
+
       const hasExistingCurrent = await client.query(
-        'SELECT id FROM academic_terms WHERE academic_group_id = $1 AND is_current_session = true',
-        [params.classId]
+        `SELECT id FROM academic_terms WHERE academic_year_id = $1 AND is_current_session = TRUE LIMIT 1`,
+        [params.yearId]
       );
       const shouldBeCurrent =
         params.isCurrent ||
@@ -280,18 +358,17 @@ export class AcademicsClassesRepository {
 
       if (shouldBeCurrent) {
         await client.query(
-          'UPDATE academic_terms SET is_current_session = false WHERE academic_group_id = $1',
-          [params.classId]
+          `UPDATE academic_terms SET is_current_session = FALSE WHERE academic_year_id = $1`,
+          [params.yearId]
         );
       }
 
       await client.query(
         `INSERT INTO academic_terms (id, academic_year_id, academic_group_id, name, start_date, end_date, cycle_code, date_note, status, is_current_session)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9)`,
         [
           params.termId,
           params.yearId,
-          params.classId,
           params.termName,
           params.startDate,
           params.endDate,
@@ -315,17 +392,20 @@ export class AcademicsClassesRepository {
   }): Promise<boolean> {
     return withTransaction(async (client) => {
       const existingTerm = await client.query(
-        'SELECT id FROM academic_terms WHERE id = $1 AND academic_group_id = $2 FOR UPDATE',
+        `SELECT id, academic_year_id FROM academic_terms
+         WHERE id = $1 AND (academic_group_id IS NULL OR academic_group_id = $2)
+         FOR UPDATE`,
         [params.termId, params.classId]
       );
       if (existingTerm.rowCount === 0) {
         return false;
       }
 
+      const yearId = existingTerm.rows[0].academic_year_id;
       if (params.isCurrent) {
         await client.query(
-          'UPDATE academic_terms SET is_current_session = false WHERE academic_group_id = $1 AND id <> $2',
-          [params.classId, params.termId]
+          `UPDATE academic_terms SET is_current_session = FALSE WHERE academic_year_id = $1 AND id <> $2`,
+          [yearId, params.termId]
         );
       }
 
@@ -336,7 +416,7 @@ export class AcademicsClassesRepository {
              date_note = COALESCE($3, date_note),
              status = $4,
              is_current_session = $5
-         WHERE id = $6 AND academic_group_id = $7`,
+         WHERE id = $6`,
         [
           params.termName,
           params.cycleCode,
@@ -344,7 +424,6 @@ export class AcademicsClassesRepository {
           params.termStatus,
           params.isCurrent,
           params.termId,
-          params.classId,
         ]
       );
       return true;
@@ -421,37 +500,77 @@ export class AcademicsClassesRepository {
 
       const yrRes = await client.query(`SELECT id FROM academic_years WHERE is_active = true LIMIT 1`);
       const yearId = yrRes.rows[0]?.id || 'ay_2026';
-      const sgaId = `sga_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-      await client.query(
-        `INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active)
-         VALUES ($1, $2, $3, $4, true)
-         ON CONFLICT (student_id, academic_year_id) DO UPDATE SET academic_group_id = EXCLUDED.academic_group_id, is_active = true`,
-        [sgaId, studentId, params.classId, yearId]
+      // Preserve enrollment history: mark any prior active enrollment in a different class as TRANSFERRED
+      const activeEnrRes = await client.query(
+        `SELECT id, academic_group_id FROM student_group_assignments
+         WHERE student_id = $1 AND academic_year_id = $2 AND is_active = true AND status = 'ACTIVE'
+         LIMIT 1`,
+        [studentId, yearId]
       );
+
+      let sgaId = '';
+      if (activeEnrRes.rows.length > 0 && activeEnrRes.rows[0].academic_group_id === params.classId) {
+        sgaId = activeEnrRes.rows[0].id;
+      } else {
+        if (activeEnrRes.rows.length > 0) {
+          const oldGroupId = activeEnrRes.rows[0].academic_group_id;
+          const oldEnrId = activeEnrRes.rows[0].id;
+          await client.query(
+            `UPDATE student_group_assignments
+             SET is_active = false, status = 'TRANSFERRED', left_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [oldEnrId]
+          );
+          // Withdraw old class-only subject enrollments that are not offered in the new class
+          await client.query(
+            `UPDATE subject_enrollments se
+             SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
+             WHERE se.student_id = $1
+               AND se.academic_year_id = $2
+               AND se.status = 'ACTIVE'
+               AND (se.class_enrollment_id = $3 OR se.academic_group_id = $4)
+               AND NOT EXISTS (
+                 SELECT 1 FROM teacher_assignments ta_new
+                 WHERE ta_new.academic_group_id = $5
+                   AND ta_new.academic_year_id = $2
+                   AND ta_new.subject_id = se.subject_id
+               )`,
+            [studentId, yearId, oldEnrId, oldGroupId, params.classId]
+          );
+        }
+
+        sgaId = `sga_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await client.query(
+          `INSERT INTO student_group_assignments (id, student_id, academic_group_id, academic_year_id, is_active, status, enrolled_at)
+           VALUES ($1, $2, $3, $4, true, 'ACTIVE', CURRENT_TIMESTAMP)`,
+          [sgaId, studentId, params.classId, yearId]
+        );
+      }
 
       if (Array.isArray(params.subjectIds)) {
         if (params.subjectIds.length > 0) {
           await client.query(
-            `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, status, withdrawn_at)
-             SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2, 'ACTIVE', NULL
+            `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, class_enrollment_id, academic_group_id, status, withdrawn_at)
+             SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2, $5, $3, 'ACTIVE', NULL
              FROM (
                SELECT DISTINCT subject_id
                FROM teacher_assignments
                WHERE academic_group_id = $3 AND academic_year_id = $2 AND subject_id = ANY($4::text[])
              ) s
              ON CONFLICT (student_id, subject_id, academic_year_id)
-             DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL`,
-            [studentId, yearId, params.classId, params.subjectIds]
+             DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL, class_enrollment_id = EXCLUDED.class_enrollment_id, academic_group_id = EXCLUDED.academic_group_id`,
+            [studentId, yearId, params.classId, params.subjectIds, sgaId]
           );
         }
       } else {
         await client.query(
-          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id)
-           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2
-           FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3) s
-           ON CONFLICT (student_id, subject_id, academic_year_id) DO NOTHING`,
-          [studentId, yearId, params.classId]
+          `INSERT INTO subject_enrollments (id, student_id, subject_id, academic_year_id, class_enrollment_id, academic_group_id, status, withdrawn_at)
+           SELECT 'se_' || SUBSTRING(MD5(RANDOM()::text || s.subject_id), 1, 16), $1, s.subject_id, $2, $4, $3, 'ACTIVE', NULL
+           FROM (SELECT DISTINCT subject_id FROM teacher_assignments WHERE academic_group_id = $3 AND academic_year_id = $2) s
+           ON CONFLICT (student_id, subject_id, academic_year_id)
+           DO UPDATE SET status = 'ACTIVE', withdrawn_at = NULL, class_enrollment_id = EXCLUDED.class_enrollment_id, academic_group_id = EXCLUDED.academic_group_id`,
+          [studentId, yearId, params.classId, sgaId]
         );
       }
 
@@ -478,13 +597,18 @@ export class AcademicsClassesRepository {
     await withTransaction(async (client) => {
       await client.query(
         `
-          DELETE FROM subject_enrollments se
+          UPDATE subject_enrollments se
+          SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
           WHERE se.student_id = $2
-            AND EXISTS (
-              SELECT 1
-              FROM teacher_assignments ta
-              WHERE ta.academic_group_id = $1
-                AND ta.subject_id = se.subject_id
+            AND se.status = 'ACTIVE'
+            AND (
+              se.academic_group_id = $1
+              OR EXISTS (
+                SELECT 1
+                FROM teacher_assignments ta
+                WHERE ta.academic_group_id = $1
+                  AND ta.subject_id = se.subject_id
+              )
             )
             AND NOT EXISTS (
               SELECT 1
@@ -494,13 +618,16 @@ export class AcademicsClassesRepository {
                AND ta_other.subject_id = se.subject_id
               WHERE sga_other.student_id = $2
                 AND sga_other.is_active = true
+                AND sga_other.status = 'ACTIVE'
                 AND sga_other.academic_group_id <> $1
             );
         `,
         [classId, studentId]
       );
       await client.query(
-        `DELETE FROM student_group_assignments WHERE academic_group_id = $1 AND student_id = $2`,
+        `UPDATE student_group_assignments
+         SET is_active = false, status = 'TRANSFERRED', left_at = CURRENT_TIMESTAMP
+         WHERE academic_group_id = $1 AND student_id = $2 AND is_active = true`,
         [classId, studentId]
       );
     });
@@ -705,6 +832,16 @@ export class AcademicsClassesRepository {
   ) {
     const yearId = (await this.getActiveAcademicYearId()) || 'ay_2026';
     await withTransaction(async (client) => {
+      // Sync class_subjects master row before teacher_assignments
+      const csRes = await client.query(
+        `INSERT INTO class_subjects (id, academic_group_id, subject_id, is_elective, is_active)
+         VALUES ($1, $2, $3, FALSE, TRUE)
+         ON CONFLICT (academic_group_id, subject_id) DO UPDATE SET is_active = TRUE
+         RETURNING id`,
+        [`cs_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, classId, subjectId]
+      );
+      const classSubjectId = csRes.rows[0]?.id || null;
+
       const existingAssign = await client.query(
         `SELECT id, teacher_id FROM teacher_assignments
          WHERE academic_group_id = $1 AND subject_id = $2 AND academic_year_id = $3
@@ -714,17 +851,17 @@ export class AcademicsClassesRepository {
 
       if (existingAssign.rows.length > 0) {
         if (teacherId) {
-          await client.query(`UPDATE teacher_assignments SET teacher_id = $1 WHERE id = $2`, [
-            teacherId,
-            existingAssign.rows[0].id,
-          ]);
+          await client.query(
+            `UPDATE teacher_assignments SET teacher_id = $1, class_subject_id = COALESCE(class_subject_id, $3) WHERE id = $2`,
+            [teacherId, existingAssign.rows[0].id, classSubjectId]
+          );
         }
       } else {
         const assignId = `ta_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
         await client.query(
-          `INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [assignId, teacherId || null, subjectId, classId, yearId]
+          `INSERT INTO teacher_assignments (id, teacher_id, subject_id, academic_group_id, academic_year_id, class_subject_id)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [assignId, teacherId || null, subjectId, classId, yearId, classSubjectId]
         );
       }
 
@@ -968,16 +1105,38 @@ export class AcademicsClassesRepository {
     });
   }
 
+  async updateClassSubjectWeights(
+    classId: string,
+    subjectId: string,
+    courseworkWeight: number,
+    examWeight: number
+  ) {
+    const res = await query(
+      `INSERT INTO class_subjects (id, academic_group_id, subject_id, is_elective, is_active, coursework_weight, exam_weight)
+       VALUES ($1, $2, $3, FALSE, TRUE, $4, $5)
+       ON CONFLICT (academic_group_id, subject_id)
+       DO UPDATE SET coursework_weight = EXCLUDED.coursework_weight, exam_weight = EXCLUDED.exam_weight, is_active = TRUE
+       RETURNING id, academic_group_id, subject_id, coursework_weight, exam_weight`,
+      [`cs_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, classId, subjectId, courseworkWeight, examWeight]
+    );
+    return res.rows[0];
+  }
+
   async removeSubjectFromClass(classId: string, subjectId: string) {
     await withTransaction(async (client) => {
       await client.query(
         `
-          DELETE FROM subject_enrollments se
-          USING student_group_assignments sga
-          WHERE sga.student_id = se.student_id
-            AND sga.academic_group_id = $1
-            AND sga.is_active = true
-            AND se.subject_id = $2
+          UPDATE subject_enrollments se
+          SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
+          WHERE se.subject_id = $2
+            AND se.status = 'ACTIVE'
+            AND EXISTS (
+              SELECT 1
+              FROM student_group_assignments sga
+              WHERE sga.student_id = se.student_id
+                AND sga.academic_group_id = $1
+                AND sga.is_active = true
+            )
             AND NOT EXISTS (
               SELECT 1
               FROM student_group_assignments sga_other
@@ -986,9 +1145,14 @@ export class AcademicsClassesRepository {
                AND ta_other.subject_id = $2
               WHERE sga_other.student_id = se.student_id
                 AND sga_other.is_active = true
+                AND sga_other.status = 'ACTIVE'
                 AND sga_other.academic_group_id <> $1
             );
         `,
+        [classId, subjectId]
+      );
+      await client.query(
+        `UPDATE class_subjects SET is_active = FALSE WHERE academic_group_id = $1 AND subject_id = $2;`,
         [classId, subjectId]
       );
       await client.query(

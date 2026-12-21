@@ -693,7 +693,7 @@ export default function AdminClassesPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#24212D] tracking-tight">
-                Classes, Terms and Enrolments
+                Classes &amp; Enrolments
               </h1>
             </div>
 
@@ -712,7 +712,7 @@ export default function AdminClassesPage() {
           {/* Admin Academic Governance Sub-Navigation Tabs */}
           <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-[#EAE7F0] shadow-2xs">
             {[
-              { id: 'cohorts', label: 'Classes, Terms & Students' },
+              { id: 'cohorts', label: 'Classes & Students' },
               { id: 'subjects', label: 'Subject Catalog' },
               { id: 'cambridge', label: 'Exams, Grading & Reports' },
               { id: 'categories', label: 'Cambridge Stages (Setup)' },
@@ -761,23 +761,11 @@ export default function AdminClassesPage() {
                 {/* Cohort Header */}
                 <ClassDetailHeader
                   cohort={selectedCohort}
-                  onAddTerm={() => setIsAddTermOpen(true)}
                   onEnrolStudent={() => setIsEnrolStudentOpen(true)}
                 />
 
-                {/* Section 1: Academic Terms */}
-                <ClassTermsSection
-                  terms={selectedCohort.terms}
-                  onEditTerm={(term) => {
-                    setEditingTerm(term);
-                    setIsEditTermOpen(true);
-                  }}
-                  onViewTerm={(term) => {
-                    setEditingTerm(term);
-                    setIsEditTermOpen(true);
-                  }}
-                  onCloseTerm={(termId) => handleCloseTerm(termId)}
-                />
+                {/* Section 1: Shared Academic Terms (Managed centrally in Academic Calendar) */}
+                <ClassTermsSection terms={selectedCohort.terms} />
 
                 {/* Section 2: Class Subjects & Assigned Teachers */}
                 <ClassSubjectsSection
@@ -879,13 +867,6 @@ export default function AdminClassesPage() {
 
       {selectedCohort && (
         <>
-          <AddTermModal
-            isOpen={isAddTermOpen}
-            classCohortName={selectedCohort.name}
-            onClose={() => setIsAddTermOpen(false)}
-            onSubmit={handleAddTerm}
-          />
-
           <EnrolStudentModal
             isOpen={isEnrolStudentOpen}
             classCohortName={selectedCohort.name}
@@ -915,16 +896,6 @@ export default function AdminClassesPage() {
               setUnmappingStudent(null);
             }}
             onConfirm={handleConfirmUnmap}
-          />
-
-          <EditTermModal
-            isOpen={isEditTermOpen}
-            term={editingTerm}
-            onClose={() => {
-              setIsEditTermOpen(false);
-              setEditingTerm(null);
-            }}
-            onSubmit={handleUpdateTerm}
           />
 
           <AddClassSubjectModal

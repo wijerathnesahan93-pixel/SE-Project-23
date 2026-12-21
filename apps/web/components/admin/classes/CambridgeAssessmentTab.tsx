@@ -166,7 +166,7 @@ export const CambridgeAssessmentTab: React.FC<CambridgeAssessmentTabProps> = ({
         fetchAPI<{ schemes: GradingSchemeItem[] }>('/admin/cambridge/grading-schemes'),
         fetchAPI<{ options: SyllabusOptionItem[] }>('/admin/cambridge/syllabus-options'),
         fetchAPI<{ series: ExamSeriesItem[] }>('/admin/cambridge/series'),
-        fetchAPI<{ years?: { id: string; year_name: string; is_active: boolean }[]; terms?: { id: string; name: string; status: string }[] }>('/admin/academic-calendar'),
+        fetchAPI<{ academicYears?: { id: string; year_name: string; is_active: boolean }[]; years?: { id: string; year_name: string; is_active: boolean }[]; terms?: { id: string; name: string; status: string }[] }>('/admin/academic-calendar'),
       ]);
 
       if (scRes.success && scRes.data?.schemes) {
@@ -192,7 +192,12 @@ export const CambridgeAssessmentTab: React.FC<CambridgeAssessmentTabProps> = ({
         }
       }
       if (calRes.success && calRes.data) {
-        if (Array.isArray(calRes.data.years)) setYears(calRes.data.years);
+        const calYears = Array.isArray(calRes.data.academicYears)
+          ? calRes.data.academicYears
+          : Array.isArray(calRes.data.years)
+            ? calRes.data.years
+            : [];
+        if (calYears.length > 0) setYears(calYears);
         if (Array.isArray(calRes.data.terms)) {
           const fetchedTerms = calRes.data.terms;
           setTerms(fetchedTerms);

@@ -247,3 +247,30 @@ export const releaseCambridgeResultsBodySchema = z.object({
   syllabusOptionId: nonEmptyIdSchema,
   studentIds: z.array(nonEmptyIdSchema).optional(),
 });
+
+export const updateClassSubjectWeightsBodySchema = z
+  .object({
+    courseworkWeight: z.coerce.number().min(0).max(100),
+    examWeight: z.coerce.number().min(0).max(100),
+  })
+  .refine(
+    (data) => Math.abs(data.courseworkWeight + data.examWeight - 100) < 0.001,
+    { message: 'Coursework weight and exam weight must sum to 100%.' }
+  );
+
+export const promoteStudentsBodySchema = z.object({
+  fromAcademicYearId: nonEmptyIdSchema,
+  toAcademicYearId: nonEmptyIdSchema,
+  fromGroupId: nonEmptyIdSchema,
+  toGroupId: z.string().trim().min(1).nullable().optional(),
+  decisions: z
+    .array(
+      z.object({
+        studentId: nonEmptyIdSchema,
+        outcome: z.enum(['PROMOTED', 'RETAINED', 'GRADUATED']),
+        toGroupId: z.string().trim().min(1).nullable().optional(),
+        notes: z.string().trim().max(500).nullable().optional(),
+      })
+    )
+    .min(1, 'Select at least one student to promote.'),
+});

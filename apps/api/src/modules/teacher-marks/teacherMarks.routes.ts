@@ -5,6 +5,7 @@ import { validateRequest } from '../../middleware/validate.middleware';
 import { teacherMarksController } from './teacherMarks.controller';
 import {
   assignRemedialBodySchema,
+  createExaminationBodySchema,
   saveCambridgeMarksBodySchema,
   savePhysicalMarksBodySchema,
 } from './teacherMarks.schema';
@@ -25,6 +26,12 @@ teacherMarksModuleRouter.get(
 );
 teacherMarksModuleRouter.get('/marks/meta', teacherMarksController.getMarksMeta);
 teacherMarksModuleRouter.get('/marks/physical', teacherMarksController.getPhysicalMarks);
+teacherMarksModuleRouter.get('/examinations', teacherMarksController.listExaminations);
+teacherMarksModuleRouter.post(
+  '/examinations',
+  validateRequest(createExaminationBodySchema),
+  teacherMarksController.createExamination
+);
 teacherMarksModuleRouter.post(
   '/marks/physical',
   validateRequest(savePhysicalMarksBodySchema),

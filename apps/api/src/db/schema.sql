@@ -2,7 +2,7 @@
 -- LPF IntelliLearn - Master Database Schema
 -- Database Name: LMS_SE_PROJECT (lms_se_project)
 -- Generated for PostgreSQL 18.x
--- Total Tables: 44 Normalized Tables
+-- Total Tables: 47 Normalized Tables
 -- Strictly Aligned with 99 User Stories (US-001 to US-099) + Cambridge Grading Engine
 -- ==============================================================================
 
@@ -163,7 +163,8 @@ CREATE TABLE IF NOT EXISTS academic_levels (
 -- Academic Groups (Custom academy group/cohort names, e.g. "Year 10-A", "Bio-1")
 CREATE TABLE IF NOT EXISTS academic_groups (
     id VARCHAR(36) PRIMARY KEY,
-    academic_level_id VARCHAR(36) NOT NULL REFERENCES academic_levels(id) ON DELETE CASCADE,
+    academic_year_id VARCHAR(36) REFERENCES academic_years(id) ON DELETE RESTRICT,
+    academic_level_id VARCHAR(36) NOT NULL REFERENCES academic_levels(id) ON DELETE RESTRICT,
     custom_name VARCHAR(100) NOT NULL,
     class_code VARCHAR(50),
     stream VARCHAR(100),
@@ -175,19 +176,21 @@ CREATE TABLE IF NOT EXISTS academic_groups (
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_level_group UNIQUE (academic_level_id, custom_name)
+    CONSTRAINT uq_year_level_group UNIQUE (academic_year_id, academic_level_id, custom_name)
 );
 
--- Student Group Assignments (US-015, US-023)
+-- Student Group Assignments (US-015, US-023: Preserves class transfer & promotion history)
 CREATE TABLE IF NOT EXISTS student_group_assignments (
     id VARCHAR(36) PRIMARY KEY,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'TRANSFERRED', 'PROMOTED', 'COMPLETED')),
+    enrolled_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    left_at TIMESTAMP WITH TIME ZONE,
     specialization_subject_id VARCHAR(36),
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id)
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Subjects (US-016: Reusable Cambridge Syllabus & Academy Subjects)
@@ -213,19 +216,37 @@ CREATE TABLE IF NOT EXISTS subject_enrollments (
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    class_enrollment_id VARCHAR(36) REFERENCES student_group_assignments(id) ON DELETE SET NULL,
+    academic_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE SET NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'WITHDRAWN')),
     withdrawn_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_student_subject_year UNIQUE (student_id, subject_id, academic_year_id)
 );
 
--- Teacher Assignments (US-018, US-027: Multi-teacher support per subject & group)
+-- Class Subjects (Separates Class Curriculum Offering from Teacher Staffing)
+CREATE TABLE IF NOT EXISTS class_subjects (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE RESTRICT,
+    subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE RESTRICT,
+    is_elective BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    coursework_weight NUMERIC(5, 2) NOT NULL DEFAULT 40.00,
+    exam_weight NUMERIC(5, 2) NOT NULL DEFAULT 60.00,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_class_subject UNIQUE (academic_group_id, subject_id),
+    CONSTRAINT chk_class_subjects_weights_sum CHECK (coursework_weight >= 0 AND exam_weight >= 0 AND (coursework_weight + exam_weight) = 100)
+);
+
+-- Teacher Assignments (US-018, US-027: Multi-teacher & term-aware support per subject & group)
 CREATE TABLE IF NOT EXISTS teacher_assignments (
     id VARCHAR(36) PRIMARY KEY,
     teacher_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE,
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
     academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+    class_subject_id VARCHAR(36) REFERENCES class_subjects(id) ON DELETE SET NULL,
+    academic_term_id VARCHAR(36) REFERENCES academic_terms(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_class_subject_teacher_year UNIQUE (academic_group_id, subject_id, academic_year_id, teacher_id)
 );
@@ -287,7 +308,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     id VARCHAR(36) PRIMARY KEY,
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
     academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
-    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE RESTRICT,
     topic_id VARCHAR(36) NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
     title VARCHAR(255) NOT NULL,
     instructions TEXT NOT NULL,
@@ -299,7 +320,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     question_paper_name VARCHAR(255),
     question_paper_url TEXT,
     question_paper_size BIGINT,
-    created_by VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -327,7 +348,7 @@ CREATE TABLE IF NOT EXISTS mcq_questions (
 CREATE TABLE IF NOT EXISTS submissions (
     id VARCHAR(36) PRIMARY KEY,
     assignment_id VARCHAR(36) NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
-    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     status VARCHAR(20) NOT NULL CHECK (status IN ('IN_PROGRESS', 'SUBMITTED', 'GRADED')),
     current_attempt_number INT NOT NULL DEFAULT 1,
     final_score NUMERIC(5, 2),
@@ -382,32 +403,66 @@ CREATE TABLE IF NOT EXISTS mcq_submission_answers (
 -- 6. Physical Examinations & Term Academic Reports
 -- ------------------------------------------------------------------------------
 
+-- Internal Examinations Master (Supports multiple exams per term: Monthly, Mid-Term, End-Term, etc.)
+CREATE TABLE IF NOT EXISTS examinations (
+    id VARCHAR(36) PRIMARY KEY,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE RESTRICT,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE RESTRICT,
+    academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE RESTRICT,
+    title VARCHAR(150) NOT NULL,
+    exam_type VARCHAR(30) NOT NULL DEFAULT 'END_TERM' CHECK (
+        exam_type IN ('MONTHLY_TEST', 'MID_TERM', 'END_TERM', 'MOCK_EXAM', 'PRACTICAL', 'OTHER')
+    ),
+    max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00 CHECK (max_mark > 0),
+    exam_date DATE,
+    created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_term_group_exam_title UNIQUE (academic_term_id, academic_group_id, title)
+);
+
 -- Physical Term Examination Marks (US-060, US-061: External pen-and-paper exam marks)
 CREATE TABLE IF NOT EXISTS physical_exam_marks (
     id VARCHAR(36) PRIMARY KEY,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
-    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE RESTRICT,
     academic_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE CASCADE,
+    examination_id VARCHAR(36) REFERENCES examinations(id) ON DELETE RESTRICT,
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
-    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     awarded_mark NUMERIC(5, 2) NOT NULL,
     max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
     grading_scheme_id VARCHAR(36),
     awarded_grade_snapshot VARCHAR(16),
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
-    recorded_by VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recorded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_term_subject_student_exam UNIQUE (academic_term_id, subject_id, student_id)
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Promotions Audit Log (Year-end batch student promotion history)
+CREATE TABLE IF NOT EXISTS student_promotions (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    from_academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE RESTRICT,
+    to_academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE RESTRICT,
+    from_group_id VARCHAR(36) NOT NULL REFERENCES academic_groups(id) ON DELETE RESTRICT,
+    to_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE RESTRICT,
+    outcome VARCHAR(20) NOT NULL CHECK (outcome IN ('PROMOTED', 'RETAINED', 'GRADUATED', 'TRANSFERRED')),
+    notes TEXT,
+    promoted_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    promoted_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_student_promotion_years UNIQUE (student_id, from_academic_year_id, to_academic_year_id)
 );
 
 -- Term Academic Reports (US-086, US-087, US-088, US-089, US-090)
 CREATE TABLE IF NOT EXISTS term_reports (
     id VARCHAR(36) PRIMARY KEY,
     academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
-    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
+    academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE RESTRICT,
     academic_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE SET NULL,
-    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     status VARCHAR(20) NOT NULL DEFAULT 'GENERATED' CHECK (status IN ('GENERATED', 'RELEASED')),
     pdf_file_url TEXT,
     report_data_json JSONB NOT NULL,
@@ -435,6 +490,8 @@ CREATE TABLE IF NOT EXISTS attendance_student_mappings (
 CREATE TABLE IF NOT EXISTS attendance_records (
     id VARCHAR(64) PRIMARY KEY,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    academic_year_id VARCHAR(36) REFERENCES academic_years(id) ON DELETE SET NULL,
+    academic_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE SET NULL,
     date DATE NOT NULL,
     status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'ABSENT', 'EXCUSED', 'LATE')),
     source VARCHAR(50) NOT NULL DEFAULT 'DIGITAL_QR',
@@ -558,6 +615,17 @@ CREATE INDEX IF NOT EXISTS idx_attendance_mappings_student_active ON attendance_
 CREATE INDEX IF NOT EXISTS idx_attendance_mappings_upper_rfid ON attendance_student_mappings(UPPER(rfid_card_uid));
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_student_group_active ON student_group_assignments(student_id, is_active) INCLUDE (academic_group_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_student_year_active_group ON student_group_assignments(student_id, academic_year_id) WHERE status = 'ACTIVE' AND is_active = TRUE;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_year_institutional_term ON academic_terms(academic_year_id, LOWER(TRIM(name))) WHERE academic_group_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_academic_groups_year ON academic_groups(academic_year_id);
+CREATE INDEX IF NOT EXISTS idx_subject_enrollments_group ON subject_enrollments(academic_group_id, status);
+CREATE INDEX IF NOT EXISTS idx_subject_enrollments_class_enr ON subject_enrollments(class_enrollment_id);
+CREATE INDEX IF NOT EXISTS idx_class_subjects_group ON class_subjects(academic_group_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_examinations_term_group ON examinations(academic_term_id, academic_group_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exam_subject_student_mark ON physical_exam_marks(examination_id, subject_id, student_id) WHERE examination_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_legacy_term_subject_student_mark ON physical_exam_marks(academic_term_id, subject_id, student_id) WHERE examination_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_student_promotions_years ON student_promotions(from_academic_year_id, to_academic_year_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_year_group_date ON attendance_records(academic_year_id, academic_group_id, date);
 CREATE INDEX IF NOT EXISTS idx_teacher_assignments_teacher_covering ON teacher_assignments(teacher_id) INCLUDE (subject_id, academic_group_id);
 CREATE INDEX IF NOT EXISTS idx_academic_terms_year_created ON academic_terms(academic_year_id, created_at);
 

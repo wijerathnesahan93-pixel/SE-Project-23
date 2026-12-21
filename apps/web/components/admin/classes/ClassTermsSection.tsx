@@ -1,31 +1,40 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
+import { Calendar, ArrowRight } from 'lucide-react';
 import { AcademicTermItem } from './types';
 
 interface ClassTermsSectionProps {
   terms: AcademicTermItem[];
-  onEditTerm?: (term: AcademicTermItem) => void;
-  onViewTerm?: (term: AcademicTermItem) => void;
-  onCloseTerm?: (termId: string) => void;
 }
 
-export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
-  terms,
-  onEditTerm,
-  onViewTerm,
-  onCloseTerm,
-}) => {
+export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({ terms }) => {
   const countDisplay = String(terms.length).padStart(2, '0');
 
   return (
     <div className="pt-5">
       {/* Section Header */}
-      <h3 className="text-xs font-bold uppercase tracking-wider text-[#24212D] mb-3.5">
-        Academic Terms in This Class ({countDisplay})
-      </h3>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#24212D]">
+            Shared Academic Terms — All Classes ({countDisplay})
+          </h3>
+          <p className="text-[11px] text-[#777386] mt-0.5">
+            Terms are managed centrally for the entire school year and apply automatically to all classes.
+          </p>
+        </div>
+        <Link
+          href="/admin/academic-calendar"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[#E7DFF8] text-xs font-semibold transition-colors shrink-0 w-fit"
+        >
+          <Calendar size={13} />
+          <span>Manage in Calendar</span>
+          <ArrowRight size={13} />
+        </Link>
+      </div>
 
-      {/* Terms Cards Grid */}
+      {/* Read-Only Shared Terms Cards */}
       <div className="flex flex-col gap-3">
         {terms.map((term, index) => {
           const isCurrent = term.isCurrentSession === true && term.status === 'in-progress';
@@ -37,7 +46,7 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
               className={`rounded-xl p-3.5 transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 ${
                 isCurrent
                   ? 'border-2 border-[var(--brand-primary,#7655C9)] bg-[#FAF9FD] shadow-2xs'
-                  : 'border border-[#EAE7F0] bg-white hover:border-[var(--brand-primary,#7655C9)]/30'
+                  : 'border border-[#EAE7F0] bg-white'
               }`}
             >
               {/* Left Column: Badge & Title */}
@@ -81,9 +90,8 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                 </p>
               </div>
 
-              {/* Right Column: Status Badge & Actions */}
+              {/* Right Column: Status Badge */}
               <div className="flex items-center justify-between md:justify-end gap-2.5 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-[#EAE7F0]">
-                {/* Status Badge */}
                 {term.status === 'completed' ? (
                   <span className="px-2.5 py-1 bg-[#DCFCE7] text-[#16A34A] text-xs font-semibold rounded-full">
                     Completed
@@ -97,34 +105,6 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
                     Upcoming
                   </span>
                 )}
-
-                {/* Edit Button */}
-                <button
-                  type="button"
-                  onClick={() => onEditTerm?.(term)}
-                  className="px-3 py-1.5 text-xs font-medium text-[#24212D] bg-white border border-[#EAE7F0] rounded-lg hover:bg-[#F7F6FA] hover:border-[var(--brand-primary,#7655C9)]/40 transition-colors shadow-2xs"
-                >
-                  Edit
-                </button>
-
-                {/* View or Close Button */}
-                {isCurrent ? (
-                  <button
-                    type="button"
-                    onClick={() => onCloseTerm?.(term.id)}
-                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-strong,#6344B0)] rounded-lg transition-colors shadow-2xs"
-                  >
-                    Close
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onViewTerm?.(term)}
-                    className="px-3 py-1.5 text-xs font-medium text-[var(--brand-primary,#7655C9)] bg-white border border-[#EAE7F0] rounded-lg hover:bg-[var(--brand-soft,#F0EBFA)] hover:border-[var(--brand-primary,#7655C9)]/40 transition-colors shadow-2xs"
-                  >
-                    View
-                  </button>
-                )}
               </div>
             </div>
           );
@@ -132,8 +112,10 @@ export const ClassTermsSection: React.FC<ClassTermsSectionProps> = ({
 
         {terms.length === 0 && (
           <div className="text-center py-6 border border-dashed border-[#EAE7F0] rounded-xl bg-[#FAF9FD]">
-            <p className="text-xs font-semibold text-[#24212D]">No academic terms configured</p>
-            <p className="text-xs text-[#777386] mt-0.5">Click &quot;+ Add Term&quot; to define Term 1, Term 2, etc.</p>
+            <p className="text-xs font-semibold text-[#24212D]">No shared academic terms configured yet</p>
+            <p className="text-xs text-[#777386] mt-0.5">
+              Go to <Link href="/admin/academic-calendar" className="text-[var(--brand-primary,#7655C9)] font-semibold hover:underline">Academic Calendar &amp; Promotions</Link> to add Term 1, Term 2, and Term 3.
+            </p>
           </div>
         )}
       </div>

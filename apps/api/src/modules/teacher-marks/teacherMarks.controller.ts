@@ -131,6 +131,27 @@ export class TeacherMarksController extends BaseController {
       );
     }
   );
+
+  public listExaminations = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const { academicYearId, academicTermId, academicGroupId } = req.query as Record<
+      string,
+      string | undefined
+    >;
+    this.ok(
+      res,
+      await this.service.listExaminations({
+        academicYearId,
+        academicTermId,
+        academicGroupId,
+      })
+    );
+  });
+
+  public createExamination = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
+    const data = await this.service.createExamination(teacherId, req.user?.role, req.body);
+    this.created(res, data);
+  });
 }
 
 export const teacherMarksController = new TeacherMarksController(teacherMarksService);
