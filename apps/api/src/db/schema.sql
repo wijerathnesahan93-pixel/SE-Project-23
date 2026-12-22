@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
     last_name VARCHAR(100) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'TEACHER', 'STUDENT', 'PARENT')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    specialization_subject_id VARCHAR(36) REFERENCES subjects(id) ON DELETE SET NULL,
+    specialization_subject_id VARCHAR(36),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS parent_student_links (
     parent_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_parent_student UNIQUE (parent_id, student_id)
+    CONSTRAINT uq_parent_student UNIQUE (parent_id, student_id),
+    CONSTRAINT chk_parent_not_self CHECK (parent_id <> student_id)
 );
 
 -- Institute Settings & Branding (US-021, US-087)
@@ -102,7 +103,8 @@ CREATE TABLE IF NOT EXISTS academic_years (
     start_date DATE,
     end_date DATE,
     is_active BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_academic_years_dates CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)
 );
 
 -- Academic Terms (US-020, US-060, US-086)
@@ -118,7 +120,9 @@ CREATE TABLE IF NOT EXISTS academic_terms (
     date_note VARCHAR(255),
     is_current_session BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_year_group_term UNIQUE (academic_year_id, academic_group_id, name)
+    CONSTRAINT uq_year_group_term UNIQUE (academic_year_id, academic_group_id, name),
+    CONSTRAINT uq_academic_terms_year_id UNIQUE (academic_year_id, id),
+    CONSTRAINT chk_academic_terms_dates CHECK (end_date >= start_date)
 );
 
 -- Academic Weeks (US-020: Weekly Topic Management)
@@ -130,7 +134,8 @@ CREATE TABLE IF NOT EXISTS academic_weeks (
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_term_week UNIQUE (academic_term_id, week_number)
+    CONSTRAINT uq_term_week UNIQUE (academic_term_id, week_number),
+    CONSTRAINT chk_academic_weeks_dates CHECK (end_date >= start_date)
 );
 
 -- Academic Categories (Official Cambridge Education Stages & Programmes)
@@ -162,7 +167,7 @@ CREATE TABLE IF NOT EXISTS academic_levels (
 -- Academic Groups (Custom academy group/cohort names, e.g. "Year 10-A", "Bio-1")
 CREATE TABLE IF NOT EXISTS academic_groups (
     id VARCHAR(36) PRIMARY KEY,
-    academic_year_id VARCHAR(36) REFERENCES academic_years(id) ON DELETE RESTRICT,
+    academic_year_id VARCHAR(36) NOT NULL REFERENCES academic_years(id) ON DELETE RESTRICT,
     academic_level_id VARCHAR(36) NOT NULL REFERENCES academic_levels(id) ON DELETE RESTRICT,
     custom_name VARCHAR(100) NOT NULL,
     class_code VARCHAR(50),
@@ -311,7 +316,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     instructions TEXT NOT NULL,
     assignment_type VARCHAR(20) NOT NULL CHECK (assignment_type IN ('MCQ', 'ESSAY')),
     deadline TIMESTAMP WITH TIME ZONE NOT NULL,
-    max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
+    max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00 CHECK (max_mark > 0),
     is_published BOOLEAN NOT NULL DEFAULT FALSE,
     published_at TIMESTAMP WITH TIME ZONE,
     question_paper_name VARCHAR(255),
@@ -335,7 +340,7 @@ CREATE TABLE IF NOT EXISTS mcq_questions (
     sort_order INT NOT NULL DEFAULT 1,
     solution_rationale TEXT,
     title VARCHAR(255),
-    allocated_marks NUMERIC(5, 2) DEFAULT 1.00,
+    allocated_marks NUMERIC(5, 2) DEFAULT 1.00 CHECK (allocated_marks IS NULL OR allocated_marks > 0),
     image_url TEXT,
     explanation TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -355,7 +360,11 @@ CREATE TABLE IF NOT EXISTS submissions (
     graded_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_assignment_student UNIQUE (assignment_id, student_id)
+    CONSTRAINT uq_assignment_student UNIQUE (assignment_id, student_id),
+    CONSTRAINT chk_submissions_scores_bounds CHECK (
+        (final_score IS NULL OR final_score >= 0)
+        AND (final_percentage IS NULL OR (final_percentage >= 0 AND final_percentage <= 100))
+    )
 );
 
 -- Submission Versions / Attempts (US-046, US-050: Attempt history & resubmissions)
@@ -370,7 +379,11 @@ CREATE TABLE IF NOT EXISTS submission_versions (
     graded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     graded_at TIMESTAMP WITH TIME ZONE,
     note_text TEXT,
-    CONSTRAINT uq_submission_attempt UNIQUE (submission_id, attempt_number)
+    CONSTRAINT uq_submission_attempt UNIQUE (submission_id, attempt_number),
+    CONSTRAINT chk_submission_versions_bounds CHECK (
+        (awarded_mark IS NULL OR awarded_mark >= 0)
+        AND (percentage IS NULL OR (percentage >= 0 AND percentage <= 100))
+    )
 );
 
 -- Submission Uploaded Files (US-046, US-048: Multi-file support for Essay submissions)
@@ -416,7 +429,8 @@ CREATE TABLE IF NOT EXISTS examinations (
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_term_group_exam_title UNIQUE (academic_term_id, academic_group_id, title)
+    CONSTRAINT uq_term_group_exam_title UNIQUE (academic_term_id, academic_group_id, title),
+    CONSTRAINT fk_examinations_year_term FOREIGN KEY (academic_year_id, academic_term_id) REFERENCES academic_terms(academic_year_id, id)
 );
 
 -- Physical Term Examination Marks (US-060, US-061: External pen-and-paper exam marks)
@@ -429,13 +443,14 @@ CREATE TABLE IF NOT EXISTS physical_exam_marks (
     subject_id VARCHAR(36) NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     awarded_mark NUMERIC(5, 2) NOT NULL,
-    max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00,
-    grading_scheme_id VARCHAR(36) REFERENCES grading_schemes(id) ON DELETE SET NULL,
+    max_mark NUMERIC(5, 2) NOT NULL DEFAULT 100.00 CHECK (max_mark > 0),
+    grading_scheme_id VARCHAR(36),
     awarded_grade_snapshot VARCHAR(16),
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
     recorded_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_physical_marks_bounds CHECK (max_mark > 0 AND awarded_mark >= 0 AND awarded_mark <= max_mark)
 );
 
 -- Student Promotions Audit Log (Year-end batch student promotion history)
@@ -465,7 +480,8 @@ CREATE TABLE IF NOT EXISTS term_reports (
     report_data_json JSONB NOT NULL,
     generated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     released_at TIMESTAMP WITH TIME ZONE,
-    CONSTRAINT uq_student_term_report UNIQUE (student_id, academic_term_id)
+    CONSTRAINT uq_student_term_report UNIQUE (student_id, academic_term_id),
+    CONSTRAINT fk_term_reports_year_term FOREIGN KEY (academic_year_id, academic_term_id) REFERENCES academic_terms(academic_year_id, id)
 );
 
 -- ------------------------------------------------------------------------------
@@ -578,7 +594,8 @@ CREATE INDEX IF NOT EXISTS idx_notif_recipients_user ON notification_recipients(
 CREATE INDEX IF NOT EXISTS idx_notifications_created_at ON notifications(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_token_hash ON user_sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
-CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(LOWER(email));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_single_active_academic_year ON academic_years((TRUE)) WHERE is_active = TRUE;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_lower_email ON users(LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_academic_levels_category ON academic_levels(category_id);
 CREATE INDEX IF NOT EXISTS idx_student_group_assignments_group_active ON student_group_assignments(academic_group_id, is_active);
@@ -628,6 +645,8 @@ CREATE INDEX IF NOT EXISTS idx_student_promotions_years ON student_promotions(fr
 CREATE INDEX IF NOT EXISTS idx_attendance_year_group_date ON attendance_records(academic_year_id, academic_group_id, date);
 CREATE INDEX IF NOT EXISTS idx_teacher_assignments_teacher_covering ON teacher_assignments(teacher_id) INCLUDE (subject_id, academic_group_id);
 CREATE INDEX IF NOT EXISTS idx_academic_terms_year_created ON academic_terms(academic_year_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_examinations_year_term ON examinations(academic_year_id, academic_term_id);
+CREATE INDEX IF NOT EXISTS idx_term_reports_year_term ON term_reports(academic_year_id, academic_term_id);
 
 -- ------------------------------------------------------------------------------
 -- 11. Configurable Grading Schemes & Official Cambridge Qualification Assessment
@@ -779,6 +798,45 @@ CREATE TABLE IF NOT EXISTS student_qualification_results (
 );
 
 CREATE INDEX IF NOT EXISTS idx_syllabus_options_subject ON syllabus_options(subject_id, is_active);
+
+-- ------------------------------------------------------------------------------
+-- 12. Deferred & Cross-Module Foreign Key Constraints
+-- Added after all tables exist so schema.sql executes cleanly on a fresh DB.
+-- ------------------------------------------------------------------------------
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'fk_users_specialization_subject'
+    ) THEN
+        ALTER TABLE users
+            ADD CONSTRAINT fk_users_specialization_subject
+            FOREIGN KEY (specialization_subject_id) REFERENCES subjects(id) ON DELETE SET NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'fk_physical_exam_marks_grading_scheme'
+    ) THEN
+        ALTER TABLE physical_exam_marks
+            ADD CONSTRAINT fk_physical_exam_marks_grading_scheme
+            FOREIGN KEY (grading_scheme_id) REFERENCES grading_schemes(id) ON DELETE SET NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'fk_institute_settings_active_academic_year'
+    ) THEN
+        ALTER TABLE institute_settings
+            ADD CONSTRAINT fk_institute_settings_active_academic_year
+            FOREIGN KEY (active_academic_year_id) REFERENCES academic_years(id) ON DELETE SET NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'fk_academic_terms_academic_group'
+    ) THEN
+        ALTER TABLE academic_terms
+            ADD CONSTRAINT fk_academic_terms_academic_group
+            FOREIGN KEY (academic_group_id) REFERENCES academic_groups(id) ON DELETE CASCADE;
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_student_comp_results_component ON student_component_results(component_id);
 CREATE INDEX IF NOT EXISTS idx_student_exam_entries_series ON student_exam_entries(examination_series_id);
 CREATE INDEX IF NOT EXISTS idx_student_exam_entries_option ON student_exam_entries(syllabus_option_id);
