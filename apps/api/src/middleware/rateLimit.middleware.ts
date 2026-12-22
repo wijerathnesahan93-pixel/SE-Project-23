@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import Redis from 'ioredis';
 import { APIResponse } from '@lpf/shared';
 import { RateLimitDecision, RateLimitStorePort } from '../core/ports';
+import { extractBearerOrCookieToken } from '../lib/cookies';
 
 interface RateLimitRecord {
   count: number;
@@ -265,20 +266,7 @@ export function getRateLimitStore(): RateLimitStorePort {
 export function resolveAuthenticatedRateLimitUserId(req: Request): string | null {
   if (req.user?.id) return req.user.id;
 
-  let token = '';
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.slice(7).trim();
-  } else if (req.headers.cookie) {
-    const match = req.headers.cookie.match(/(?:^|;\s*)lpf_auth_token=([^;]+)/);
-    if (match) {
-      try {
-        token = decodeURIComponent(match[1]);
-      } catch {
-        return null;
-      }
-    }
-  }
+  const token = extractBearerOrCookieToken(req);
 
   const jwtSecret = process.env.JWT_SECRET;
   if (!token || !jwtSecret) return null;
@@ -420,6 +408,7 @@ export async function generalApiRateLimiter(
 export function resetLoginAttempts(ip: string, email?: string): void {
   if (email) {
     void activeRateLimitStore.reset(`rl:login:acct:${email.trim().toLowerCase()}:${ip}`);
+    return;
   }
   void activeRateLimitStore.reset(`rl:login:ip:${ip}`);
 }

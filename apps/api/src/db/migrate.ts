@@ -3,6 +3,7 @@ import path from 'path';
 import pkg from 'pg';
 import dotenv from 'dotenv';
 import { hashPasswordSync } from '../lib/passwordHash';
+import { resolveSslConfig } from './index';
 import { runPendingMigrations } from './migrationRunner';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
@@ -29,7 +30,7 @@ async function runMigration() {
 
     dbClient = new Client({
       connectionString,
-      ssl: { rejectUnauthorized: false },
+      ssl: resolveSslConfig(connectionString),
     });
 
     try {
@@ -157,11 +158,11 @@ async function runMigration() {
       ON CONFLICT (academic_year_id, academic_level_id, custom_name) DO NOTHING;
     `);
 
-    // 4.5 Seed Core Demo Users with Argon2id Hashes
-    const passwordAdmin = hashPasswordSync('Admin@123');
-    const passwordTeacher = hashPasswordSync('Teacher@123');
-    const passwordStudent = hashPasswordSync('Student@123');
-    const passwordParent = hashPasswordSync('Parent@123');
+    // 4.5 Seed Core Demo Users with Argon2id Hashes (NEVER overwrite existing passwords!)
+    const passwordAdmin = hashPasswordSync(process.env.SEED_ADMIN_PASSWORD || 'Admin@123');
+    const passwordTeacher = hashPasswordSync(process.env.SEED_TEACHER_PASSWORD || 'Teacher@123');
+    const passwordStudent = hashPasswordSync(process.env.SEED_STUDENT_PASSWORD || 'Student@123');
+    const passwordParent = hashPasswordSync(process.env.SEED_PARENT_PASSWORD || 'Parent@123');
 
     await dbClient.query(`
       INSERT INTO users (id, email, password_hash, first_name, last_name, role, is_active)
@@ -170,9 +171,7 @@ async function runMigration() {
         ('usr_teacher_01', 'teacher@lpf.lk', $2, 'Kamal', 'Perera', 'TEACHER', TRUE),
         ('usr_student_01', 'student@lpf.lk', $3, 'Sahan', 'Navoda', 'STUDENT', TRUE),
         ('usr_parent_01', 'parent@lpf.lk', $4, 'Sunil', 'Navoda', 'PARENT', TRUE)
-      ON CONFLICT (email) DO UPDATE SET 
-        password_hash = EXCLUDED.password_hash,
-        is_active = TRUE;
+      ON CONFLICT (email) DO NOTHING;
     `, [passwordAdmin, passwordTeacher, passwordStudent, passwordParent]);
 
     // 4.6 Link Parent to Student

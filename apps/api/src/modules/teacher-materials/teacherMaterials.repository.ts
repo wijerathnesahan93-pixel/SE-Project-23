@@ -313,11 +313,25 @@ export class TeacherMaterialsRepository {
         ]
       );
 
-      for (const f of params.filesToInsert) {
+      if (params.filesToInsert.length > 0) {
+        const values: unknown[] = [];
+        const tuples = params.filesToInsert.map((f, i) => {
+          const offset = i * 7;
+          values.push(
+            f.id,
+            params.materialId,
+            f.fileName,
+            f.fileUrl,
+            f.fileSizeBytes,
+            f.mimeType,
+            f.storageKey
+          );
+          return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7})`;
+        });
         await client.query(
           `INSERT INTO learning_material_files (id, material_id, file_name, file_url, file_size_bytes, mime_type, storage_key)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [f.id, params.materialId, f.fileName, f.fileUrl, f.fileSizeBytes, f.mimeType, f.storageKey]
+           VALUES ${tuples.join(', ')}`,
+          values
         );
       }
 

@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { UserRole, APIResponse } from '@lpf/shared';
 import { query } from '../db/index';
 import { createCacheStoreFromEnv } from '../lib/cache';
+import { extractBearerOrCookieToken } from '../lib/cookies';
 
 export interface AuthenticatedUser {
   id: string;
@@ -24,17 +25,35 @@ declare global {
 // Distributed-ready bounded session cache (L1 Map + optional Redis REST L2)
 interface CachedSession {
   userId: string;
+  role?: UserRole;
   isRevoked: boolean;
   isActive: boolean;
   expiresAt: number;
   cachedAt: number;
 }
 
-const SESSION_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute session validation cache
+const SESSION_CACHE_TTL_MS = 60 * 1000; // 60-second bounded TTL limits cross-replica staleness
 const MAX_SESSION_CACHE_ENTRIES = 2000;
 const SESSION_KEY_PREFIX = 'session:';
 const sessionCache = createCacheStoreFromEnv(MAX_SESSION_CACHE_ENTRIES);
 const userSessionHashes = new Map<string, Set<string>>();
+
+function pruneExpiredUserSessionHashes(): void {
+  const now = Date.now();
+  for (const [userId, hashes] of userSessionHashes.entries()) {
+    for (const hash of hashes) {
+      const cached = sessionCache.get<CachedSession>(`${SESSION_KEY_PREFIX}${hash}`);
+      if (!cached || now - cached.cachedAt >= SESSION_CACHE_TTL_MS || cached.expiresAt < now) {
+        hashes.delete(hash);
+      }
+    }
+    if (hashes.size === 0) {
+      userSessionHashes.delete(userId);
+    }
+  }
+}
+
+setInterval(pruneExpiredUserSessionHashes, SESSION_CACHE_TTL_MS * 5).unref();
 
 export function invalidateSessionCache(token?: string) {
   if (token) {
@@ -66,19 +85,7 @@ export async function requireAuth(
   res: Response<APIResponse>,
   next: NextFunction
 ): Promise<void> {
-  let token = '';
-  const authHeader = req.headers.authorization;
-  const reqWithCookies = req as Request & { cookies?: { lpf_auth_token?: string } };
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
-  } else if (reqWithCookies.cookies?.lpf_auth_token) {
-    token = reqWithCookies.cookies.lpf_auth_token;
-  } else if (req.headers.cookie) {
-    const match = req.headers.cookie.match(/lpf_auth_token=([^;]+)/);
-    if (match) {
-      token = decodeURIComponent(match[1]);
-    }
-  }
+  const token = extractBearerOrCookieToken(req);
 
   if (!token) {
     res.status(401).json({
@@ -112,6 +119,7 @@ export async function requireAuth(
     const now = Date.now();
     const cached = await sessionCache.getAsync<CachedSession>(sessionKey);
 
+    let resolvedRole: UserRole = decoded.role;
     if (cached && now - cached.cachedAt < SESSION_CACHE_TTL_MS) {
       if (cached.isRevoked) {
         res.status(401).json({
@@ -143,10 +151,13 @@ export async function requireAuth(
         });
         return;
       }
+      if (cached.role) {
+        resolvedRole = cached.role;
+      }
     } else {
-      // Check token revocation and account status against PostgreSQL (SEC-08)
+      // Check token revocation, active status, and authoritative role against PostgreSQL (SEC-08)
       const sessionRes = await query(
-        `SELECT us.is_revoked, us.expires_at, u.is_active 
+        `SELECT us.is_revoked, us.expires_at, u.is_active, u.role 
          FROM user_sessions us
          JOIN users u ON us.user_id = u.id
          WHERE us.token_hash = $1 
@@ -174,11 +185,15 @@ export async function requireAuth(
 
       const session = sessionRes.rows[0];
       const expTime = new Date(session.expires_at).getTime();
+      if (session.role) {
+        resolvedRole = session.role as UserRole;
+      }
 
       sessionCache.set(
         sessionKey,
         {
           userId: decoded.id,
+          role: resolvedRole,
           isRevoked: session.is_revoked,
           isActive: session.is_active,
           expiresAt: expTime,
@@ -234,7 +249,7 @@ export async function requireAuth(
       }
     }
 
-    req.user = decoded;
+    req.user = { ...decoded, role: resolvedRole };
     next();
   } catch (err: unknown) {
     const errName = err instanceof Error ? err.name : undefined;

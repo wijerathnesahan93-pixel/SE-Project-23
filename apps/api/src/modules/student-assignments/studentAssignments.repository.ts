@@ -31,27 +31,29 @@ export class StudentAssignmentsRepository {
           FROM mcq_submission_answers msa
           WHERE msa.submission_id = sub.id AND msa.is_correct = true
         ) as correct_answers_count,
-        (
-          SELECT sf.file_name
-          FROM submission_versions sv
-          JOIN submission_files sf ON sf.submission_version_id = sv.id
-          WHERE sv.submission_id = sub.id
-          ORDER BY sv.attempt_number DESC, sf.uploaded_at DESC
-          LIMIT 1
-        ) as submitted_file_name,
-        (
-          SELECT sv.note_text
-          FROM submission_versions sv
-          WHERE sv.submission_id = sub.id
-          ORDER BY sv.attempt_number DESC
-          LIMIT 1
-        ) as student_submission_note
+        latest_ver.submitted_file_name,
+        latest_ver.student_submission_note
       FROM assignments a
       JOIN subjects s ON a.subject_id = s.id AND COALESCE(s.is_active, TRUE) = TRUE
       JOIN topics t ON a.topic_id = t.id
       JOIN academic_groups ag ON a.academic_group_id = ag.id
       LEFT JOIN users u ON a.created_by = u.id
       LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
+      LEFT JOIN LATERAL (
+        SELECT
+          sv.note_text AS student_submission_note,
+          (
+            SELECT sf.file_name
+            FROM submission_files sf
+            WHERE sf.submission_version_id = sv.id
+            ORDER BY sf.uploaded_at DESC
+            LIMIT 1
+          ) AS submitted_file_name
+        FROM submission_versions sv
+        WHERE sv.submission_id = sub.id
+        ORDER BY sv.attempt_number DESC
+        LIMIT 1
+      ) latest_ver ON TRUE
       WHERE a.is_published = true
         AND a.academic_group_id = ANY($2)
         AND EXISTS (

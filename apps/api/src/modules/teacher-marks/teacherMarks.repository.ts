@@ -100,13 +100,14 @@ export class TeacherMarksRepository {
   }
 
   async getTopicPerformance(subjectId: string, targetGroupId: string | null) {
-    const topicsRes = await query(
+    const combinedRes = await query(
       `
         WITH graded_subs AS (
           SELECT
             sub.id AS submission_id,
             sub.student_id,
             a.id AS assignment_id,
+            a.title AS assignment_title,
             a.topic_id AS fallback_topic_id,
             a.assignment_type,
             sub.final_percentage
@@ -122,6 +123,7 @@ export class TeacherMarksRepository {
             gs.student_id,
             gs.submission_id,
             gs.assignment_id,
+            gs.assignment_title,
             ROUND(
               (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
               / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
@@ -131,10 +133,10 @@ export class TeacherMarksRepository {
           JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
           JOIN mcq_questions mq ON mq.id = msa.question_id
           WHERE gs.assignment_type = 'MCQ'
-          GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.student_id, gs.submission_id, gs.assignment_id
+          GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.student_id, gs.submission_id, gs.assignment_id, gs.assignment_title
         ),
         topic_evidence AS (
-          SELECT topic_id, student_id, submission_id, assignment_id, topic_pct FROM mcq_evidence
+          SELECT topic_id, student_id, submission_id, assignment_id, assignment_title, topic_pct FROM mcq_evidence
 
           UNION ALL
 
@@ -143,117 +145,103 @@ export class TeacherMarksRepository {
             gs.student_id,
             gs.submission_id,
             gs.assignment_id,
+            gs.assignment_title,
             gs.final_percentage AS topic_pct
           FROM graded_subs gs
           LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
             ON me.submission_id = gs.submission_id
           WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
+        ),
+        student_topic_scores AS (
+          SELECT
+            te.topic_id,
+            u.id,
+            CONCAT(u.first_name, ' ', u.last_name) AS name,
+            u.email,
+            ROUND(AVG(te.topic_pct), 1)::numeric AS score,
+            COUNT(te.submission_id)::int AS completed_tasks,
+            MAX(te.assignment_title) AS last_assessment
+          FROM topic_evidence te
+          JOIN users u ON te.student_id = u.id
+          GROUP BY te.topic_id, u.id, u.first_name, u.last_name, u.email
+        ),
+        topic_assignments AS (
+          SELECT topic_id, COUNT(DISTINCT id)::int AS asg_count
+          FROM assignments
+          WHERE subject_id = $1 AND ($2::varchar IS NULL OR academic_group_id = $2)
+          GROUP BY topic_id
+        ),
+        topic_summary AS (
+          SELECT
+            t.id AS topic_id,
+            t.name AS topic_name,
+            COALESCE(ROUND(AVG(te.topic_pct), 1), 0)::numeric AS avg_mastery,
+            COUNT(DISTINCT te.student_id)::int AS total_students,
+            COUNT(DISTINCT CASE WHEN te.topic_pct < 50 THEN te.student_id END)::int AS weak_students_count,
+            GREATEST(COUNT(DISTINCT te.assignment_id), COALESCE(MAX(ta.asg_count), 0))::int AS assessments_count,
+            COUNT(te.submission_id)::int AS graded_submissions_count
+          FROM topics t
+          LEFT JOIN topic_evidence te ON te.topic_id = t.id
+          LEFT JOIN topic_assignments ta ON ta.topic_id = t.id
+          WHERE t.subject_id = $1
+          GROUP BY t.id, t.name
         )
-        SELECT 
-          t.id as topic_id, t.name as topic_name,
-          COALESCE(ROUND(AVG(te.topic_pct), 1), 0)::numeric as avg_mastery,
-          COUNT(DISTINCT te.student_id)::int as total_students,
-          COUNT(DISTINCT CASE WHEN te.topic_pct < 50 THEN te.student_id END)::int as weak_students_count,
-          COUNT(DISTINCT COALESCE(te.assignment_id, a.id))::int as assessments_count,
-          COUNT(te.submission_id)::int as graded_submissions_count
-        FROM topics t
-        LEFT JOIN topic_evidence te ON te.topic_id = t.id
-        LEFT JOIN assignments a ON a.topic_id = t.id AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-        WHERE t.subject_id = $1
-        GROUP BY t.id, t.name
-        ORDER BY avg_mastery ASC, t.name ASC
+        SELECT
+          ts.topic_id,
+          ts.topic_name,
+          ts.avg_mastery,
+          ts.total_students,
+          ts.weak_students_count,
+          ts.assessments_count,
+          ts.graded_submissions_count,
+          COALESCE(
+            (
+              SELECT JSONB_AGG(
+                JSONB_BUILD_OBJECT(
+                  'topic_id', sts.topic_id,
+                  'id', sts.id,
+                  'name', sts.name,
+                  'email', sts.email,
+                  'score', sts.score,
+                  'completed_tasks', sts.completed_tasks,
+                  'last_assessment', sts.last_assessment
+                )
+                ORDER BY sts.score ASC
+              )
+              FROM student_topic_scores sts
+              WHERE sts.topic_id = ts.topic_id
+            ),
+            '[]'::jsonb
+          ) AS students
+        FROM topic_summary ts
+        ORDER BY ts.avg_mastery ASC, ts.topic_name ASC
       `,
       [subjectId, targetGroupId]
     );
 
-    const activeTopicIds = topicsRes.rows
-      .filter((r) => Number(r.graded_submissions_count) > 0)
-      .map((r) => r.topic_id);
-
     const strugglingByTopic = new Map<string, any[]>();
     const studentsByTopic = new Map<string, any[]>();
-    if (activeTopicIds.length > 0) {
-      const studentsRes = await query(
-        `
-          WITH graded_subs AS (
-            SELECT
-              sub.id AS submission_id,
-              sub.student_id,
-              a.topic_id AS fallback_topic_id,
-              a.title AS assignment_title,
-              a.assignment_type,
-              sub.final_percentage
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = $1
-              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-              AND sub.status = 'GRADED'
-          ),
-          mcq_evidence AS (
-            SELECT
-              COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
-              gs.student_id,
-              gs.submission_id,
-              gs.assignment_title,
-              ROUND(
-                (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
-                / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
-                2
-              ) AS topic_pct
-            FROM graded_subs gs
-            JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
-            JOIN mcq_questions mq ON mq.id = msa.question_id
-            WHERE gs.assignment_type = 'MCQ'
-            GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.student_id, gs.submission_id, gs.assignment_title
-          ),
-          topic_evidence AS (
-            SELECT topic_id, student_id, submission_id, assignment_title, topic_pct FROM mcq_evidence
-
-            UNION ALL
-
-            SELECT
-              gs.fallback_topic_id AS topic_id,
-              gs.student_id,
-              gs.submission_id,
-              gs.assignment_title,
-              gs.final_percentage AS topic_pct
-            FROM graded_subs gs
-            LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
-              ON me.submission_id = gs.submission_id
-            WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
-          )
-          SELECT 
-            te.topic_id, u.id,
-            CONCAT(u.first_name, ' ', u.last_name) as name,
-            u.email,
-            ROUND(AVG(te.topic_pct), 1)::numeric as score,
-            COUNT(te.submission_id)::int as completed_tasks,
-            MAX(te.assignment_title) as last_assessment
-          FROM topic_evidence te
-          JOIN users u ON te.student_id = u.id
-          WHERE te.topic_id = ANY($3)
-          GROUP BY te.topic_id, u.id, u.first_name, u.last_name, u.email
-          ORDER BY te.topic_id, score ASC
-        `,
-        [subjectId, targetGroupId, activeTopicIds]
-      );
-
-      for (const s of studentsRes.rows) {
-        const allArr = studentsByTopic.get(s.topic_id) || [];
-        allArr.push(s);
-        studentsByTopic.set(s.topic_id, allArr);
-
-        if (Number(s.score) < 50) {
-          const weakArr = strugglingByTopic.get(s.topic_id) || [];
-          if (weakArr.length < 20) {
-            weakArr.push(s);
-            strugglingByTopic.set(s.topic_id, weakArr);
-          }
+    const topics = combinedRes.rows.map((r: any) => {
+      const students = Array.isArray(r.students) ? r.students : [];
+      if (students.length > 0) {
+        studentsByTopic.set(r.topic_id, students);
+        const weak = students.filter((s: any) => Number(s.score) < 50).slice(0, 20);
+        if (weak.length > 0) {
+          strugglingByTopic.set(r.topic_id, weak);
         }
       }
-    }
+      return {
+        topic_id: r.topic_id,
+        topic_name: r.topic_name,
+        avg_mastery: r.avg_mastery,
+        total_students: r.total_students,
+        weak_students_count: r.weak_students_count,
+        assessments_count: r.assessments_count,
+        graded_submissions_count: r.graded_submissions_count,
+      };
+    });
 
-    return { topics: topicsRes.rows, strugglingByTopic, studentsByTopic };
+    return { topics, strugglingByTopic, studentsByTopic };
   }
 
   async getMarksMeta(teacherId: string, isAdmin = false) {
@@ -1134,6 +1122,14 @@ export class TeacherMarksRepository {
           throw new Error(`LOCKED_RESULT:${entryItem.studentId}`);
         }
 
+        const compIds: string[] = [];
+        const rowIds: string[] = [];
+        const rawMarks: Array<number | null> = [];
+        const maxRawSnapshots: number[] = [];
+        const weightedMarks: Array<number | null> = [];
+        const weightFactorSnapshots: number[] = [];
+        const absentFlags: boolean[] = [];
+
         for (const comp of entryItem.components) {
           const cMeta = params.componentMetaMap.get(comp.componentId);
           if (!cMeta) continue;
@@ -1142,12 +1138,39 @@ export class TeacherMarksRepository {
               ? null
               : Math.round(comp.rawMark * cMeta.weightFactor * 100) / 100;
 
+          rowIds.push(generateId('scr'));
+          compIds.push(comp.componentId);
+          rawMarks.push(comp.isAbsent ? null : comp.rawMark);
+          maxRawSnapshots.push(cMeta.maxRawMark);
+          weightedMarks.push(weightedMark);
+          weightFactorSnapshots.push(cMeta.weightFactor);
+          absentFlags.push(comp.isAbsent);
+        }
+
+        if (compIds.length > 0) {
           await client.query(
             `INSERT INTO student_component_results (
                id, student_exam_entry_id, component_id, raw_mark,
                max_raw_mark_snapshot, weighted_mark, weight_factor_snapshot,
                is_absent, recorded_by, is_locked, updated_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, CURRENT_TIMESTAMP)
+             )
+             SELECT
+               u.id, $1, u.component_id, u.raw_mark,
+               u.max_raw_mark_snapshot, u.weighted_mark, u.weight_factor_snapshot,
+               u.is_absent, $2, FALSE, CURRENT_TIMESTAMP
+             FROM UNNEST(
+               $3::varchar[],
+               $4::varchar[],
+               $5::numeric[],
+               $6::numeric[],
+               $7::numeric[],
+               $8::numeric[],
+               $9::boolean[]
+             ) AS u(
+               id, component_id, raw_mark,
+               max_raw_mark_snapshot, weighted_mark, weight_factor_snapshot,
+               is_absent
+             )
              ON CONFLICT (student_exam_entry_id, component_id) DO UPDATE SET
                raw_mark = EXCLUDED.raw_mark,
                max_raw_mark_snapshot = EXCLUDED.max_raw_mark_snapshot,
@@ -1158,15 +1181,15 @@ export class TeacherMarksRepository {
                updated_at = CURRENT_TIMESTAMP
              WHERE student_component_results.is_locked = FALSE`,
             [
-              generateId('scr'),
               entryId,
-              comp.componentId,
-              comp.isAbsent ? null : comp.rawMark,
-              cMeta.maxRawMark,
-              weightedMark,
-              cMeta.weightFactor,
-              comp.isAbsent,
               params.teacherId,
+              rowIds,
+              compIds,
+              rawMarks,
+              maxRawSnapshots,
+              weightedMarks,
+              weightFactorSnapshots,
+              absentFlags,
             ]
           );
         }

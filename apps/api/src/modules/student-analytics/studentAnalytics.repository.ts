@@ -1,4 +1,4 @@
-import { query } from '../../db';
+import { query, withTransaction } from '../../db';
 
 export class StudentAnalyticsRepository {
   async fetchDashboardOverviewData(studentId: string) {
@@ -501,6 +501,62 @@ export class StudentAnalyticsRepository {
       ]
     );
     return res.rows[0];
+  }
+
+  async releaseTermReportsAtomically(params: {
+    academicTermId: string;
+    status: 'GENERATED' | 'RELEASED';
+    reports: Array<{
+      id: string;
+      studentId: string;
+      academicYearId: string;
+      academicGroupId: string;
+      reportDataJson: Record<string, any>;
+    }>;
+  }) {
+    if (params.reports.length === 0) return;
+    await withTransaction(async (client) => {
+      for (const r of params.reports) {
+        await client.query(
+          `
+            INSERT INTO term_reports (
+              id, student_id, academic_year_id, academic_term_id, academic_group_id,
+              report_data_json, status, generated_at, released_at
+            )
+            VALUES (
+              $1, $2, $3, $4, $5, $6::jsonb, $7, CURRENT_TIMESTAMP,
+              CASE WHEN $7 = 'RELEASED' THEN CURRENT_TIMESTAMP ELSE NULL END
+            )
+            ON CONFLICT (student_id, academic_term_id)
+            DO UPDATE SET
+              report_data_json = EXCLUDED.report_data_json,
+              status = EXCLUDED.status,
+              generated_at = CURRENT_TIMESTAMP,
+              released_at = CASE WHEN EXCLUDED.status = 'RELEASED' THEN COALESCE(term_reports.released_at, CURRENT_TIMESTAMP) ELSE term_reports.released_at END
+          `,
+          [
+            r.id,
+            r.studentId,
+            r.academicYearId,
+            params.academicTermId,
+            r.academicGroupId,
+            JSON.stringify(r.reportDataJson),
+            params.status,
+          ]
+        );
+      }
+
+      if (params.status === 'RELEASED') {
+        await client.query(
+          `
+            UPDATE physical_exam_marks
+            SET is_locked = TRUE, updated_at = CURRENT_TIMESTAMP
+            WHERE academic_term_id = $1 AND student_id = ANY($2::varchar[])
+          `,
+          [params.academicTermId, params.reports.map((r) => r.studentId)]
+        );
+      }
+    });
   }
 
   async findStudentsForTermRelease(academicGroupId?: string) {
