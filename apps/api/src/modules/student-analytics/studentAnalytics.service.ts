@@ -185,11 +185,9 @@ export class StudentAnalyticsService {
       fullName: `${userRow?.first_name || 'Student'} ${userRow?.last_name || ''}`.trim(),
       email: userRow?.email || 'student@lpf.lk',
       initials: `${(userRow?.first_name || 'S')[0]}${(userRow?.last_name || 'T')[0]}`.toUpperCase(),
-      studentCode: userRow?.class_code
-        ? `LPF-ST-${userRow.id.substring(userRow.id.length - 4).toUpperCase()}`
-        : 'LPF-ST-0284',
-      academicGroup: userRow?.group_name || 'Cambridge Upper Secondary / Year 10-A',
-      academicLevel: userRow?.level_name || 'Cambridge IGCSE',
+      studentCode: formatStudentCode(userRow?.id || studentId),
+      academicGroup: userRow?.group_name || null,
+      academicLevel: userRow?.level_name || null,
     };
 
     const attSummary = computeAttendanceSummary({
@@ -717,6 +715,14 @@ export class StudentAnalyticsService {
     const students = await this.repository.findStudentsForTermRelease(params.academicGroupId);
     const releasedStudentIds: string[] = [];
 
+    const compiledReports: Array<{
+      id: string;
+      studentId: string;
+      academicYearId: string;
+      academicGroupId: string;
+      reportDataJson: Record<string, any>;
+    }> = [];
+
     for (const row of students) {
       const compiled = await this.getReports(row.student_id, params.academicTermId);
       const reportDataJson = {
@@ -747,20 +753,40 @@ export class StudentAnalyticsService {
         })),
       };
 
-      await this.repository.upsertTermReportRow({
+      compiledReports.push({
         id: generateId('tr'),
         studentId: row.student_id,
         academicYearId: row.academic_year_id,
-        academicTermId: params.academicTermId,
         academicGroupId: row.academic_group_id,
         reportDataJson,
-        status: targetStatus,
       });
       releasedStudentIds.push(row.student_id);
     }
 
+    if (typeof this.repository.releaseTermReportsAtomically === 'function') {
+      await this.repository.releaseTermReportsAtomically({
+        academicTermId: params.academicTermId,
+        status: targetStatus,
+        reports: compiledReports,
+      });
+    } else {
+      for (const r of compiledReports) {
+        await this.repository.upsertTermReportRow({
+          id: r.id,
+          studentId: r.studentId,
+          academicYearId: r.academicYearId,
+          academicTermId: params.academicTermId,
+          academicGroupId: r.academicGroupId,
+          reportDataJson: r.reportDataJson,
+          status: targetStatus,
+        });
+      }
+      if (targetStatus === 'RELEASED' && releasedStudentIds.length > 0) {
+        await this.repository.lockPhysicalMarksForTerm(releasedStudentIds, params.academicTermId);
+      }
+    }
+
     if (targetStatus === 'RELEASED' && releasedStudentIds.length > 0) {
-      await this.repository.lockPhysicalMarksForTerm(releasedStudentIds, params.academicTermId);
       void this.notifier?.notifyTermReportsReleased({
         adminId: params.adminId,
         studentIds: releasedStudentIds,

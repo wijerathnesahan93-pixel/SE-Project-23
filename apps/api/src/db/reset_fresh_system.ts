@@ -3,6 +3,7 @@ import path from 'path';
 import pkg from 'pg';
 import dotenv from 'dotenv';
 import { hashPasswordSync } from '../lib/passwordHash';
+import { resolveSslConfig } from './index';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 dotenv.config();
@@ -51,7 +52,7 @@ export async function resetFreshSystem() {
 
   const client = new Client({
     connectionString,
-    ssl: (!connectionString || connectionString.includes('localhost') || connectionString.includes('127.0.0.1')) ? false : { rejectUnauthorized: false },
+    ssl: resolveSslConfig(connectionString),
   });
 
   try {

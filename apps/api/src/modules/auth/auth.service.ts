@@ -289,7 +289,7 @@ export class AuthService {
       newPasswordHash,
       ipAddress: params.ipAddress,
     });
-    invalidateUserSessionsCache(user.id);
+    (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(user.id);
 
     return {
       message: 'Your password has been reset successfully. You may now sign in.',

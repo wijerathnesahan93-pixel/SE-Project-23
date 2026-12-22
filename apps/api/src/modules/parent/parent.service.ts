@@ -322,7 +322,7 @@ export class ParentService {
       lastName: sUser.last_name,
       fullName: `${sUser.first_name || ''} ${sUser.last_name || ''}`.trim(),
       email: sUser.email,
-      studentCode: `LPF-ST-${String(sUser.id).slice(-4).toUpperCase()}`,
+      studentCode: formatStudentCode(sUser.id),
       className: sUser.class_name,
       levelName: sUser.level_name,
       cambridgeStage: sUser.cambridge_stage,

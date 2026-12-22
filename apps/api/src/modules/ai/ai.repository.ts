@@ -99,17 +99,18 @@ export class AiRepository {
         `
           SELECT c.id, c.title, c.subject_id, c.created_at, c.updated_at,
                  s.name as subject_name, s.code as subject_code,
-                 COUNT(m.id)::int as message_count,
-                 (
-                   SELECT content FROM ai_chat_messages 
-                   WHERE conversation_id = c.id 
-                   ORDER BY created_at DESC LIMIT 1
-                 ) as last_message
+                 COALESCE(msg_agg.message_count, 0) as message_count,
+                 msg_agg.last_message
           FROM ai_chat_conversations c
           LEFT JOIN subjects s ON s.id = c.subject_id
-          LEFT JOIN ai_chat_messages m ON m.conversation_id = c.id
+          LEFT JOIN LATERAL (
+            SELECT
+              COUNT(*)::int as message_count,
+              (ARRAY_AGG(m.content ORDER BY m.created_at DESC))[1] as last_message
+            FROM ai_chat_messages m
+            WHERE m.conversation_id = c.id
+          ) msg_agg ON TRUE
           WHERE c.student_id = $1
-          GROUP BY c.id, s.name, s.code
           ORDER BY c.updated_at DESC
         `,
         [studentId]

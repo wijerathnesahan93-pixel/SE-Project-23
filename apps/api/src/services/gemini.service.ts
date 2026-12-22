@@ -64,8 +64,13 @@ export function resetGeminiModelCooldowns(): void {
 
 export function getCandidateGeminiModels(preferredModel?: string, now = Date.now()): string[] {
   const configured = preferredModel || process.env.GEMINI_MODEL?.trim();
+  const envFallbacks = (process.env.GEMINI_FALLBACK_MODELS || '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const fallbackPool = envFallbacks.length > 0 ? envFallbacks : DEFAULT_FALLBACK_MODELS;
   const base = Array.from(
-    new Set([configured, ...DEFAULT_FALLBACK_MODELS].filter((m): m is string => Boolean(m)))
+    new Set([configured, ...fallbackPool].filter((m): m is string => Boolean(m)))
   );
   const healthy: string[] = [];
   const coolingDown: string[] = [];

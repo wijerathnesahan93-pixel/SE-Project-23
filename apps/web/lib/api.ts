@@ -128,7 +128,9 @@ export function getCachedApiResponse<T>(
           localStorage.removeItem(storageKey);
         }
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[apiCache] Failed to read persistent cache entry:', err);
+    }
   }
 
   return null;
@@ -144,7 +146,9 @@ export function setCachedApiResponse<T>(endpoint: string, data: APIResponse<T>):
         `${PERSISTENT_CACHE_PREFIX}${key}`,
         JSON.stringify({ data, timestamp: now })
       );
-    } catch {}
+    } catch (err) {
+      console.warn('[apiCache] Failed to persist API response:', err);
+    }
   }
 }
 
@@ -251,7 +255,9 @@ export async function fetchAPI<T>(
           localStorage.removeItem('lpf_parent_selected_child_id');
           localStorage.removeItem('lms_classes_cohorts_v1');
           localStorage.removeItem('lpf_parent_student_relationships_cache');
-        } catch {}
+        } catch (err) {
+          console.warn('[auth] Failed to clear session keys on 401:', err);
+        }
         invalidateApiCache();
         if (!isRedirectingOn401 && !window.location.pathname.startsWith('/login')) {
           isRedirectingOn401 = true;
