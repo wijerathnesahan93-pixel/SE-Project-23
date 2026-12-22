@@ -6,13 +6,11 @@ import { ClassCohort } from './types';
 
 interface ClassDetailHeaderProps {
   cohort: ClassCohort;
-  onAddTerm: () => void;
   onEnrolStudent: () => void;
 }
 
 export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
   cohort,
-  onAddTerm,
   onEnrolStudent,
 }) => {
   return (
@@ -47,15 +45,6 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
 
       {/* Action Buttons */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5 w-full xl:w-auto shrink-0">
-        <button
-          type="button"
-          onClick={onAddTerm}
-          className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] hover:bg-[#E7DFF8] rounded-xl text-xs sm:text-sm font-bold transition-all shadow-2xs cursor-pointer active:scale-95 w-full sm:w-auto"
-        >
-          <Plus size={16} className="shrink-0" />
-          <span>Add Term</span>
-        </button>
-
         <button
           type="button"
           onClick={onEnrolStudent}

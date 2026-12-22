@@ -11,13 +11,14 @@ import {
   AdminLayoutContext,
 } from '@/components/admin/AdminLayoutContext';
 import { AcademicTermProvider } from '@/context/AcademicTermContext';
-import { fetchAPI } from '@/lib/api';
 import { useAuthSession } from '@/hooks/useAuthSession';
+import { performLogout } from '@/lib/auth';
 
 const ROUTE_BREADCRUMBS: Record<string, string> = {
   '/admin': 'Admin Dashboard',
   '/admin/users': 'User Management',
-  '/admin/classes': 'Classes, Terms and Enrolments',
+  '/admin/classes': 'Classes & Enrolments',
+  '/admin/academic-calendar': 'Academic Calendar & Promotions',
   '/admin/parent-student': 'Parent-Student Linking',
   '/admin/attendance': 'Class Attendance',
   '/admin/institute-profile': 'Institute Profile',
@@ -28,7 +29,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [academicPeriodText, setAcademicPeriodText] = useState<string>('2026 - Term 1');
   const [headerConfig, setHeaderConfig] = useState<AdminHeaderConfig>({});
-  const { user, logout } = useAuthSession(['ADMIN'], pathname);
+  const { user } = useAuthSession(['ADMIN'], pathname);
 
   const adminUser = useMemo<AdminUserProfile>(() => {
     if (!user) return DEFAULT_ADMIN_USER;
@@ -49,13 +50,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [pathname]);
 
   const handleLogout = useCallback(async () => {
-    try {
-      await fetchAPI('/auth/logout', { method: 'POST' });
-    } catch (err) {
-      console.warn('[AdminLayout] Remote logout failed:', err);
-    }
-    logout(true);
-  }, [logout]);
+    await performLogout('/login');
+  }, []);
 
   const defaultBreadcrumb = ROUTE_BREADCRUMBS[pathname] || 'Admin Dashboard';
 
@@ -83,6 +79,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           <div className="flex-1 min-w-0 flex flex-col lg:pl-[240px] w-full max-w-full">
             <AdminHeader
+              key="admin-header"
               user={adminUser}
               breadcrumbCurrent={headerConfig.breadcrumbCurrent ?? defaultBreadcrumb}
               academicPeriodText={academicPeriodText}
@@ -91,7 +88,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               onSearchChange={headerConfig.onSearchChange}
             />
 
-            {children}
+            <div key="admin-content" className="contents">
+              {children}
+            </div>
           </div>
         </div>
       </AdminLayoutContext.Provider>

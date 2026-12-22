@@ -1,5 +1,6 @@
 import { UserRole } from '@lpf/shared';
 import { invalidateApiCache } from './api';
+import { resolveApiBaseUrl } from './api-config';
 
 export interface AuthUser {
   id: string;
@@ -40,10 +41,36 @@ export function clearAuthSession(skipRemoteLogout = false): void {
   const secureFlag = isSecure ? '; Secure' : '';
   document.cookie = `lpf_auth_role=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
   if (!skipRemoteLogout) {
-    void fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch((err) => {
+    void fetch(`${resolveApiBaseUrl(true)}/auth/logout`, { method: 'POST', credentials: 'include' }).catch((err) => {
       console.warn('[auth] Remote logout request failed during session clear:', err);
     });
   }
+}
+
+/**
+ * Reliable logout helper for all portals:
+ * 1. Awaits /auth/logout (with a 3s timeout) so the HttpOnly cookie is cleared
+ *    BEFORE navigation — preventing middleware.ts from bouncing the user back in.
+ * 2. Clears localStorage, API caches, and legacy cookies.
+ * 3. Performs a hard navigation to /login to reset all React/Next.js router state.
+ */
+export async function performLogout(redirectPath = '/login'): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 3000);
+  try {
+    await fetch(`${resolveApiBaseUrl(true)}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      signal: controller.signal,
+    });
+  } catch (err) {
+    console.warn('[auth] Remote logout timed out or failed, proceeding with local clear:', err);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+  clearAuthSession(true);
+  window.location.replace(redirectPath);
 }
 
 export function getStoredUser(): AuthUser | null {

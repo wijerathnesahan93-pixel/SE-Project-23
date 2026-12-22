@@ -664,6 +664,59 @@ export class TeacherMarksService {
     };
   }
 
+  async listExaminations(filters: {
+    academicYearId?: string;
+    academicTermId?: string;
+    academicGroupId?: string;
+  }) {
+    const examinations = await this.repository.listExaminations(filters);
+    return { examinations };
+  }
+
+  async createExamination(
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, unknown>
+  ) {
+    const academicYearId = String(body.academicYearId || '').trim();
+    const academicTermId = String(body.academicTermId || '').trim();
+    const academicGroupId = String(body.academicGroupId || '').trim();
+    const title = String(body.title || '').trim();
+    const examType = String(body.examType || 'END_TERM').trim();
+    const maxMark = Number(body.maxMark) || 100;
+    const examDate = body.examDate ? String(body.examDate).trim() : null;
+
+    if (!academicYearId || !academicTermId || !academicGroupId || !title) {
+      throw new BadRequestError(
+        'academicYearId, academicTermId, academicGroupId, and title are required.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (requesterRole !== USER_ROLES.ADMIN) {
+      const assignedGroups = await this.repository.getAssignedSubjectsAndGroups(teacherId);
+      const teachesGroup = assignedGroups.groupList.some(
+        (g: { id: string }) => g.id === academicGroupId
+      );
+      if (!teachesGroup) {
+        throw new ForbiddenError('You are not assigned to create examinations for this class.');
+      }
+    }
+
+    const exam = await this.repository.createExamination({
+      id: generateId('exm'),
+      academicYearId,
+      academicTermId,
+      academicGroupId,
+      title,
+      examType,
+      maxMark,
+      examDate,
+      createdBy: teacherId,
+    });
+    return { examination: exam, message: 'Examination created successfully.' };
+  }
+
   async savePhysicalMarks(
     teacherId: string,
     requesterRole: string | undefined,
@@ -672,6 +725,7 @@ export class TeacherMarksService {
     const academicYearId = body.academicYearId as string | undefined;
     const academicTermId = body.academicTermId as string | undefined;
     const academicGroupId = body.academicGroupId as string | undefined;
+    const examinationId = (body.examinationId as string | undefined) || null;
     const subjectId = body.subjectId as string | undefined;
     const marks = body.marks as Array<{ studentId?: string; mark?: number | string }> | undefined;
     const maxMark = body.maxMark as number | string | undefined;
@@ -687,7 +741,8 @@ export class TeacherMarksService {
       const assigned = await this.repository.isTeacherAssignedTo(
         teacherId,
         subjectId,
-        academicGroupId
+        academicGroupId,
+        academicYearId
       );
       if (!assigned) {
         throw new ForbiddenError(
@@ -698,6 +753,23 @@ export class TeacherMarksService {
 
     if (!Array.isArray(marks) || marks.length === 0) {
       throw new BadRequestError('No mark entries provided to save.', 'NO_MARKS');
+    }
+
+    if (typeof this.repository.findActiveEnrolledStudentIdsForClassSubject === 'function') {
+      const eligibleIds = await this.repository.findActiveEnrolledStudentIdsForClassSubject(
+        academicYearId,
+        academicGroupId,
+        subjectId
+      );
+      const eligibleSet = new Set(eligibleIds);
+      const ineligibleIds = marks
+        .map((m) => String(m.studentId || '').trim())
+        .filter((sid) => sid && !eligibleSet.has(sid));
+      if (ineligibleIds.length > 0) {
+        throw new ForbiddenError(
+          `Cannot record marks for students who are not actively enrolled in this class and subject (${ineligibleIds.join(', ')}).`
+        );
+      }
     }
 
     const effectiveMaxMark =
@@ -754,6 +826,7 @@ export class TeacherMarksService {
       academicYearId,
       academicTermId,
       academicGroupId,
+      examinationId,
       subjectId,
       teacherId,
       maxMark: effectiveMaxMark,

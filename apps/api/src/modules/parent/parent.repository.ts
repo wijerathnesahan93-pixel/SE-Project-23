@@ -152,31 +152,25 @@ export class ParentRepository {
             ORDER BY a.created_at DESC 
             LIMIT 1
           ) as recent_topic,
-          (
-            SELECT sub.final_percentage
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = s.id AND sub.student_id = $1 AND sub.status = 'GRADED'
-            ORDER BY sub.graded_at DESC NULLS LAST
-            LIMIT 1
-          ) as last_score,
-          (
-            SELECT ROUND(AVG(sub.final_percentage))::int
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = s.id AND sub.student_id = $1 AND sub.status = 'GRADED'
-          ) as topic_avg_percentage,
-          (
-            SELECT COUNT(*)::int
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = s.id AND sub.student_id = $1 AND sub.status = 'GRADED'
-          ) as assessments_count
+          sub_agg.last_score,
+          sub_agg.topic_avg_percentage,
+          COALESCE(sub_agg.assessments_count, 0) as assessments_count
         FROM subjects s
         JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
         LEFT JOIN student_group_assignments sga ON sga.student_id = $1 AND sga.is_active = true
         LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga.academic_group_id IS NULL OR ta.academic_group_id = sga.academic_group_id)
         LEFT JOIN users t ON t.id = ta.teacher_id
+        LEFT JOIN LATERAL (
+          SELECT
+            (ARRAY_AGG(sub.final_percentage ORDER BY sub.graded_at DESC NULLS LAST))[1] AS last_score,
+            ROUND(AVG(sub.final_percentage))::int AS topic_avg_percentage,
+            COUNT(*)::int AS assessments_count
+          FROM submissions sub
+          JOIN assignments a ON a.id = sub.assignment_id
+          WHERE a.subject_id = s.id
+            AND sub.student_id = $1
+            AND sub.status = 'GRADED'
+        ) sub_agg ON TRUE
         WHERE COALESCE(s.is_active, TRUE) = TRUE
         ORDER BY s.name ASC
       `,
@@ -333,9 +327,9 @@ export class ParentRepository {
           es.series_code,
           so.id AS option_id,
           so.option_code,
-          so.option_title,
+          so.title AS option_title,
           so.qualification_type,
-          so.tier,
+          so.assessment_route AS tier,
           so.max_grade_cap,
           s.id AS subject_id,
           s.name AS subject_name,

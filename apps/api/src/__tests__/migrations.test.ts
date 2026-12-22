@@ -10,12 +10,12 @@ import {
   type MigrationDbClient,
 } from '../db/migrationRunner';
 
-test('Canonical schema.sql defines 44 tables with all reconciled runtime and Cambridge columns (ARCH-03)', () => {
+test('Canonical schema.sql defines 47 tables with all reconciled runtime and Cambridge columns (ARCH-03)', () => {
   const schemaPath = path.resolve(__dirname, '../db/schema.sql');
   const schemaSql = fs.readFileSync(schemaPath, 'utf8');
 
   const createMatches = [...schemaSql.matchAll(/CREATE TABLE IF NOT EXISTS\s+([a-z0-9_]+)/gi)];
-  assert.equal(createMatches.length, 44);
+  assert.equal(createMatches.length, 47);
 
   const requiredColumns = [
     ['users', 'specialization_subject_id'],
@@ -41,6 +41,10 @@ test('Canonical schema.sql defines 44 tables with all reconciled runtime and Cam
     ['student_exam_entries', 'carried_forward_entry_id'],
     ['student_component_results', 'weighted_mark'],
     ['student_qualification_results', 'result_snapshot_json'],
+    ['class_subjects', 'academic_group_id'],
+    ['examinations', 'exam_type'],
+    ['student_promotions', 'outcome'],
+    ['physical_exam_marks', 'examination_id'],
   ] as const;
 
   for (const [table, column] of requiredColumns) {

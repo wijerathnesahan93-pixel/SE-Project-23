@@ -9,6 +9,7 @@ function getApiBaseUrl(): string {
 // Enables 0ms instantaneous navigation AND 0ms instantaneous page refresh with zero data flickering
 const apiCache = new Map<string, { data: APIResponse<unknown>; timestamp: number }>();
 const inFlightRequests = new Map<string, Promise<APIResponse<unknown>>>();
+let isRedirectingOn401 = false;
 
 // Cache TTL: 2 minutes for freshness
 const CACHE_TTL_MS = 120000;
@@ -184,6 +185,9 @@ export async function fetchAPI<T>(
     }
     if (endpoint.includes('academic-terms') || endpoint.includes('academic-years') || endpoint.includes('classes')) {
       invalidateApiCache('auth/current-term');
+      invalidateApiCache('admin/academic-calendar');
+      invalidateApiCache('admin/classes');
+      invalidateApiCache('admin/dashboard-overview');
     }
     if (endpoint.includes('institute-profile')) {
       invalidateApiCache('auth/institute');
@@ -232,6 +236,37 @@ export async function fetchAPI<T>(
         headers,
         credentials: options.credentials || 'include',
       });
+      if (
+        typeof window !== 'undefined' &&
+        res.status === 401 &&
+        !endpoint.startsWith('/auth/login') &&
+        !endpoint.startsWith('/auth/logout') &&
+        !endpoint.startsWith('/auth/forgot-password') &&
+        !endpoint.startsWith('/auth/reset-password') &&
+        !endpoint.startsWith('/auth/institute')
+      ) {
+        try {
+          localStorage.removeItem('lpf_auth_token');
+          localStorage.removeItem('lpf_auth_user');
+          localStorage.removeItem('lpf_parent_selected_child_id');
+          localStorage.removeItem('lms_classes_cohorts_v1');
+          localStorage.removeItem('lpf_parent_student_relationships_cache');
+        } catch {}
+        invalidateApiCache();
+        if (!isRedirectingOn401 && !window.location.pathname.startsWith('/login')) {
+          isRedirectingOn401 = true;
+          const baseUrl = getApiBaseUrl();
+          void fetch(`${baseUrl}/auth/logout`, {
+            method: 'POST',
+            credentials: 'include',
+          })
+            .catch(() => {})
+            .finally(() => {
+              window.location.replace('/login');
+            });
+        }
+      }
+
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         const text = await res.text();

@@ -156,6 +156,12 @@ export async function requireAuth(
 
       // Enforce fail-closed session existence check
       if (sessionRes.rows.length === 0) {
+        res.clearCookie('lpf_auth_token', {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/',
+        });
         res.status(401).json({
           success: false,
           error: {
@@ -189,6 +195,12 @@ export async function requireAuth(
       hashes.add(tokenHash);
 
       if (session.is_revoked) {
+        res.clearCookie('lpf_auth_token', {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          path: '/',
+        });
         res.status(401).json({
           success: false,
           error: {

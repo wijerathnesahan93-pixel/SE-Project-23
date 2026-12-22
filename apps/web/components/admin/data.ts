@@ -56,9 +56,15 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
   },
   {
     id: 'classes-enrolments',
-    label: 'Classes, Terms and Enrolments',
+    label: 'Classes & Enrolments',
     href: '/admin/classes',
     iconName: 'GraduationCap',
+  },
+  {
+    id: 'academic-calendar',
+    label: 'Academic Calendar & Promotions',
+    href: '/admin/academic-calendar',
+    iconName: 'Calendar',
   },
   {
     id: 'parent-student-linking',

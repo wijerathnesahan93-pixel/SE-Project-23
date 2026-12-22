@@ -48,10 +48,10 @@ export class AttendanceRepository {
     const [q, termsRes] = await Promise.all([
       query(`
         WITH group_students AS (
-          SELECT sga.academic_group_id, sga.student_id
+          SELECT sga.academic_group_id, sga.academic_year_id, sga.student_id
           FROM student_group_assignments sga
           JOIN users u ON u.id = sga.student_id AND u.is_active = true
-          WHERE sga.is_active = true
+          WHERE sga.is_active = true AND sga.status = 'ACTIVE'
         ),
         student_stats AS (
           SELECT 
@@ -60,7 +60,10 @@ export class AttendanceRepository {
             COUNT(ar.id) FILTER (WHERE ar.status IN ('PRESENT', 'LATE'))::float
               / NULLIF(COUNT(ar.id) FILTER (WHERE ar.status IN ('PRESENT', 'ABSENT', 'LATE')), 0)::float as att_rate
           FROM group_students gs
-          LEFT JOIN attendance_records ar ON ar.student_id = gs.student_id
+          LEFT JOIN attendance_records ar
+            ON ar.student_id = gs.student_id
+           AND (ar.academic_group_id = gs.academic_group_id OR ar.academic_group_id IS NULL)
+           AND (ar.academic_year_id = gs.academic_year_id OR ar.academic_year_id IS NULL)
           GROUP BY gs.academic_group_id, gs.student_id
         )
         SELECT 
@@ -221,20 +224,35 @@ export class AttendanceRepository {
     alreadyMarked: boolean;
   }) {
     return withTransaction(async (client) => {
+      const enrRes = await client.query(
+        `SELECT academic_year_id, academic_group_id
+         FROM student_group_assignments
+         WHERE student_id = $1 AND is_active = TRUE AND status = 'ACTIVE'
+         ORDER BY enrolled_at DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        [params.studentId]
+      );
+      const activeYearId = enrRes.rows[0]?.academic_year_id || null;
+      const activeGroupId = enrRes.rows[0]?.academic_group_id || null;
+
       const upsertRes = await client.query(
         `
-          INSERT INTO attendance_records (id, student_id, date, status, source, remarks, recorded_at)
-          VALUES ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, $6, CURRENT_TIMESTAMP)
+          INSERT INTO attendance_records (id, student_id, academic_year_id, academic_group_id, date, status, source, remarks, recorded_at)
+          VALUES ($1, $2, $3, $4, COALESCE($5::date, CURRENT_DATE), $6, $7, $8, CURRENT_TIMESTAMP)
           ON CONFLICT (student_id, date) DO UPDATE 
           SET status = EXCLUDED.status, 
               source = EXCLUDED.source, 
-              remarks = EXCLUDED.remarks, 
+              remarks = EXCLUDED.remarks,
+              academic_year_id = COALESCE(EXCLUDED.academic_year_id, attendance_records.academic_year_id),
+              academic_group_id = COALESCE(EXCLUDED.academic_group_id, attendance_records.academic_group_id),
               recorded_at = CURRENT_TIMESTAMP
-          RETURNING id, student_id, date, status, source, remarks, recorded_at;
+          RETURNING id, student_id, academic_year_id, academic_group_id, date, status, source, remarks, recorded_at;
         `,
         [
           params.recordId,
           params.studentId,
+          activeYearId,
+          activeGroupId,
           params.targetDate,
           params.status,
           params.source,

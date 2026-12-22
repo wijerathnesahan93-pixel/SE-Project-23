@@ -23,6 +23,7 @@ import {
   createTermForYearBodySchema,
   enrolStudentInClassBodySchema,
   enrollmentBodySchema,
+  promoteStudentsBodySchema,
   releaseCambridgeResultsBodySchema,
   toggleStatusBodySchema,
   updateCategoryBodySchema,
@@ -30,6 +31,7 @@ import {
   updateClassStudentsSubjectsBodySchema,
   updateClassSubjectStudentsBodySchema,
   updateClassSubjectTeacherBodySchema,
+  updateClassSubjectWeightsBodySchema,
   updateClassTermBodySchema,
   updateGradingSchemeBoundariesSchema,
   updateLevelBodySchema,
@@ -87,6 +89,11 @@ academicsModuleRouter.patch(
   validateRequest(optionalEmptyBodySchema),
   academicsController.activateAcademicYear
 );
+academicsModuleRouter.delete(
+  '/academic-years/:id',
+  validateRequest(idParamSchema, 'params'),
+  academicsController.deleteAcademicYear
+);
 academicsModuleRouter.post(
   '/academic-years/:id/terms',
   validateRequest(idParamSchema, 'params'),
@@ -98,6 +105,11 @@ academicsModuleRouter.patch(
   validateRequest(idParamSchema, 'params'),
   validateRequest(optionalEmptyBodySchema),
   academicsController.activateAcademicTerm
+);
+academicsModuleRouter.delete(
+  '/academic-terms/:id',
+  validateRequest(idParamSchema, 'params'),
+  academicsController.deleteAcademicTerm
 );
 
 // Classes & Cohorts
@@ -172,6 +184,12 @@ academicsModuleRouter.put(
   validateRequest(updateClassSubjectTeacherBodySchema),
   academicsController.updateClassSubjectTeacher
 );
+academicsModuleRouter.patch(
+  '/classes/:id/subjects/:subjectId/weights',
+  validateRequest(classSubjectParamSchema, 'params'),
+  validateRequest(updateClassSubjectWeightsBodySchema),
+  academicsController.updateClassSubjectWeights
+);
 academicsModuleRouter.put(
   '/classes/:id/subjects/:subjectId/students',
   validateRequest(classSubjectParamSchema, 'params'),
@@ -232,4 +250,12 @@ academicsModuleRouter.post(
   '/cambridge/results/release',
   validateRequest(releaseCambridgeResultsBodySchema),
   academicsController.releaseCambridgeResults
+);
+
+// Batch Student Promotions (Phase 2)
+academicsModuleRouter.get('/promotions', academicsController.listPromotions);
+academicsModuleRouter.post(
+  '/promotions',
+  validateRequest(promoteStudentsBodySchema),
+  academicsController.promoteStudents
 );

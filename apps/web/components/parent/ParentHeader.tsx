@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useParentContext } from '@/context/ParentContext';
 import { useAcademicTerm } from '@/context/AcademicTermContext';
-import { AuthUser, clearAuthSession, getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser, performLogout } from '@/lib/auth';
 
 interface ParentHeaderProps {
   breadcrumbCurrent: string;
@@ -83,8 +83,7 @@ export const ParentHeader: React.FC<ParentHeaderProps> = ({
   }, []);
 
   const handleLogout = () => {
-    clearAuthSession();
-    router.push('/login');
+    void performLogout('/login');
   };
 
   const getNotifIcon = (type: string) => {

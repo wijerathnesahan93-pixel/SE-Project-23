@@ -35,58 +35,119 @@ export class TeacherMarksRepository {
   async isTeacherAssignedTo(
     teacherId: string,
     subjectId: string,
-    academicGroupId: string
+    academicGroupId: string,
+    academicYearId?: string
   ): Promise<boolean> {
+    if (academicYearId) {
+      const res = await query(
+        `SELECT id FROM teacher_assignments
+         WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 AND academic_year_id = $4
+         LIMIT 1`,
+        [teacherId, subjectId, academicGroupId, academicYearId]
+      );
+      return res.rows.length > 0;
+    }
+
     const res = await query(
-      `SELECT id FROM teacher_assignments WHERE teacher_id = $1 AND subject_id = $2 AND academic_group_id = $3 LIMIT 1`,
+      `SELECT ta.id
+       FROM teacher_assignments ta
+       JOIN academic_years ay ON ay.id = ta.academic_year_id
+       WHERE ta.teacher_id = $1
+         AND ta.subject_id = $2
+         AND ta.academic_group_id = $3
+         AND ay.is_active = TRUE
+       LIMIT 1`,
       [teacherId, subjectId, academicGroupId]
     );
     return res.rows.length > 0;
   }
 
+  async findActiveEnrolledStudentIdsForClassSubject(
+    academicYearId: string,
+    academicGroupId: string,
+    subjectId: string
+  ): Promise<string[]> {
+    const res = await query(
+      `
+        SELECT DISTINCT u.id
+        FROM users u
+        JOIN student_group_assignments sga
+          ON sga.student_id = u.id
+         AND sga.academic_group_id = $2
+         AND sga.academic_year_id = $1
+         AND sga.is_active = TRUE
+         AND sga.status = 'ACTIVE'
+        WHERE u.role = 'STUDENT'
+          AND (
+            NOT EXISTS (
+              SELECT 1 FROM subject_enrollments se_excl
+              WHERE se_excl.student_id = u.id
+                AND se_excl.subject_id = $3
+                AND se_excl.academic_year_id = $1
+            )
+            OR EXISTS (
+              SELECT 1 FROM subject_enrollments se_act
+              WHERE se_act.student_id = u.id
+                AND se_act.subject_id = $3
+                AND se_act.academic_year_id = $1
+                AND se_act.status = 'ACTIVE'
+            )
+          )
+      `,
+      [academicYearId, academicGroupId, subjectId]
+    );
+    return res.rows.map((r: any) => String(r.id));
+  }
+
   async getTopicPerformance(subjectId: string, targetGroupId: string | null) {
     const topicsRes = await query(
       `
-        WITH topic_evidence AS (
+        WITH graded_subs AS (
           SELECT
-            COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-            sub.student_id,
             sub.id AS submission_id,
+            sub.student_id,
             a.id AS assignment_id,
+            a.topic_id AS fallback_topic_id,
+            a.assignment_type,
+            sub.final_percentage
+          FROM submissions sub
+          JOIN assignments a ON a.id = sub.assignment_id
+          WHERE a.subject_id = $1
+            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+            AND sub.status = 'GRADED'
+        ),
+        mcq_evidence AS (
+          SELECT
+            COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+            gs.student_id,
+            gs.submission_id,
+            gs.assignment_id,
             ROUND(
               (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
               / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
               2
             ) AS topic_pct
-          FROM submissions sub
-          JOIN assignments a ON a.id = sub.assignment_id
-          JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+          FROM graded_subs gs
+          JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
           JOIN mcq_questions mq ON mq.id = msa.question_id
-          WHERE a.subject_id = $1
-            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-            AND sub.status = 'GRADED'
-            AND a.assignment_type = 'MCQ'
-          GROUP BY COALESCE(mq.topic_id, a.topic_id), sub.student_id, sub.id, a.id
+          WHERE gs.assignment_type = 'MCQ'
+          GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.student_id, gs.submission_id, gs.assignment_id
+        ),
+        topic_evidence AS (
+          SELECT topic_id, student_id, submission_id, assignment_id, topic_pct FROM mcq_evidence
 
           UNION ALL
 
           SELECT
-            a.topic_id,
-            sub.student_id,
-            sub.id AS submission_id,
-            a.id AS assignment_id,
-            sub.final_percentage AS topic_pct
-          FROM submissions sub
-          JOIN assignments a ON a.id = sub.assignment_id
-          WHERE a.subject_id = $1
-            AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-            AND sub.status = 'GRADED'
-            AND (
-              a.assignment_type <> 'MCQ'
-              OR NOT EXISTS (
-                SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-              )
-            )
+            gs.fallback_topic_id AS topic_id,
+            gs.student_id,
+            gs.submission_id,
+            gs.assignment_id,
+            gs.final_percentage AS topic_pct
+          FROM graded_subs gs
+          LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+            ON me.submission_id = gs.submission_id
+          WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
         )
         SELECT 
           t.id as topic_id, t.name as topic_name,
@@ -114,46 +175,52 @@ export class TeacherMarksRepository {
     if (activeTopicIds.length > 0) {
       const studentsRes = await query(
         `
-          WITH topic_evidence AS (
+          WITH graded_subs AS (
             SELECT
-              COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-              sub.student_id,
               sub.id AS submission_id,
+              sub.student_id,
+              a.topic_id AS fallback_topic_id,
               a.title AS assignment_title,
+              a.assignment_type,
+              sub.final_percentage
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            WHERE a.subject_id = $1
+              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
+              AND sub.status = 'GRADED'
+          ),
+          mcq_evidence AS (
+            SELECT
+              COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+              gs.student_id,
+              gs.submission_id,
+              gs.assignment_title,
               ROUND(
                 (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
                 / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
                 2
               ) AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+            FROM graded_subs gs
+            JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
             JOIN mcq_questions mq ON mq.id = msa.question_id
-            WHERE a.subject_id = $1
-              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-              AND sub.status = 'GRADED'
-              AND a.assignment_type = 'MCQ'
-            GROUP BY COALESCE(mq.topic_id, a.topic_id), sub.student_id, sub.id, a.title
+            WHERE gs.assignment_type = 'MCQ'
+            GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.student_id, gs.submission_id, gs.assignment_title
+          ),
+          topic_evidence AS (
+            SELECT topic_id, student_id, submission_id, assignment_title, topic_pct FROM mcq_evidence
 
             UNION ALL
 
             SELECT
-              a.topic_id,
-              sub.student_id,
-              sub.id AS submission_id,
-              a.title AS assignment_title,
-              sub.final_percentage AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = $1
-              AND ($2::varchar IS NULL OR a.academic_group_id = $2)
-              AND sub.status = 'GRADED'
-              AND (
-                a.assignment_type <> 'MCQ'
-                OR NOT EXISTS (
-                  SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-                )
-              )
+              gs.fallback_topic_id AS topic_id,
+              gs.student_id,
+              gs.submission_id,
+              gs.assignment_title,
+              gs.final_percentage AS topic_pct
+            FROM graded_subs gs
+            LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+              ON me.submission_id = gs.submission_id
+            WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
           )
           SELECT 
             te.topic_id, u.id,
@@ -287,7 +354,10 @@ export class TeacherMarksRepository {
     let targetTermId = filters.termId;
     if (!targetTermId && targetYearId) {
       const tRes = await query(
-        'SELECT id FROM academic_terms WHERE academic_year_id = $1 ORDER BY start_date ASC LIMIT 1',
+        `SELECT id FROM academic_terms
+         WHERE academic_year_id = $1
+         ORDER BY is_current_session DESC NULLS LAST, start_date ASC
+         LIMIT 1`,
         [targetYearId]
       );
       targetTermId = tRes.rows[0]?.id;
@@ -358,9 +428,10 @@ export class TeacherMarksRepository {
           WHERE sub.student_id = ANY($1)
             AND sub.status = 'GRADED'
             AND ($2::text IS NULL OR a.subject_id = $2)
+            AND ($3::text IS NULL OR a.academic_term_id = $3)
           GROUP BY sub.student_id
         `,
-        [studentIds, subjectId]
+        [studentIds, subjectId, termId]
       ),
       query(
         `
@@ -432,10 +503,80 @@ export class TeacherMarksRepository {
     return res.rows.map((r: any) => r.student_id);
   }
 
+  async listExaminations(filters: {
+    academicYearId?: string;
+    academicTermId?: string;
+    academicGroupId?: string;
+  }) {
+    let sql = `
+      SELECT
+        e.id, e.academic_year_id, e.academic_term_id, e.academic_group_id,
+        e.title, e.exam_type, e.max_mark, TO_CHAR(e.exam_date, 'YYYY-MM-DD') AS exam_date,
+        e.is_locked, e.created_at,
+        t.name AS term_name,
+        g.custom_name AS group_name
+      FROM examinations e
+      JOIN academic_terms t ON t.id = e.academic_term_id
+      JOIN academic_groups g ON g.id = e.academic_group_id
+      WHERE 1=1
+    `;
+    const params: unknown[] = [];
+    if (filters.academicYearId) {
+      params.push(filters.academicYearId);
+      sql += ` AND e.academic_year_id = $${params.length}`;
+    }
+    if (filters.academicTermId) {
+      params.push(filters.academicTermId);
+      sql += ` AND e.academic_term_id = $${params.length}`;
+    }
+    if (filters.academicGroupId) {
+      params.push(filters.academicGroupId);
+      sql += ` AND e.academic_group_id = $${params.length}`;
+    }
+    sql += ` ORDER BY e.created_at ASC;`;
+    const res = await query(sql, params);
+    return res.rows;
+  }
+
+  async createExamination(params: {
+    id: string;
+    academicYearId: string;
+    academicTermId: string;
+    academicGroupId: string;
+    title: string;
+    examType: string;
+    maxMark: number;
+    examDate: string | null;
+    createdBy: string;
+  }) {
+    const res = await query(
+      `INSERT INTO examinations (
+         id, academic_year_id, academic_term_id, academic_group_id,
+         title, exam_type, max_mark, exam_date, created_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, academic_year_id, academic_term_id, academic_group_id,
+                 title, exam_type, max_mark, TO_CHAR(exam_date, 'YYYY-MM-DD') AS exam_date,
+                 is_locked, created_at`,
+      [
+        params.id,
+        params.academicYearId,
+        params.academicTermId,
+        params.academicGroupId,
+        params.title,
+        params.examType,
+        params.maxMark,
+        params.examDate,
+        params.createdBy,
+      ]
+    );
+    return res.rows[0];
+  }
+
   async batchUpsertPhysicalMarks(params: {
     academicYearId: string;
     academicTermId: string;
     academicGroupId: string;
+    examinationId?: string | null;
     subjectId: string;
     teacherId: string;
     maxMark: number;
@@ -443,20 +584,42 @@ export class TeacherMarksRepository {
     entries: Array<{ id: string; studentId: string; rawMark: number; gradeSnapshot: string }>;
   }) {
     await withTransaction(async (client) => {
+      let resolvedExamId = params.examinationId || null;
+      if (!resolvedExamId) {
+        const defaultExamRes = await client.query(
+          `INSERT INTO examinations (
+             id, academic_year_id, academic_term_id, academic_group_id,
+             title, exam_type, max_mark, created_by
+           ) VALUES ($1, $2, $3, $4, 'End-of-Term Examination', 'END_TERM', $5, $6)
+           ON CONFLICT (academic_term_id, academic_group_id, title)
+           DO UPDATE SET updated_at = examinations.updated_at
+           RETURNING id`,
+          [
+            generateId('exm'),
+            params.academicYearId,
+            params.academicTermId,
+            params.academicGroupId,
+            params.maxMark,
+            params.teacherId,
+          ]
+        );
+        resolvedExamId = defaultExamRes.rows[0]?.id || null;
+      }
+
       await client.query(
         `
           INSERT INTO physical_exam_marks (
-            id, academic_year_id, academic_term_id, academic_group_id, subject_id,
+            id, academic_year_id, academic_term_id, academic_group_id, examination_id, subject_id,
             student_id, awarded_mark, max_mark, grading_scheme_id, awarded_grade_snapshot,
             is_locked, recorded_by, created_at, updated_at
           )
           SELECT
-            u.id, $1, $2, $3, $4,
-            u.student_id, u.raw_mark, $5, $6, u.grade_snapshot,
-            FALSE, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-          FROM unnest($8::varchar[], $9::varchar[], $10::numeric[], $11::varchar[])
+            u.id, $1, $2, $3, $4, $5,
+            u.student_id, u.raw_mark, $6, $7, u.grade_snapshot,
+            FALSE, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+          FROM unnest($9::varchar[], $10::varchar[], $11::numeric[], $12::varchar[])
             AS u(id, student_id, raw_mark, grade_snapshot)
-          ON CONFLICT (academic_term_id, subject_id, student_id)
+          ON CONFLICT (examination_id, subject_id, student_id) WHERE examination_id IS NOT NULL
           DO UPDATE SET
             awarded_mark = EXCLUDED.awarded_mark,
             max_mark = EXCLUDED.max_mark,
@@ -472,6 +635,7 @@ export class TeacherMarksRepository {
           params.academicYearId,
           params.academicTermId,
           params.academicGroupId,
+          resolvedExamId,
           params.subjectId,
           params.maxMark,
           params.gradingSchemeId,

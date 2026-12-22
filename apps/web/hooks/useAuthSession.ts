@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AuthUser, clearAuthSession, getStoredToken, getStoredUser } from '@/lib/auth';
+import { AuthUser, clearAuthSession, getStoredToken, getStoredUser, performLogout } from '@/lib/auth';
 
 export function useAuthSession(
   allowedRoles: AuthUser['role'][],
@@ -31,10 +31,14 @@ export function useAuthSession(
 
   const logout = useCallback(
     (skipRemoteLogout = false) => {
-      clearAuthSession(skipRemoteLogout);
-      router.replace('/login');
+      if (skipRemoteLogout) {
+        clearAuthSession(true);
+        window.location.replace('/login');
+        return;
+      }
+      void performLogout('/login');
     },
-    [router]
+    []
   );
 
   return { user, logout };

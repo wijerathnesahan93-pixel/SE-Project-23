@@ -50,7 +50,7 @@ export class StudentAssignmentsRepository {
       JOIN subjects s ON a.subject_id = s.id AND COALESCE(s.is_active, TRUE) = TRUE
       JOIN topics t ON a.topic_id = t.id
       JOIN academic_groups ag ON a.academic_group_id = ag.id
-      JOIN users u ON a.created_by = u.id
+      LEFT JOIN users u ON a.created_by = u.id
       LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
       WHERE a.is_published = true
         AND a.academic_group_id = ANY($2)
@@ -371,7 +371,7 @@ export class StudentAssignmentsRepository {
         FROM assignments a
         JOIN subjects s ON a.subject_id = s.id
         JOIN topics t ON a.topic_id = t.id
-        JOIN users u ON a.created_by = u.id
+        LEFT JOIN users u ON a.created_by = u.id
         LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
         WHERE a.id = $2
       `,

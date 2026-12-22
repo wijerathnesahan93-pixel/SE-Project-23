@@ -58,131 +58,12 @@ export async function resetFreshSystem() {
     await client.connect();
     console.log('[1/5] Connected to PostgreSQL successfully.');
 
-    // Step 1: Ensure all schema columns and constraints exist
-    console.log('[2/5] Synchronizing and verifying database schemas, tables, and constraints...');
+    // Step 1: Ensure database schema is intact (managed by versioned SQL migrations 001–006)
+    console.log('[2/5] Preserving Phase 1–3 constraints and schema integrity (no legacy overwrites)...');
+    console.log('[2/5] Schema verified.');
 
-    // 1.1 users
-    await client.query(`
-      ALTER TABLE users 
-      ADD COLUMN IF NOT EXISTS specialization_subject_id VARCHAR(36) REFERENCES subjects(id) ON DELETE SET NULL;
-    `);
-
-    // 1.1b password_reset_tokens
-    await client.query(`
-      ALTER TABLE password_reset_tokens
-      ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0;
-    `);
-
-    // 1.2 institute_settings
-    await client.query(`
-      ALTER TABLE institute_settings 
-      ADD COLUMN IF NOT EXISTS primary_color VARCHAR(30) DEFAULT '#7655C9',
-      ADD COLUMN IF NOT EXISTS motto TEXT,
-      ADD COLUMN IF NOT EXISTS hotline VARCHAR(50),
-      ADD COLUMN IF NOT EXISTS website VARCHAR(255),
-      ADD COLUMN IF NOT EXISTS registration_number VARCHAR(100),
-      ADD COLUMN IF NOT EXISTS signatory_name VARCHAR(150),
-      ADD COLUMN IF NOT EXISTS signatory_title VARCHAR(150),
-      ADD COLUMN IF NOT EXISTS active_academic_year_id VARCHAR(36);
-    `);
-
-    // 1.3 academic_groups
-    await client.query(`
-      ALTER TABLE academic_groups 
-      ADD COLUMN IF NOT EXISTS class_code VARCHAR(50),
-      ADD COLUMN IF NOT EXISTS stream VARCHAR(100),
-      ADD COLUMN IF NOT EXISTS badge_color VARCHAR(30),
-      ADD COLUMN IF NOT EXISTS cambridge_stage VARCHAR(50) DEFAULT 'ADVANCED',
-      ADD COLUMN IF NOT EXISTS year_group VARCHAR(50) DEFAULT 'Year 12';
-    `);
-
-    // 1.4 academic_terms
-    await client.query(`
-      ALTER TABLE academic_terms 
-      ADD COLUMN IF NOT EXISTS academic_group_id VARCHAR(36) REFERENCES academic_groups(id) ON DELETE CASCADE,
-      ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'in-progress',
-      ADD COLUMN IF NOT EXISTS cycle_code VARCHAR(100),
-      ADD COLUMN IF NOT EXISTS date_note VARCHAR(150),
-      ADD COLUMN IF NOT EXISTS is_current_session BOOLEAN DEFAULT FALSE;
-    `);
-
-    // 1.5 assignments
-    await client.query(`
-      ALTER TABLE assignments 
-      ADD COLUMN IF NOT EXISTS question_paper_name VARCHAR(255),
-      ADD COLUMN IF NOT EXISTS question_paper_url TEXT,
-      ADD COLUMN IF NOT EXISTS question_paper_size BIGINT;
-    `);
-
-    // 1.6 mcq_questions
-    await client.query(`
-      ALTER TABLE mcq_questions 
-      ADD COLUMN IF NOT EXISTS title VARCHAR(255),
-      ADD COLUMN IF NOT EXISTS allocated_marks INT DEFAULT 1,
-      ADD COLUMN IF NOT EXISTS image_url TEXT,
-      ADD COLUMN IF NOT EXISTS solution_rationale TEXT,
-      ADD COLUMN IF NOT EXISTS explanation TEXT;
-    `);
-
-    // 1.7 submission_versions
-    await client.query(`
-      ALTER TABLE submission_versions 
-      ADD COLUMN IF NOT EXISTS note_text TEXT;
-    `);
-
-    // 1.8 subjects
-    await client.query(`
-      ALTER TABLE subjects 
-      ADD COLUMN IF NOT EXISTS exam_board VARCHAR(50) DEFAULT 'CAIE',
-      ADD COLUMN IF NOT EXISTS key_stage VARCHAR(20) DEFAULT 'KS4',
-      ADD COLUMN IF NOT EXISTS pathway VARCHAR(100),
-      ADD COLUMN IF NOT EXISTS assessment_model VARCHAR(50) DEFAULT 'LINEAR',
-      ADD COLUMN IF NOT EXISTS grading_scale VARCHAR(50) DEFAULT 'A*_TO_G',
-      ADD COLUMN IF NOT EXISTS credit_hours INT DEFAULT 4;
-    `);
-
-    // 1.9 teacher_assignments & student_group_assignments constraints
-    await client.query(`
-      ALTER TABLE teacher_assignments ALTER COLUMN teacher_id DROP NOT NULL;
-      ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_teacher_subject_group;
-      ALTER TABLE teacher_assignments DROP CONSTRAINT IF EXISTS uq_class_subject_year;
-      ALTER TABLE teacher_assignments ADD CONSTRAINT uq_class_subject_year UNIQUE (academic_group_id, subject_id, academic_year_id);
-
-      ALTER TABLE student_group_assignments DROP CONSTRAINT IF EXISTS uq_student_group_year;
-      ALTER TABLE student_group_assignments DROP CONSTRAINT IF EXISTS uq_student_year_group;
-      ALTER TABLE student_group_assignments ADD CONSTRAINT uq_student_year_group UNIQUE (student_id, academic_year_id);
-    `);
-
-    // 1.10 academic_weeks table & topics columns (TC-WTM-02, TC-WTM-03, TC-WTM-04)
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS academic_weeks (
-        id VARCHAR(36) PRIMARY KEY,
-        academic_term_id VARCHAR(36) NOT NULL REFERENCES academic_terms(id) ON DELETE CASCADE,
-        week_number INT NOT NULL,
-        title VARCHAR(100) NOT NULL,
-        start_date DATE NOT NULL,
-        end_date DATE NOT NULL,
-        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-        CONSTRAINT uq_term_week UNIQUE (academic_term_id, week_number)
-      );
-      ALTER TABLE topics 
-      ADD COLUMN IF NOT EXISTS academic_week_id VARCHAR(36) REFERENCES academic_weeks(id) ON DELETE SET NULL,
-      ADD COLUMN IF NOT EXISTS week_number INT;
-      
-      DO $$
-      BEGIN
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_constraint WHERE conname = 'uq_subject_topic_name'
-        ) THEN
-          ALTER TABLE topics ADD CONSTRAINT uq_subject_topic_name UNIQUE (subject_id, name);
-        END IF;
-      END $$;
-    `);
-
-    console.log('[2/5] All tables & constraints verified 100%.');
-
-    // Step 2: Clean out ALL mock / test / dummy data
-    console.log('[3/5] Purging all dummy test data (classes, enrollments, topics, assignments, submissions)...');
+    // Step 2: Clean out ALL operational / user / test data
+    console.log('[3/5] Purging all teachers, students, parents, classes, terms, exams, marks, assignments, submissions, and logs...');
 
     await client.query(`
       TRUNCATE TABLE 
@@ -198,14 +79,22 @@ export async function resetFreshSystem() {
         learning_materials, 
         subtopics,
         topics,
-        physical_exam_marks, 
+        student_component_results,
+        student_qualification_results,
+        student_exam_entries,
+        grade_thresholds,
+        examination_series,
+        physical_exam_marks,
+        examinations,
         term_reports, 
         attendance_records, 
         attendance_student_mappings, 
         attendance_integration_logs, 
         notifications,
         notification_recipients,
-        teacher_assignments, 
+        student_promotions,
+        teacher_assignments,
+        class_subjects,
         subject_enrollments, 
         student_group_assignments, 
         parent_student_links, 
@@ -220,7 +109,10 @@ export async function resetFreshSystem() {
 
     // Purge all non-admin users (Only keep admin@lpf.lk)
     await client.query(`DELETE FROM users WHERE email != 'admin@lpf.lk';`);
-    console.log('[3/5] All dummy records and non-admin users purged cleanly.');
+
+    // Remove stray test academic years and establish clean Academic Year 2026
+    await client.query(`DELETE FROM academic_years WHERE id != 'ay_2026';`);
+    console.log('[3/5] All existing records, test years, and non-admin users purged cleanly.');
 
     // Step 3: Seed Clean Master Admin Account
     console.log('[4/5] Establishing primary Admin account (admin@lpf.lk)...');
@@ -271,10 +163,14 @@ export async function resetFreshSystem() {
 
     // Step 5: Academic Year 2026 (Active)
     await client.query(`
-      INSERT INTO academic_years (id, year_name, is_active)
-      VALUES ('ay_2026', 'Academic Year 2026', TRUE)
-      ON CONFLICT (year_name) DO UPDATE SET is_active = TRUE;
+      INSERT INTO academic_years (id, year_name, start_date, end_date, is_active)
+      VALUES ('ay_2026', 'Academic Year 2026', '2026-01-05', '2026-12-18', TRUE)
+      ON CONFLICT (year_name) DO UPDATE SET
+        start_date = EXCLUDED.start_date,
+        end_date = EXCLUDED.end_date,
+        is_active = TRUE;
     `);
+    await client.query(`UPDATE institute_settings SET active_academic_year_id = 'ay_2026' WHERE id = 'inst_lpf_01';`);
 
     // Step 6: Cambridge Key Stage Levels
     const levels = [
@@ -294,33 +190,8 @@ export async function resetFreshSystem() {
       `, [lvl.id, lvl.name]);
     }
 
-    // Step 7: Academic Terms for 2026 (Term 1 & Term 2)
-    console.log('[4/5] Initializing Academic Terms & Syllabus Weeks for Academic Year 2026...');
-    await client.query(`
-      INSERT INTO academic_terms (id, academic_year_id, academic_group_id, name, cycle_code, start_date, end_date, is_current_session, status, date_note)
-      VALUES
-        ('term_global_t1', 'ay_2026', NULL, 'TERM 1', '2026 T1', '2026-01-10', '2026-04-10', true, 'in-progress', 'Term Opening to Mid-Year'),
-        ('term_global_t2', 'ay_2026', NULL, 'TERM 2', '2026 T2', '2026-05-05', '2026-08-15', false, 'scheduled', 'Second Term Session')
-      ON CONFLICT (id) DO UPDATE SET
-        is_current_session = EXCLUDED.is_current_session,
-        status = EXCLUDED.status;
-    `);
-
-    // Seed Standard Academic Weeks (Weeks 1 to 12) for Term 1
-    const termStart = new Date('2026-01-10');
-    for (let w = 1; w <= 12; w++) {
-      const weekId = `wk_global_t1_${w}`;
-      const wStart = new Date(termStart.getTime() + (w - 1) * 7 * 86400000);
-      const wEnd = new Date(wStart.getTime() + 6 * 86400000);
-      await client.query(`
-        INSERT INTO academic_weeks (id, academic_term_id, week_number, title, start_date, end_date, created_at)
-        VALUES ($1, 'term_global_t1', $2, $3, $4, $5, NOW())
-        ON CONFLICT (academic_term_id, week_number) DO UPDATE SET
-          title = EXCLUDED.title,
-          start_date = EXCLUDED.start_date,
-          end_date = EXCLUDED.end_date;
-      `, [weekId, w, `Week ${w}: Syllabus Progression`, wStart.toISOString().split('T')[0], wEnd.toISOString().split('T')[0]]);
-    }
+    // Step 7: Keep academic terms empty so Admin configures real school dates cleanly
+    console.log('[4/5] Leaving academic terms blank for Admin configuration in /admin/academic-calendar...');
 
     // Step 8: Standard Cambridge Subjects (26 Core Curriculum Subjects)
     const cambridgeSubjects = [

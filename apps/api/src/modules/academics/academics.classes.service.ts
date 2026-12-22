@@ -625,6 +625,24 @@ export class AcademicsClassesService {
     return { message: 'Teacher assignment updated successfully.' };
   }
 
+  async updateClassSubjectWeights(
+    classId: string,
+    subjectId: string,
+    courseworkWeight: number,
+    examWeight: number
+  ) {
+    if (Math.abs(courseworkWeight + examWeight - 100) >= 0.001) {
+      throw new BadRequestError('Coursework weight and exam weight must sum to 100%.');
+    }
+    const data = await this.repository.updateClassSubjectWeights(
+      classId,
+      subjectId,
+      courseworkWeight,
+      examWeight
+    );
+    return { message: 'Assessment weighting updated successfully.', data };
+  }
+
   async removeSubjectFromClass(classId: string, subjectId: string) {
     await this.repository.removeSubjectFromClass(classId, subjectId);
     return { message: 'Subject removed from class cohort successfully.' };

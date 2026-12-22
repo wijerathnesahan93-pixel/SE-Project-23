@@ -49,7 +49,8 @@ export function loadMigrationFiles(migrationsDir: string = DEFAULT_MIGRATIONS_DI
     .map((version) => {
       const filePath = path.join(migrationsDir, version);
       const sql = fs.readFileSync(filePath, 'utf8');
-      const checksum = crypto.createHash('sha256').update(sql).digest('hex');
+      const normalizedSql = sql.replace(/\r\n/g, '\n');
+      const checksum = crypto.createHash('sha256').update(normalizedSql).digest('hex');
       return { version, filePath, sql, checksum };
     });
 }
