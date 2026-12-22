@@ -379,7 +379,7 @@ test.describe('LPF IntelliLearn Full Browser E2E Verification', () => {
         await expect(page).toHaveURL(new RegExp(item.path));
         await expect(page.locator('body')).toContainText(item.expectText);
         if (item.path === '/admin/classes') {
-          await expect(page.getByRole('button', { name: 'Classes, Terms & Students' })).toBeVisible();
+          await expect(page.getByRole('button', { name: 'Classes & Students' })).toBeVisible();
           await expect(page.getByRole('button', { name: 'Subject Catalog' })).toBeVisible();
           await expect(page.getByRole('button', { name: 'Exams, Grading & Reports' })).toBeVisible();
           await expect(page.getByRole('button', { name: 'Cambridge Stages (Setup)' })).toBeVisible();
