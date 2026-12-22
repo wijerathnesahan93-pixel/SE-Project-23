@@ -11,7 +11,6 @@ import {
   AdminLayoutContext,
 } from '@/components/admin/AdminLayoutContext';
 import { AcademicTermProvider } from '@/context/AcademicTermContext';
-import { fetchAPI } from '@/lib/api';
 import { useAuthSession } from '@/hooks/useAuthSession';
 import { performLogout } from '@/lib/auth';
 

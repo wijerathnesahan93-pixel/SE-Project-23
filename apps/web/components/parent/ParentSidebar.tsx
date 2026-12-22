@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   Users,
@@ -29,7 +29,6 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
 }) => {
   const pathname = usePathname();
   const { institute } = useInstitute();
-  const router = useRouter();
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [logoLoadError, setLogoLoadError] = useState(false);
 

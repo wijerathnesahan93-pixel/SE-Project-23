@@ -4,11 +4,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Plus } from 'lucide-react';
 import {
   ClassCohort,
-  AcademicTermItem,
   EnrolledStudent,
   ClassSubjectItem,
   CreateClassPayload,
-  AddTermPayload,
   EnrolStudentPayload,
   ClassListSidebar,
   ClassDetailHeader,
@@ -18,10 +16,8 @@ import {
   CreateClassModal,
   EditClassModal,
   DeleteClassModal,
-  AddTermModal,
   EnrolStudentModal,
   EditStudentModal,
-  EditTermModal,
   UnmapStudentModal,
   AddClassSubjectModal,
   AssignClassTeacherModal,
@@ -106,8 +102,7 @@ export default function AdminClassesPage() {
   const [deletingCohort, setDeletingCohort] = useState<ClassCohort | null>(null);
   const [isDeleteClassOpen, setIsDeleteClassOpen] = useState(false);
 
-  // Term and Student modals state
-  const [isAddTermOpen, setIsAddTermOpen] = useState(false);
+  // Student modals state
   const [isEnrolStudentOpen, setIsEnrolStudentOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<EnrolledStudent | null>(null);
   const [isEditStudentOpen, setIsEditStudentOpen] = useState(false);
@@ -118,8 +113,6 @@ export default function AdminClassesPage() {
     setTimeout(() => setFeedback(null), 5000);
   };
   const [isUnmapStudentOpen, setIsUnmapStudentOpen] = useState(false);
-  const [editingTerm, setEditingTerm] = useState<AcademicTermItem | null>(null);
-  const [isEditTermOpen, setIsEditTermOpen] = useState(false);
 
   // Subject and Teacher assignment modal state
   const [isAddSubjectOpen, setIsAddSubjectOpen] = useState(false);
@@ -344,116 +337,6 @@ export default function AdminClassesPage() {
     setSelectedCohortId(nextList[0]?.id || '');
     setDeletingCohort(null);
     showFeedback('Class cohort deleted from database.');
-  };
-
-  // Handler: Add Academic Term
-  const handleAddTerm = async (payload: AddTermPayload) => {
-    if (!selectedCohort) return;
-    const termNum = selectedCohort.terms.length + 1;
-    const tempTermId = `trm-${Date.now()}`;
-    const newTerm: AcademicTermItem = {
-      id: tempTermId,
-      termNumber: termNum,
-      termName: payload.termName,
-      cycleCode: payload.cycleCode,
-      dateRange: `${payload.startDate} - ${payload.endDate}`,
-      dateNote: payload.dateNote || 'Academic Session Period',
-      status: payload.status,
-      isCurrentSession: payload.isCurrentSession,
-    };
-
-    const updatedTerms = [
-      ...selectedCohort.terms.map((term) =>
-        payload.isCurrentSession ? { ...term, isCurrentSession: false } : term
-      ),
-      newTerm,
-    ];
-    const termsSummary = `Term ${updatedTerms.map((_, i) => i + 1).join(', ')}`;
-    const nextList = cohorts.map((c) =>
-      c.id === selectedCohort.id ? { ...c, terms: updatedTerms, termsSummary } : c
-    );
-    updateCohortsState(nextList);
-
-    try {
-      const res = await fetchAPI<{ id: string }>(`/admin/classes/${selectedCohort.id}/terms`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      const createdTermId = res.data?.id;
-      if (res.success && createdTermId) {
-        const syncedList = nextList.map((c) => {
-          if (c.id === selectedCohort.id) {
-            return { ...c, terms: c.terms.map((t) => (t.id === tempTermId ? { ...t, id: createdTermId } : t)) };
-          }
-          return c;
-        });
-        updateCohortsState(syncedList);
-        window.dispatchEvent(new Event('lpf:academic-term-updated'));
-      } else {
-        updateCohortsState(cohorts);
-        console.error('Failed to save academic term:', res.error?.message);
-      }
-    } catch (err) {
-      updateCohortsState(cohorts);
-      console.error('Failed to save academic term to DB API:', err);
-    }
-  };
-
-  // Handler: Update Term
-  const handleUpdateTerm = async (updatedTerm: AcademicTermItem) => {
-    if (!selectedCohort) return;
-    const res = await fetchAPI<unknown>(`/admin/classes/${selectedCohort.id}/terms/${updatedTerm.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        termName: updatedTerm.termName,
-        cycleCode: updatedTerm.cycleCode,
-        dateNote: updatedTerm.dateNote,
-        status: updatedTerm.status,
-        isCurrentSession: updatedTerm.status === 'in-progress' && updatedTerm.isCurrentSession,
-      }),
-    });
-    if (!res.success) {
-      console.error('Failed to update academic term:', res.error?.message);
-      return;
-    }
-
-    const persistedTerm = {
-      ...updatedTerm,
-      isCurrentSession: updatedTerm.status === 'in-progress' && updatedTerm.isCurrentSession,
-    };
-    const updatedTerms = selectedCohort.terms.map((term) => {
-      if (term.id === persistedTerm.id) return persistedTerm;
-      return persistedTerm.isCurrentSession ? { ...term, isCurrentSession: false } : term;
-    });
-    const nextList = cohorts.map((c) =>
-      c.id === selectedCohort.id ? { ...c, terms: updatedTerms } : c
-    );
-    updateCohortsState(nextList);
-    window.dispatchEvent(new Event('lpf:academic-term-updated'));
-  };
-
-  // Handler: Close Term
-  const handleCloseTerm = async (termId: string) => {
-    if (!selectedCohort) return;
-    const term = selectedCohort.terms.find((item) => item.id === termId);
-    if (!term) return;
-    const res = await fetchAPI<unknown>(`/admin/classes/${selectedCohort.id}/terms/${termId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: 'completed', isCurrentSession: false }),
-    });
-    if (!res.success) {
-      console.error('Failed to close academic term:', res.error?.message);
-      return;
-    }
-
-    const updatedTerms = selectedCohort.terms.map((t) =>
-      t.id === termId ? { ...t, status: 'completed' as const, isCurrentSession: false } : t
-    );
-    const nextList = cohorts.map((c) =>
-      c.id === selectedCohort.id ? { ...c, terms: updatedTerms } : c
-    );
-    updateCohortsState(nextList);
-    window.dispatchEvent(new Event('lpf:academic-term-updated'));
   };
 
   // Handler: Enrol Student
