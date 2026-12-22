@@ -42,7 +42,7 @@ export const DeleteClassModal: React.FC<DeleteClassModalProps> = ({
         <div className="p-6">
           <p className="text-sm text-[#24212D] leading-relaxed">
             Are you sure you want to permanently delete{' '}
-            <strong className="text-[#7655C9]">{cohort.name}</strong>{' '}
+            <strong className="text-[var(--brand-primary,#7655C9)]">{cohort.name}</strong>{' '}
             (<span className="font-mono text-xs">{cohort.classCode}</span>)?
           </p>
 

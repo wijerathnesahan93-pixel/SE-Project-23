@@ -1,40 +1,41 @@
 import { KpiStat, AttendanceGroupRow, NavMenuItem, AdminUserProfile } from './types';
 
-// Fresh initial state with ZERO demo data
-export const DEFAULT_KPI_STATS: KpiStat[] = [
+export const INITIAL_KPI_STATS: KpiStat[] = [
   {
     id: 'kpi-students',
     label: 'Students',
     value: 0,
-    badgeText: '0 Active',
-    badgeType: 'brand',
+    badgeText: '100% Active',
+    badgeType: 'success',
     iconType: 'students',
   },
   {
     id: 'kpi-teachers',
     label: 'Teachers',
     value: 0,
-    badgeText: '0 Allocated',
-    badgeType: 'warning',
+    badgeText: '100% Allocated',
+    badgeType: 'success',
     iconType: 'teachers',
   },
   {
     id: 'kpi-parents',
     label: 'Parents',
     value: 0,
-    badgeText: '0% Linked',
-    badgeType: 'brand',
+    badgeText: '100% Linked',
+    badgeType: 'success',
     iconType: 'parents',
   },
   {
     id: 'kpi-groups',
     label: 'Academic Levels and Groups',
     value: '0 Groups',
-    badgeText: 'Not Configured',
+    badgeText: 'Configured',
     badgeType: 'brand',
     iconType: 'groups',
   },
 ];
+
+export const DEFAULT_KPI_STATS = INITIAL_KPI_STATS;
 
 // Empty attendance groups list ready for real system records
 export const DEFAULT_ATTENDANCE_GROUPS: AttendanceGroupRow[] = [];
@@ -54,28 +55,22 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
     iconName: 'Users',
   },
   {
-    id: 'parent-student-linking',
-    label: 'Parent-Student Linking',
-    href: '/admin/parent-student',
-    iconName: 'Link',
-  },
-  {
     id: 'classes-enrolments',
-    label: 'Classes, Terms and Enrolments',
+    label: 'Classes & Enrolments',
     href: '/admin/classes',
     iconName: 'GraduationCap',
   },
   {
-    id: 'subjects-assignments',
-    label: 'Subjects and Assignments',
-    href: '/admin/subjects-assignments',
-    iconName: 'BookOpen',
+    id: 'academic-calendar',
+    label: 'Academic Calendar & Promotions',
+    href: '/admin/academic-calendar',
+    iconName: 'Calendar',
   },
   {
-    id: 'institute-profile',
-    label: 'Institute Profile',
-    href: '/admin/institute-profile',
-    iconName: 'Building2',
+    id: 'parent-student-linking',
+    label: 'Parent-Student Linking',
+    href: '/admin/parent-student',
+    iconName: 'Link',
   },
   {
     id: 'class-attendance',
@@ -83,11 +78,17 @@ export const ADMIN_NAV_ITEMS: NavMenuItem[] = [
     href: '/admin/attendance',
     iconName: 'CheckSquare',
   },
+  {
+    id: 'institute-profile',
+    label: 'Institute Profile',
+    href: '/admin/institute-profile',
+    iconName: 'Building2',
+  },
 ];
 
 export const DEFAULT_ADMIN_USER: AdminUserProfile = {
-  initials: 'AD',
-  fullName: 'A. Dharmasiri',
+  initials: 'SA',
+  fullName: 'System Administrator',
   roleTitle: 'System Administrator',
   portalRole: 'Admin',
 };

@@ -1,16 +1,18 @@
 'use client';
 
 import React from 'react';
-import { User, Users, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Users, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { UserAccount, UserRoleType } from './types';
 
 interface UserTableProps {
   users: UserAccount[];
   totalUsersCount: number;
+  loading?: boolean;
   currentPage?: number;
   totalPages?: number;
   onPageChange?: (page: number) => void;
   onEditUser?: (user: UserAccount) => void;
+  onDeleteUser?: (user: UserAccount) => void;
   onToggleStatus?: (user: UserAccount) => void;
   onCreateClick?: () => void;
 }
@@ -18,18 +20,19 @@ interface UserTableProps {
 export const UserTable: React.FC<UserTableProps> = ({
   users,
   totalUsersCount,
+  loading = false,
   currentPage = 1,
   totalPages = 1,
   onPageChange,
   onEditUser,
-  onToggleStatus,
+  onDeleteUser,
   onCreateClick,
 }) => {
   const getRoleBadge = (role: UserRoleType) => {
     switch (role) {
       case 'STUDENT':
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#F0EBFA] text-[#7655C9]">
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]">
             Student
           </span>
         );
@@ -47,13 +50,13 @@ export const UserTable: React.FC<UserTableProps> = ({
         );
       case 'ADMIN':
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#F0EBFA] text-[#7655C9]">
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]">
             Administrator
           </span>
         );
       default:
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#F0EBFA] text-[#7655C9]">
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]">
             User
           </span>
         );
@@ -63,15 +66,15 @@ export const UserTable: React.FC<UserTableProps> = ({
   const getAvatarBg = (role: UserRoleType) => {
     switch (role) {
       case 'STUDENT':
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       case 'TEACHER':
         return 'bg-[#FFF3E4] text-[#C88724]';
       case 'PARENT':
         return 'bg-[#EAF5EE] text-[#25855A]';
       case 'ADMIN':
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
       default:
-        return 'bg-[#F0EBFA] text-[#7655C9]';
+        return 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]';
     }
   };
 
@@ -80,10 +83,13 @@ export const UserTable: React.FC<UserTableProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-6 sm:p-7 shadow-sm flex flex-col gap-6">
+    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4 sm:p-7 shadow-sm flex flex-col gap-4 sm:gap-6 w-full max-w-full min-w-0 overflow-hidden">
+      <div className="sm:hidden flex items-center justify-between px-1 text-[11px] text-[#777386] font-medium">
+        <span>← Swipe horizontally to view full table details →</span>
+      </div>
       {/* Table Scrollable Container */}
-      <div className="overflow-x-auto -mx-6 px-6">
-        <table className="w-full min-w-[900px] text-left border-separate border-spacing-y-2.5">
+      <div className="w-full max-w-full min-w-0 overflow-x-auto rounded-xl">
+        <table className="w-full min-w-[760px] text-left border-separate border-spacing-y-2.5">
           <thead>
             <tr className="text-[11px] font-bold text-[#777386] tracking-wider uppercase">
               <th className="pb-2 px-4">User ID & Name</th>
@@ -95,23 +101,42 @@ export const UserTable: React.FC<UserTableProps> = ({
             </tr>
           </thead>
           <tbody>
-            {users.length === 0 ? (
+            {loading && users.length === 0 ? (
+              Array.from({ length: 4 }).map((_, i) => (
+                <tr key={`skel-${i}`} className="border border-[#F0EDF5] rounded-xl bg-white animate-pulse">
+                  <td className="py-4 px-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-[#EAE7F0]" />
+                      <div className="space-y-1.5">
+                        <div className="h-4 w-28 bg-[#EAE7F0] rounded" />
+                        <div className="h-3 w-16 bg-[#F2EFF7] rounded" />
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-4 px-4"><div className="h-3.5 w-36 bg-[#F2EFF7] rounded" /></td>
+                  <td className="py-4 px-4"><div className="h-6 w-20 bg-[#F2EFF7] rounded-full" /></td>
+                  <td className="py-4 px-4"><div className="h-4 w-28 bg-[#F2EFF7] rounded" /></td>
+                  <td className="py-4 px-4 text-center"><div className="h-6 w-16 bg-[#EAF6EF]/50 rounded-full mx-auto" /></td>
+                  <td className="py-4 px-4 text-center"><div className="h-7 w-20 bg-[#F2EFF7] rounded-lg mx-auto" /></td>
+                </tr>
+              ))
+            ) : users.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-16 text-center">
                   <div className="flex flex-col items-center justify-center gap-2.5">
-                    <div className="w-13 h-13 rounded-2xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center mb-1">
+                    <div className="w-13 h-13 rounded-2xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center mb-1">
                       <Users size={24} className="stroke-[1.75]" />
                     </div>
                     <p className="font-bold text-base text-[#24212D]">
                       No user accounts registered yet
                     </p>
                     <p className="text-xs text-[#777386] max-w-md">
-                      The user directory is currently fresh and clean. Click the "+ Create User" button above to register your first student, teacher, or parent account.
+                      No user accounts registered. Click the "+ Create User" button above to register an account.
                     </p>
                     {onCreateClick && (
                       <button
                         onClick={onCreateClick}
-                        className="mt-2 px-4 py-2 bg-[#7655C9] text-white rounded-xl text-xs font-bold hover:bg-[#6543B5] transition-colors"
+                        className="mt-2 px-4 py-2 bg-[var(--brand-primary,#7655C9)] text-white rounded-xl text-xs font-bold hover:bg-[var(--brand-strong,#6543B5)] transition-colors"
                       >
                         + Create First User
                       </button>
@@ -143,7 +168,7 @@ export const UserTable: React.FC<UserTableProps> = ({
                           <span className="font-bold text-[13.5px] text-[#24212D] truncate">
                             {user.firstName} {user.lastName}
                           </span>
-                          <span className="text-[11px] font-semibold text-[#7655C9] mt-0.5">
+                          <span className="text-[11px] font-semibold text-[var(--brand-primary,#7655C9)] mt-0.5">
                             ID: {user.userCode}
                           </span>
                         </div>
@@ -169,7 +194,7 @@ export const UserTable: React.FC<UserTableProps> = ({
                         {user.allocationSecondary && (
                           <span
                             className={`text-[11px] mt-0.5 ${
-                              user.allocationSecondary.includes('RFID UID')
+                              user.allocationSecondary.includes('RFID UID') || user.allocationSecondary.includes('Digital QR')
                                 ? 'text-[#218358] font-semibold'
                                 : user.allocationSecondary.includes('Single Child')
                                 ? 'text-[#6673CC] font-medium'
@@ -210,23 +235,19 @@ export const UserTable: React.FC<UserTableProps> = ({
                         {isSuperAdmin ? (
                           <button
                             disabled
+                            title="Primary System Administrator cannot be deleted"
                             className="px-3 py-1 rounded-lg bg-[#F7F6FA] text-[#777386]/50 text-xs font-bold cursor-not-allowed"
                           >
                             Locked
                           </button>
-                        ) : isActive ? (
-                          <button
-                            onClick={() => onToggleStatus?.(user)}
-                            className="px-3 py-1 rounded-lg bg-[#FCECEF] text-[#D95364] text-xs font-bold hover:bg-rose-100 transition-colors"
-                          >
-                            Deact
-                          </button>
                         ) : (
                           <button
-                            onClick={() => onToggleStatus?.(user)}
-                            className="px-3 py-1 rounded-lg bg-[#EAF6EF] text-[#218358] text-xs font-bold hover:bg-emerald-100 transition-colors"
+                            onClick={() => onDeleteUser?.(user)}
+                            title={`Permanently delete ${user.firstName} ${user.lastName} from database`}
+                            className="px-3 py-1 rounded-lg bg-[#FCECEF] text-[#D95364] text-xs font-bold hover:bg-rose-100 transition-colors flex items-center gap-1 cursor-pointer"
                           >
-                            Activ
+                            <Trash2 size={13} />
+                            <span>Delete</span>
                           </button>
                         )}
                       </div>
@@ -263,7 +284,7 @@ export const UserTable: React.FC<UserTableProps> = ({
               onClick={() => onPageChange?.(p)}
               className={`w-8 h-8 rounded-lg text-xs font-bold flex items-center justify-center transition-colors ${
                 p === currentPage
-                  ? 'bg-[#7655C9] text-white shadow-2xs'
+                  ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-2xs'
                   : 'bg-white border border-[#EAE7F0] text-[#24212D] hover:bg-[#F7F6FA]'
               }`}
             >

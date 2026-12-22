@@ -8,6 +8,7 @@ import { DEFAULT_ATTENDANCE_GROUPS } from './data';
 interface AttendanceTableProps {
   groups?: AttendanceGroupRow[];
   totalGroupsCount?: number;
+  loading?: boolean;
   onViewDetails?: (group: AttendanceGroupRow) => void;
   onManageGroups?: () => void;
 }
@@ -15,19 +16,23 @@ interface AttendanceTableProps {
 export const AttendanceTable: React.FC<AttendanceTableProps> = ({
   groups = DEFAULT_ATTENDANCE_GROUPS,
   totalGroupsCount = 0,
+  loading = false,
   onViewDetails,
   onManageGroups,
 }) => {
   return (
-    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-6 sm:p-7 shadow-sm flex flex-col gap-6">
+    <div className="bg-white rounded-2xl border border-[#EAE7F0] p-4 sm:p-7 shadow-sm flex flex-col gap-4 sm:gap-6 w-full max-w-full min-w-0 overflow-hidden">
+      <div className="sm:hidden flex items-center justify-between px-1 text-[11px] text-[#777386] font-medium">
+        <span>← Swipe horizontally to view full attendance details →</span>
+      </div>
       {/* Table Title */}
       <h2 className="text-xl font-bold text-[#24212D] tracking-tight">
         Attendance by Academic Level and Group
       </h2>
 
       {/* Responsive Table Container */}
-      <div className="overflow-x-auto -mx-6 px-6">
-        <table className="w-full min-w-[700px] text-left border-separate border-spacing-y-2.5">
+      <div className="w-full max-w-full min-w-0 overflow-x-auto rounded-xl">
+        <table className="w-full min-w-[640px] text-left border-separate border-spacing-y-2.5">
           <thead>
             <tr className="text-[11px] font-bold text-[#777386] tracking-wider uppercase">
               <th className="pb-2 px-4">Academic Group</th>
@@ -38,41 +43,61 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
             </tr>
           </thead>
           <tbody>
-            {groups.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="py-12 text-center">
-                  <div className="flex flex-col items-center justify-center gap-2">
-                    <div className="w-12 h-12 rounded-2xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center mb-1">
-                      <Layers size={22} className="stroke-[1.75]" />
+            {loading ? (
+              // Shimmer loading rows
+              [1, 2].map((i) => (
+                <tr key={i} className="animate-pulse bg-[#FBFBFE]">
+                  <td className="py-4 px-4 rounded-l-xl border-y border-l border-[#F0EDF5]">
+                    <div className="flex flex-col gap-1.5">
+                      <div className="w-36 h-3.5 bg-[#EAE7F0] rounded" />
+                      <div className="w-24 h-2.5 bg-[#F0EDF5] rounded" />
                     </div>
-                    <p className="font-bold text-sm text-[#24212D]">
-                      No academic groups configured yet
-                    </p>
-                    <p className="text-xs text-[#777386] max-w-sm">
-                      Once academic levels, streams, and groups are configured in the system, student turnouts and attendance averages will be displayed here automatically.
-                    </p>
+                  </td>
+                  <td className="py-4 px-4 border-y border-[#F0EDF5]">
+                    <div className="w-12 h-3.5 bg-[#EAE7F0] rounded" />
+                  </td>
+                  <td className="py-4 px-4 border-y border-[#F0EDF5]">
+                    <div className="w-16 h-3.5 bg-[#EAE7F0] rounded" />
+                  </td>
+                  <td className="py-4 px-4 border-y border-[#F0EDF5]">
+                    <div className="w-20 h-5 bg-[#EAE7F0] rounded-full" />
+                  </td>
+                  <td className="py-4 px-4 rounded-r-xl border-y border-r border-[#F0EDF5] text-center">
+                    <div className="w-16 h-6 bg-[#F0EDF5] rounded-lg mx-auto" />
+                  </td>
+                </tr>
+              ))
+            ) : groups.length === 0 ? (
+              // Real empty state when zero groups configured
+              <tr>
+                <td colSpan={5} className="py-12 text-center bg-[#FAF9FC] rounded-xl border border-dashed border-[#EAE7F0]">
+                  <div className="flex flex-col items-center justify-center gap-2">
+                    <div className="w-10 h-10 rounded-full bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center">
+                      <Layers size={18} />
+                    </div>
+                    <span className="text-sm font-bold text-[#24212D]">No academic groups configured yet</span>
+                    <span className="text-xs text-[#777386]">Turnouts will appear once class cohorts are active.</span>
                   </div>
                 </td>
               </tr>
             ) : (
+              // Live real database groups
               groups.map((group) => (
                 <tr
                   key={group.id}
-                  className="group border border-[#F0EDF5] rounded-xl bg-white hover:bg-[#FAF9FD] transition-colors shadow-2xs"
+                  className="bg-[#FBFBFE] hover:bg-[#F3EEFC] transition-colors rounded-xl shadow-xs"
                 >
-                  {/* Academic Group Name + Faculty Stream */}
+                  {/* Academic Group & Level Label */}
                   <td className="py-3.5 px-4 rounded-l-xl border-y border-l border-[#F0EDF5]">
-                    <div className="font-bold text-[13.5px] text-[#24212D]">
-                      {group.groupName}
-                    </div>
-                    <div className="text-xs text-[#777386] mt-0.5">
-                      {group.facultySubtitle}
+                    <div className="flex flex-col">
+                      <span className="font-bold text-sm text-[#24212D]">{group.groupName}</span>
+                      <span className="text-[11px] text-[#777386] font-medium">{group.facultySubtitle}</span>
                     </div>
                   </td>
 
-                  {/* Students Count */}
-                  <td className="py-3.5 px-4 border-y border-[#F0EDF5] text-[13px] font-bold text-[#24212D] whitespace-nowrap">
-                    {group.studentCount} Students
+                  {/* Student Count */}
+                  <td className="py-3.5 px-4 border-y border-[#F0EDF5] text-sm font-semibold text-[#24212D]">
+                    {group.studentCount}
                   </td>
 
                   {/* Turnout Percentage */}
@@ -97,7 +122,7 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
                   <td className="py-3.5 px-4 rounded-r-xl border-y border-r border-[#F0EDF5] text-center whitespace-nowrap">
                     <button
                       onClick={() => onViewDetails?.(group)}
-                      className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[#F0EBFA] text-[#7655C9] text-xs font-bold hover:bg-[#E5DBF5] transition-colors"
+                      className="inline-flex items-center justify-center px-5 py-1.5 rounded-lg bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] text-xs font-bold hover:bg-[var(--brand-soft,#F0EBFA)] transition-colors"
                     >
                       Details
                     </button>
@@ -112,13 +137,13 @@ export const AttendanceTable: React.FC<AttendanceTableProps> = ({
       {/* Table Footer Banner Container */}
       <div className="bg-[#FAF9FC] border border-[#F0EDF5] rounded-xl px-5 py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
         <span className="text-[#777386]">
-          Showing {groups.length} of {totalGroupsCount} custom academic levels and groups
+          {loading ? 'Refreshing live attendance records...' : `Showing ${groups.length} of ${totalGroupsCount} custom academic levels and groups`}
         </span>
         <button
           onClick={onManageGroups}
-          className="font-bold text-[#7655C9] hover:text-[#6543B5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          className="font-bold text-[var(--brand-primary,#7655C9)] hover:text-[#6543B5] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <span>Manage All Groups in Module 04</span>
+          <span>Manage Classes & Cohorts</span>
           <ArrowRight size={14} />
         </button>
       </div>

@@ -1,4 +1,6 @@
 import { UserRole } from '@lpf/shared';
+import { invalidateApiCache } from './api';
+import { resolveApiBaseUrl } from './api-config';
 
 export interface AuthUser {
   id: string;
@@ -8,20 +10,67 @@ export interface AuthUser {
   role: UserRole;
 }
 
-export function saveAuthSession(token: string, user: AuthUser): void {
+function clearPortalScopedCaches(): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem('lpf_auth_token', token);
-  localStorage.setItem('lpf_auth_user', JSON.stringify(user));
-  document.cookie = `lpf_auth_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax`;
-  document.cookie = `lpf_auth_role=${encodeURIComponent(user.role)}; path=/; max-age=604800; SameSite=Lax`;
+  invalidateApiCache();
+  try {
+    localStorage.removeItem('lpf_parent_selected_child_id');
+    localStorage.removeItem('lms_classes_cohorts_v1');
+    localStorage.removeItem('lpf_parent_student_relationships_cache');
+  } catch {}
 }
 
-export function clearAuthSession(): void {
+export function saveAuthSession(_token: string, user: AuthUser): void {
+  if (typeof window === 'undefined') return;
+  const previousUser = getStoredUser();
+  if (!previousUser || previousUser.id !== user.id || previousUser.role !== user.role) {
+    clearPortalScopedCaches();
+  }
+  // Security: JWT is stored exclusively in the HttpOnly cookie set by the API (/auth/login).
+  // Never persist raw JWTs in localStorage or non-HttpOnly document.cookie (XSS protection).
+  localStorage.removeItem('lpf_auth_token');
+  localStorage.setItem('lpf_auth_user', JSON.stringify(user));
+}
+
+export function clearAuthSession(skipRemoteLogout = false): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem('lpf_auth_token');
   localStorage.removeItem('lpf_auth_user');
-  document.cookie = 'lpf_auth_token=; path=/; max-age=0; SameSite=Lax';
-  document.cookie = 'lpf_auth_role=; path=/; max-age=0; SameSite=Lax';
+  clearPortalScopedCaches();
+  const isSecure = window.location.protocol === 'https:';
+  const secureFlag = isSecure ? '; Secure' : '';
+  document.cookie = `lpf_auth_role=; path=/; max-age=0; SameSite=Lax${secureFlag}`;
+  if (!skipRemoteLogout) {
+    void fetch(`${resolveApiBaseUrl(true)}/auth/logout`, { method: 'POST', credentials: 'include' }).catch((err) => {
+      console.warn('[auth] Remote logout request failed during session clear:', err);
+    });
+  }
+}
+
+/**
+ * Reliable logout helper for all portals:
+ * 1. Awaits /auth/logout (with a 3s timeout) so the HttpOnly cookie is cleared
+ *    BEFORE navigation — preventing middleware.ts from bouncing the user back in.
+ * 2. Clears localStorage, API caches, and legacy cookies.
+ * 3. Performs a hard navigation to /login to reset all React/Next.js router state.
+ */
+export async function performLogout(redirectPath = '/login'): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 3000);
+  try {
+    await fetch(`${resolveApiBaseUrl(true)}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      signal: controller.signal,
+    });
+  } catch (err) {
+    console.warn('[auth] Remote logout timed out or failed, proceeding with local clear:', err);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+  clearAuthSession(true);
+  window.location.replace(redirectPath);
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -36,10 +85,9 @@ export function getStoredUser(): AuthUser | null {
 }
 
 export function getStoredToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('lpf_auth_token');
+  return getStoredUser() ? 'httponly-cookie' : null;
 }
 
 export function isAuthenticated(): boolean {
-  return !!getStoredToken();
+  return !!getStoredUser();
 }

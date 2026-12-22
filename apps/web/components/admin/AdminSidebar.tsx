@@ -1,7 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { getCachedApiResponse, setCachedApiResponse, fetchAPI } from '@/lib/api';
 import {
   LayoutDashboard,
   Users,
@@ -18,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AdminUserProfile, NavMenuItem } from './types';
 import { ADMIN_NAV_ITEMS, DEFAULT_ADMIN_USER } from './data';
+import { useInstitute } from '@/context/InstituteContext';
 
 interface AdminSidebarProps {
   user?: AdminUserProfile;
@@ -36,10 +39,41 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   onCloseMobile,
   onLogout,
 }) => {
+  const { institute } = useInstitute();
+  const router = useRouter();
+  const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [institute.logoUrl]);
+
+  // Gentle idle API cache warmer (Link & hover handle route prefetching without mount-time bursts)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const idleApiTimer = setTimeout(() => {
+      const neededApis = ['/admin/users', '/admin/classes', '/admin/subjects'];
+      neededApis.forEach((endpoint) => {
+        if (!getCachedApiResponse(endpoint)) {
+          fetchAPI(endpoint)
+            .then((res) => {
+              if (res && res.success && res.data) {
+                setCachedApiResponse(endpoint, res);
+              }
+            })
+            .catch(() => {});
+        }
+      });
+    }, 1500);
+
+    return () => {
+      clearTimeout(idleApiTimer);
+    };
+  }, []);
   const getNavIcon = (iconName: string, isActive?: boolean) => {
     const iconProps = {
       size: 18,
-      className: `shrink-0 stroke-[1.8] ${isActive ? 'text-[#7655C9]' : 'text-[#777386]'}`,
+      className: `shrink-0 stroke-[1.8] ${isActive ? 'text-[var(--brand-primary,#7655C9)]' : 'text-[#777386]'}`,
     };
     switch (iconName) {
       case 'LayoutDashboard':
@@ -74,14 +108,33 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       {/* Top Brand & Menu Section */}
       <div className="flex flex-col">
         {/* Brand Lockup */}
-        <div className="h-[72px] flex items-center justify-between px-5 border-b border-[#EAE7F0]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#7655C9] text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
-              LPF
-            </div>
-            <div className="flex flex-col leading-tight">
-              <span className="font-bold text-sm text-[#24212D] tracking-tight">
-                LPF IntelliLearn
+        <div className="h-[72px] flex items-center justify-between px-4 sm:px-5 border-b border-[#EAE7F0]">
+          <div className="flex items-center gap-3 min-w-0" suppressHydrationWarning>
+            {institute.logoUrl && !logoLoadError ? (
+              <div className="h-12 w-12 max-h-[48px] max-w-[48px] flex items-center justify-center shrink-0">
+                <img
+                  src={institute.logoUrl}
+                  alt={institute.name || 'Logo'}
+                  className="w-full h-full object-contain"
+                  style={{
+                    maxHeight: '48px',
+                    maxWidth: '48px',
+                    filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.06))',
+                  }}
+                  onError={() => setLogoLoadError(true)}
+                />
+              </div>
+            ) : (
+              <div
+                style={{ width: '44px', height: '44px' }}
+                className="rounded-xl bg-[var(--brand-primary,#7655C9)] text-white flex items-center justify-center font-extrabold text-base shadow-sm shrink-0"
+              >
+                <span>{institute.name ? institute.name.trim().slice(0, 3).toUpperCase() : 'LPF'}</span>
+              </div>
+            )}
+            <div className="flex flex-col leading-tight min-w-0">
+              <span className="font-bold text-sm text-[#24212D] tracking-tight truncate max-w-[145px]" title={institute.name || 'LPF IntelliLearn'}>
+                {institute.name || 'LPF IntelliLearn'}
               </span>
               <span className="text-[11px] text-[#777386]">
                 Administrator Portal
@@ -116,16 +169,22 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch={true}
+                onMouseEnter={() => {
+                  try {
+                    router.prefetch(item.href);
+                  } catch {}
+                }}
                 onClick={onCloseMobile}
                 className={`relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-[12.5px] font-medium leading-snug transition-colors ${
                   isActive
-                    ? 'bg-[#F0EBFA] text-[#7655C9] font-semibold'
-                    : 'text-[#24212D] hover:bg-[#F7F6FA] hover:text-[#7655C9]'
+                    ? 'bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] font-semibold'
+                    : 'text-[#24212D] hover:bg-[#F7F6FA] hover:text-[var(--brand-primary,#7655C9)]'
                 }`}
               >
                 {/* Active Indicator Bar on Left */}
                 {isActive && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r bg-[#7655C9]" />
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r bg-[var(--brand-primary,#7655C9)]" />
                 )}
 
                 {getNavIcon(item.iconName, isActive)}
@@ -140,7 +199,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       <div className="p-4 border-t border-[#EAE7F0]">
         <div className="flex items-center justify-between gap-2 p-2 rounded-2xl border border-[#EAE7F0] bg-white shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full border-2 border-[#7655C9] text-[#7655C9] flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="w-8 h-8 rounded-full border-2 border-[var(--brand-primary,#7655C9)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center font-bold text-xs shrink-0">
               {user.initials}
             </div>
             <div className="flex flex-col min-w-0">
@@ -156,7 +215,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           <button
             onClick={onLogout}
             title="Log out"
-            className="w-8 h-8 flex items-center justify-center border border-[#EAE7F0] text-[#777386] hover:text-[#7655C9] hover:bg-[#F0EBFA] rounded-lg transition-colors shrink-0"
+            className="w-8 h-8 flex items-center justify-center border border-[#EAE7F0] text-[#777386] hover:text-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-soft,#F0EBFA)] rounded-lg transition-colors shrink-0"
             aria-label="Log out"
           >
             <LogOut size={15} />

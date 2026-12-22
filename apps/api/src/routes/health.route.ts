@@ -4,6 +4,18 @@ import { APIResponse } from '@lpf/shared';
 
 export const healthRouter = Router();
 
+healthRouter.get('/', (_req: Request, res: Response<APIResponse>): void => {
+  res.json({
+    success: true,
+    data: {
+      message: 'LPF IntelliLearn Backend API v1 is active and running.',
+      platform: 'LPF IntelliLearn API',
+      healthEndpoint: '/api/v1/health',
+      frontendUrl: 'http://localhost:3000',
+    },
+  });
+});
+
 healthRouter.get('/health', async (req: Request, res: Response<APIResponse>): Promise<void> => {
   let dbStatus = 'disconnected';
   try {
@@ -11,7 +23,8 @@ healthRouter.get('/health', async (req: Request, res: Response<APIResponse>): Pr
     if (dbRes.rows.length > 0) {
       dbStatus = 'connected';
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
+    console.warn('[Health] Database ping failed:', err instanceof Error ? err.message : String(err));
     dbStatus = 'unavailable';
   }
 

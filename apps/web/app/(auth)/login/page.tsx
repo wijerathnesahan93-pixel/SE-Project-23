@@ -5,11 +5,17 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { fetchAPI } from '../../../lib/api';
-import { saveAuthSession, getStoredUser, getStoredToken } from '../../../lib/auth';
+import { saveAuthSession, getStoredUser, getStoredToken, type AuthUser } from '../../../lib/auth';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { useInstitute } from '../../../context/InstituteContext';
+
+function isSupportedRole(role: string): role is AuthUser['role'] {
+  return role === 'ADMIN' || role === 'TEACHER' || role === 'STUDENT' || role === 'PARENT';
+}
 
 export default function LoginPage() {
   const router = useRouter();
+  const { institute } = useInstitute();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -17,13 +23,19 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [successRole, setSuccessRole] = useState('');
 
-  // Auto-redirect if already authenticated as Admin
+  // Auto-redirect if already authenticated
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
       const user = getStoredUser();
       const token = getStoredToken();
       if (token && user?.role === 'ADMIN') {
         router.replace('/admin');
+      } else if (token && user?.role === 'TEACHER') {
+        router.replace('/teacher');
+      } else if (token && user?.role === 'STUDENT') {
+        router.replace('/student/home');
+      } else if (token && user?.role === 'PARENT') {
+        router.replace('/parent/dashboard');
       }
     }
   }, [router]);
@@ -46,7 +58,7 @@ export default function LoginPage() {
         user: { id: string; email: string; role: string; firstName: string; lastName: string };
       }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password: password.trim() }),
       });
 
       if (!response.success || !response.data) {
@@ -57,30 +69,38 @@ export default function LoginPage() {
 
       const { user, token } = response.data;
 
-      // At this stage, only the Administrator portal is active
-      if (user.role !== 'ADMIN') {
-        const portalNames: Record<string, string> = {
-          STUDENT: 'Student Portal',
-          TEACHER: 'Teacher Portal',
-          PARENT: 'Parent Portal',
-        };
-        const portalName = portalNames[user.role] || `${user.role} Portal`;
+      // Administrator, Teacher, Student, and Parent portals are active
+      if (!isSupportedRole(user.role)) {
+        const portalNames: Record<string, string> = {};
+        const portalName = portalNames[user.role] || (user.role + ' Portal');
         setErrorMessage(
-          `The ${portalName} is currently under active development. At this stage, only Administrators can access the management platform.`
+          'The ' + portalName + ' is currently under active development.'
         );
         setLoading(false);
         return;
       }
 
-      saveAuthSession(token, user as any);
+      saveAuthSession(token, { ...user, role: user.role });
       setSuccessRole(user.role);
 
       // Smart role-based redirection
       setTimeout(() => {
-        router.push('/admin');
+        if (user.role === 'TEACHER') {
+          router.push('/teacher');
+        } else if (user.role === 'STUDENT') {
+          router.push('/student/home');
+        } else if (user.role === 'PARENT') {
+          router.push('/parent/dashboard');
+        } else {
+          router.push('/admin');
+        }
       }, 600);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to connect to the authentication server.');
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to connect to the authentication server.'
+      );
       setLoading(false);
     }
   };
@@ -144,7 +164,7 @@ export default function LoginPage() {
 
           .lpf-login-container {
             width: 100%;
-            maxWidth: 1360px;
+            max-width: 1360px;
             height: 100%;
             max-height: calc(100vh - clamp(24px, 5vh, 56px));
             display: grid;
@@ -161,7 +181,7 @@ export default function LoginPage() {
             border-radius: 28px;
             position: relative;
             overflow: hidden;
-            background: linear-gradient(165deg, #612372 0%, #521c61 40%, #3e124a 100%);
+            background: linear-gradient(165deg, var(--brand-primary, #612372) 0%, var(--brand-strong, #521c61) 45%, #180924 100%);
             box-shadow: 0 20px 48px rgba(97, 35, 114, 0.22), 0 4px 16px rgba(0, 0, 0, 0.08);
           }
 
@@ -429,20 +449,50 @@ export default function LoginPage() {
           {/* Form Section: Desktop Column 2 / Mobile Card Content                     */}
           {/* ========================================================================= */}
           <div className="lpf-form-card">
-            {/* LPF Academy Crest Logo */}
-            <div style={{ marginBottom: 'clamp(12px, 2.2vh, 22px)', alignSelf: 'center' }}>
-              <Image
-                src="/logo.jpg"
-                alt="LPF Academy Logo"
-                width={140}
-                height={100}
-                priority
-                style={{
-                  objectFit: 'contain',
-                  width: 'auto',
-                  height: 'clamp(70px, 10vh, 105px)',
-                }}
-              />
+            {/* Dynamic Institute Crest Logo */}
+            <div
+              style={{
+                marginBottom: 'clamp(14px, 2.6vh, 24px)',
+                alignSelf: 'center',
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                width: '100%',
+              }}
+            >
+              {institute.logoUrl ? (
+                <img
+                  src={institute.logoUrl}
+                  alt={institute.name || 'LPF Academy Logo'}
+                  style={{
+                    objectFit: 'contain',
+                    maxWidth: '280px',
+                    width: 'auto',
+                    height: 'clamp(100px, 15vh, 150px)',
+                    maxHeight: '150px',
+                    minHeight: '95px',
+                    borderRadius: '12px',
+                    filter: 'drop-shadow(0 4px 14px rgba(118, 85, 201, 0.12))',
+                  }}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = '/logo.jpg';
+                  }}
+                />
+              ) : (
+                <Image
+                  src="/logo.jpg"
+                  alt="LPF Academy Logo"
+                  width={180}
+                  height={140}
+                  priority
+                  style={{
+                    objectFit: 'contain',
+                    width: 'auto',
+                    height: 'clamp(100px, 15vh, 150px)',
+                    minHeight: '95px',
+                  }}
+                />
+              )}
             </div>
 
             {/* Heading */}
@@ -456,7 +506,7 @@ export default function LoginPage() {
                 lineHeight: 1.25,
               }}
             >
-              Welcome to LPF Academy
+              Welcome to {institute.name || 'LPF Academy'}
             </h1>
 
             {/* Subtitle */}
@@ -554,7 +604,7 @@ export default function LoginPage() {
                   marginBottom: 'clamp(12px, 1.8vh, 16px)',
                   transition: 'box-shadow 0.2s ease',
                 }}
-                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px #612372')}
+                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px var(--brand-primary, #612372)')}
                 onBlur={(e) => (e.target.style.boxShadow = 'none')}
               />
 
@@ -592,22 +642,18 @@ export default function LoginPage() {
                   marginBottom: '10px',
                   transition: 'box-shadow 0.2s ease',
                 }}
-                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px #612372')}
+                onFocus={(e) => (e.target.style.boxShadow = '0 0 0 2px var(--brand-primary, #612372)')}
                 onBlur={(e) => (e.target.style.boxShadow = 'none')}
               />
 
               {/* Forget Password */}
               <div style={{ marginBottom: 'clamp(14px, 2.2vh, 20px)' }}>
                 <Link
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    alert('Password recovery link has been requested. Contact Administrator.');
-                  }}
+                  href="/forgot-password"
                   style={{
                     fontSize: '13px',
                     fontWeight: 500,
-                    color: '#612372',
+                    color: 'var(--brand-primary, #612372)',
                     textDecoration: 'none',
                     display: 'inline-block',
                     padding: '2px 0',
@@ -626,7 +672,7 @@ export default function LoginPage() {
                   height: '48px',
                   borderRadius: '12px',
                   border: 'none',
-                  background: '#612372',
+                  background: 'var(--brand-primary, #612372)',
                   color: '#ffffff',
                   fontSize: '15px',
                   fontWeight: 600,
@@ -653,7 +699,7 @@ export default function LoginPage() {
                 width: '100%',
               }}
             >
-              © 2026 LPF Academy. All rights reserved.
+              © 2026 {institute.name || 'LPF Academy'}. All rights reserved.
             </footer>
           </div>
         </div>

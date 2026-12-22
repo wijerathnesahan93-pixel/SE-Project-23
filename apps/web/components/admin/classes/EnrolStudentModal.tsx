@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { X, UserPlus, CreditCard, Search, CheckCircle2, UserCheck } from 'lucide-react';
-import { EnrolStudentPayload, EnrolledStudent } from './types';
+import React, { useState, useMemo, useEffect } from 'react';
+import { X, UserPlus, Search, CheckCircle2, UserCheck, Sparkles, BookOpen } from 'lucide-react';
+import { EnrolStudentPayload, EnrolledStudent, ClassSubjectItem } from './types';
 
 interface EnrolStudentModalProps {
   isOpen: boolean;
   classCohortName: string;
   availableStudents?: EnrolledStudent[];
   alreadyEnrolledCodes?: string[];
+  classSubjects?: ClassSubjectItem[];
   onClose: () => void;
   onSubmit: (payload: EnrolStudentPayload) => void;
 }
@@ -18,6 +19,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
   classCohortName,
   availableStudents = [],
   alreadyEnrolledCodes = [],
+  classSubjects = [],
   onClose,
   onSubmit,
 }) => {
@@ -38,7 +40,14 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
   const [rfidUid, setRfidUid] = useState(
     () => `8849-${Math.floor(2000 + Math.random() * 900)}-${String.fromCharCode(65 + Math.floor(Math.random() * 26))}`
   );
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedSubjectIds(classSubjects.map((s) => s.id));
+    }
+  }, [isOpen, classSubjects]);
 
   // Filter students who are not already enrolled in this class
   const filteredCandidates = useMemo(() => {
@@ -73,6 +82,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
         userCode: selectedStudent.userCode,
         email: selectedStudent.email,
         rfidUid: selectedStudent.rfidUid || rfidUid,
+        subjectIds: classSubjects.length > 0 ? selectedSubjectIds : undefined,
       });
     } else {
       if (!firstName.trim() || !lastName.trim() || !email.trim()) {
@@ -86,6 +96,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
         userCode: userCode.trim().toUpperCase(),
         email: email.trim().toLowerCase(),
         rfidUid: rfidUid.trim().toUpperCase(),
+        subjectIds: classSubjects.length > 0 ? selectedSubjectIds : undefined,
       });
     }
 
@@ -103,12 +114,12 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE7F0]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F0EBFA] text-[#7655C9] flex items-center justify-center font-bold">
+            <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] flex items-center justify-center font-bold">
               <UserPlus size={18} />
             </div>
             <div>
               <h3 className="text-base font-bold text-[#24212D]">
-                Enrol Student to Class
+                Add Student to Class
               </h3>
               <p className="text-xs text-[#777386]">
                 Target Cohort: <strong className="text-[#24212D]">{classCohortName}</strong>
@@ -133,7 +144,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             }}
             className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
               mode === 'existing'
-                ? 'bg-white text-[#7655C9] shadow-2xs'
+                ? 'bg-white text-[var(--brand-primary,#7655C9)] shadow-2xs'
                 : 'text-[#777386] hover:text-[#24212D]'
             }`}
           >
@@ -148,7 +159,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             }}
             className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
               mode === 'new'
-                ? 'bg-white text-[#7655C9] shadow-2xs'
+                ? 'bg-white text-[var(--brand-primary,#7655C9)] shadow-2xs'
                 : 'text-[#777386] hover:text-[#24212D]'
             }`}
           >
@@ -169,7 +180,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             /* Mode 1: Select Existing Registered Student */
             <div className="space-y-3">
               {/* Search Box */}
-              <div className="flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl transition-all focus-within:border-[#7655C9] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#7655C9]/10">
+              <div className="flex items-center gap-2.5 px-3.5 py-2 bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl transition-all focus-within:border-[var(--brand-primary,#7655C9)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--brand-ring,rgba(118,85,201,0.2))]">
                 <Search size={15} className="text-[#777386] shrink-0" />
                 <input
                   type="text"
@@ -192,12 +203,12 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                       onClick={() => setSelectedStudent(student)}
                       className={`p-3 flex items-center justify-between cursor-pointer transition-colors ${
                         isChosen
-                          ? 'bg-[#F0EBFA] border-l-4 border-l-[#7655C9]'
+                          ? 'bg-[var(--brand-soft,#F0EBFA)] border-l-4 border-l-[#7655C9]'
                           : 'hover:bg-[#FAF9FD]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-[#EDE9FE] text-[#7C3AED] font-bold text-xs flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-full bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] font-bold text-xs flex items-center justify-center shrink-0">
                           {student.firstName[0]}
                           {student.lastName[0]}
                         </div>
@@ -206,7 +217,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                             {fullName}
                           </p>
                           <p className="text-[11px] text-[#777386] truncate">
-                            <span className="text-[#7655C9] font-medium">{student.userCode}</span> · {student.email}
+                            <span className="text-[var(--brand-primary,#7655C9)] font-medium">{student.userCode}</span> · {student.email}
                           </p>
                         </div>
                       </div>
@@ -218,7 +229,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                           </span>
                         )}
                         {isChosen ? (
-                          <CheckCircle2 size={18} className="text-[#7655C9]" />
+                          <CheckCircle2 size={18} className="text-[var(--brand-primary,#7655C9)]" />
                         ) : (
                           <div className="w-4 h-4 rounded-full border border-[#D1CADB]" />
                         )}
@@ -240,12 +251,12 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
               </div>
 
               {selectedStudent && (
-                <div className="p-3 bg-[#FAF9FD] border border-[#7655C9]/20 rounded-xl text-xs space-y-1">
-                  <p className="text-[#7655C9] font-bold">
+                <div className="p-3 bg-[#FAF9FD] border border-[var(--brand-primary,#7655C9)]/20 rounded-xl text-xs space-y-1">
+                  <p className="text-[var(--brand-primary,#7655C9)] font-bold">
                     ✓ Selected: {selectedStudent.firstName} {selectedStudent.lastName} ({selectedStudent.userCode})
                   </p>
                   <p className="text-[#777386] text-[11px]">
-                    RFID Card UID: <strong className="text-[#24212D] font-mono">{selectedStudent.rfidUid || 'Will be assigned'}</strong>
+                    Digital QR: <strong className="text-[#24212D] font-mono">{selectedStudent.rfidUid || 'Auto-generated'}</strong>
                   </p>
                 </div>
               )}
@@ -264,7 +275,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     placeholder="e.g. Kavindi"
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
                   />
                 </div>
 
@@ -278,7 +289,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     placeholder="e.g. Perera"
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
                   />
                 </div>
               </div>
@@ -293,7 +304,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                   placeholder="e.g. kavindi.p@lpf.edu.lk"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all"
+                  className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all"
                 />
               </div>
 
@@ -307,28 +318,94 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
                     required
                     value={userCode}
                     onChange={(e) => setUserCode(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
+                    className="w-full px-3.5 py-2.5 text-xs text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#24212D] mb-1.5 uppercase tracking-wider flex items-center justify-between">
-                    <span>RFID Card UID</span>
-                    <span className="text-[10px] text-[#7655C9] lowercase font-normal flex items-center gap-1">
-                      <CreditCard size={11} /> Auto-scanned
-                    </span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-[#24212D] uppercase tracking-wider">
+                      Digital QR Token
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const num = Math.floor(1000 + Math.random() * 9000);
+                        const hex = Math.random().toString(36).substring(2, 5).toUpperCase();
+                        setRfidUid(`QR-2026-ST-${num}-${hex}`);
+                      }}
+                      className="text-[10px] font-bold text-[var(--brand-primary,#7655C9)] hover:underline inline-flex items-center gap-1 cursor-pointer lowercase"
+                    >
+                      <Sparkles size={11} /> Auto-generate
+                    </button>
+                  </div>
                   <input
                     type="text"
-                    required
-                    placeholder="e.g. 8849-2041-A"
+                    placeholder="Auto-generated if left blank"
                     value={rfidUid}
                     onChange={(e) => setRfidUid(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs font-bold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[#7655C9] focus:ring-2 focus:ring-[#7655C9]/10 outline-none transition-all font-mono"
+                    className="w-full px-3.5 py-2.5 text-xs font-bold text-[#24212D] bg-[#F7F6FA] border border-[#EAE7F0] rounded-xl focus:bg-white focus:border-[var(--brand-primary,#7655C9)] focus:ring-2 focus:ring-[var(--brand-ring,rgba(118,85,201,0.2))] outline-none transition-all font-mono"
                   />
                 </div>
               </div>
             </>
+          )}
+
+          {/* Optional Class Subject Selection */}
+          {classSubjects.length > 0 && (
+            <div className="pt-2 border-t border-[#F0EDF5] space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-[#24212D] uppercase tracking-wider">
+                  <BookOpen size={13} className="text-[var(--brand-primary,#7655C9)]" />
+                  <span>Class Subjects ({selectedSubjectIds.length}/{classSubjects.length})</span>
+                </label>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubjectIds(classSubjects.map((s) => s.id))}
+                    className="font-bold text-[var(--brand-primary,#7655C9)] hover:underline cursor-pointer"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubjectIds([])}
+                    className="font-semibold text-[#777386] hover:text-[#24212D] cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#777386]">
+                All class subjects are selected by default. Uncheck any optional subject this student will not study.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {classSubjects.map((sbj) => {
+                  const checked = selectedSubjectIds.includes(sbj.id);
+                  return (
+                    <button
+                      key={sbj.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedSubjectIds((prev) =>
+                          prev.includes(sbj.id)
+                            ? prev.filter((id) => id !== sbj.id)
+                            : [...prev, sbj.id]
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        checked
+                          ? 'bg-[var(--brand-soft,#F0EBFA)] border-[var(--brand-primary,#7655C9)] text-[var(--brand-primary,#7655C9)]'
+                          : 'bg-[#FAF9FD] border-[#EAE7F0] text-[#777386] hover:border-[#D1CADF]'
+                      }`}
+                    >
+                      <span className="font-mono font-bold">{sbj.code}</span>
+                      <span className="truncate max-w-[140px]">{sbj.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {/* Action Footer */}
@@ -342,7 +419,7 @@ export const EnrolStudentModal: React.FC<EnrolStudentModalProps> = ({
             </button>
             <button
               type="submit"
-              className="flex items-center gap-1.5 px-5 py-2.5 bg-[#7655C9] text-white hover:bg-[#6543B5] rounded-xl text-xs font-bold transition-all shadow-xs"
+              className="flex items-center gap-1.5 px-5 py-2.5 bg-[var(--brand-primary,#7655C9)] text-white hover:bg-[var(--brand-strong,#6543B5)] rounded-xl text-xs font-bold transition-all shadow-xs"
             >
               <UserPlus size={16} />
               <span>{mode === 'existing' ? 'Enrol Selected Student' : 'Register & Enrol to Class'}</span>

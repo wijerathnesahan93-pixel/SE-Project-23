@@ -34,9 +34,6 @@ export const UnmapStudentModal: React.FC<UnmapStudentModalProps> = ({
               <h3 className="text-base font-bold text-[#24212D]">
                 Unmap Student
               </h3>
-              <p className="text-xs text-[#777386]">
-                Remove student from active class cohort
-              </p>
             </div>
           </div>
           <button
@@ -51,13 +48,13 @@ export const UnmapStudentModal: React.FC<UnmapStudentModalProps> = ({
         <div className="p-6">
           <p className="text-sm text-[#24212D] leading-relaxed">
             Are you sure you want to unmap{' '}
-            <strong className="text-[#7655C9]">
+            <strong className="text-[var(--brand-primary,#7655C9)]">
               {student.firstName} {student.lastName} ({student.userCode})
             </strong>{' '}
             from <strong className="text-[#24212D]">{classCohortName}</strong>?
           </p>
           <p className="text-xs text-[#777386] mt-2">
-            The student&apos;s RFID card mapping will remain intact, but they will no longer be listed in this batch roster.
+            The student&apos;s digital QR token and profile will remain intact, but they will no longer be listed in this cohort roster.
           </p>
 
           {/* Action Footer */}

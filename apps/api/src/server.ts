@@ -1,48 +1,186 @@
+import dns from 'node:dns';
+
+// Force IPv4 first DNS lookup to prevent Sri Lanka ISP (SLT/Dialog/Mobitel) IPv6 connection timeouts on Supabase WAN
+dns.setDefaultResultOrder('ipv4first');
+
+import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { healthRouter } from './routes/health.route';
-import { authRouter } from './routes/auth.route';
-import { adminRouter } from './routes/admin.route';
-import { errorHandler } from './middleware/error.middleware';
+import path from 'node:path';
+import fs from 'node:fs';
 
-dotenv.config({ path: '../../.env' });
+function findRootEnv(): string {
+  let curr = __dirname;
+  while (curr && curr !== path.dirname(curr)) {
+    const candidate = path.join(curr, '.env');
+    if (fs.existsSync(candidate)) return candidate;
+    curr = path.dirname(curr);
+  }
+  return path.resolve('.env');
+}
+
+dotenv.config({ path: findRootEnv() });
 dotenv.config();
 
+import { healthRouter } from './routes/health.route';
+import { authModuleRouter } from './modules/auth/auth.routes';
+import { dashboardRouter } from './modules/dashboard/dashboard.routes';
+import { attendanceModuleRouter } from './modules/attendance/attendance.routes';
+import { instituteModuleRouter } from './modules/institute/institute.routes';
+import { usersModuleRouter } from './modules/users/users.routes';
+import { academicsModuleRouter } from './modules/academics/academics.routes';
+import { teacherMarksModuleRouter } from './modules/teacher-marks/teacherMarks.routes';
+import { teacherAssignmentsModuleRouter } from './modules/teacher-assignments/teacherAssignments.routes';
+import { teacherMaterialsModuleRouter } from './modules/teacher-materials/teacherMaterials.routes';
+import { studentAnalyticsModuleRouter } from './modules/student-analytics/studentAnalytics.routes';
+import { studentAssignmentsModuleRouter } from './modules/student-assignments/studentAssignments.routes';
+import { parentModuleRouter } from './modules/parent/parent.routes';
+import { aiModuleRouter } from './modules/ai/ai.routes';
+import { notificationsModuleRouter } from './modules/notifications/notifications.routes';
+import { errorHandler } from './middleware/error.middleware';
+import { uploadsAuthGuard } from './middleware/uploadsAuth.middleware';
+import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
+import { pool, warmUpDatabase } from './db';
+import { storageService } from './services/storage.service';
+
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 4000;
-const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3000';
 const API_PREFIX = process.env.API_PREFIX || '/api/v1';
 
-// Baseline HTTP Security Headers (OWASP defense-in-depth)
-app.use((_req, res, next) => {
+// Baseline HTTP Security Headers (OWASP defense-in-depth) + Correlation ID
+app.use((req, res, next) => {
+  const requestId = (req.headers['x-request-id'] as string) || crypto.randomUUID();
+  res.setHeader('X-Request-Id', requestId);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+
+  if (process.env.NODE_ENV !== 'test') {
+    const start = Date.now();
+    res.on('finish', () => {
+      if (res.statusCode >= 400) {
+        console.warn(
+          JSON.stringify({
+            level: 'warn',
+            requestId,
+            method: req.method,
+            path: req.originalUrl,
+            status: res.statusCode,
+            durationMs: Date.now() - start,
+          })
+        );
+      }
+    });
+  }
   next();
 });
 
-app.use(cors({
-  origin: CORS_ORIGIN,
-  credentials: true,
-}));
+// Resilient CORS configuration for localhost & 127.0.0.1
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  process.env.CORS_ORIGIN,
+].filter(Boolean) as string[];
 
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
+      if (!origin) {
+        return callback(null, true);
+      }
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked request from origin: ${origin}`));
+    },
+    credentials: true,
+    maxAge: 86400, // Cache preflight OPTIONS requests for 24 hours
+  })
+);
+
+app.use(generalApiRateLimiter);
+const largePayloadParser = express.json({ limit: '50mb' });
+app.use(`${API_PREFIX}/teacher/materials`, largePayloadParser);
+app.use(`${API_PREFIX}/teacher/subjects`, largePayloadParser);
+app.use(`${API_PREFIX}/teacher/assignments`, largePayloadParser);
+app.use(`${API_PREFIX}/student/assignments`, largePayloadParser);
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+// Subject cover images remain accessible for UI cards; materials & coursework require authentication + authorization
+const uploadsRouter = express.Router();
+uploadsRouter.use(express.static(storageService.getRootDir()));
+const legacyUploadsDir = storageService.getLegacyWebUploadsDir();
+if (legacyUploadsDir) {
+  uploadsRouter.use(express.static(legacyUploadsDir));
+}
+uploadsRouter.get('/:bucket/:fileName', async (req, res, next) => {
+  try {
+    const bucket = String(req.params.bucket || '');
+    const fileName = storageService.sanitizeFileName(String(req.params.fileName || ''));
+    if (bucket !== 'materials' && bucket !== 'coursework' && bucket !== 'subjects') {
+      next();
+      return;
+    }
+    const stream = await storageService.getAdapter().getObjectStream({ bucket, fileName });
+    if (!stream) {
+      next();
+      return;
+    }
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+    stream.pipe(res);
+  } catch (err) {
+    next(err);
+  }
+});
+app.use('/uploads', uploadsAuthGuard, uploadsRouter);
 
 // Routes
 app.use(API_PREFIX, healthRouter);
-app.use(`${API_PREFIX}/auth`, authRouter);
-app.use(`${API_PREFIX}/admin`, adminRouter);
+app.use(`${API_PREFIX}/auth`, authModuleRouter);
+app.use(`${API_PREFIX}/admin`, dashboardRouter);
+app.use(`${API_PREFIX}/admin`, attendanceModuleRouter);
+app.use(`${API_PREFIX}/admin`, instituteModuleRouter);
+app.use(`${API_PREFIX}/admin`, usersModuleRouter);
+app.use(`${API_PREFIX}/admin`, academicsModuleRouter);
+app.use(`${API_PREFIX}/teacher`, teacherMarksModuleRouter);
+app.use(`${API_PREFIX}/teacher`, teacherAssignmentsModuleRouter);
+app.use(`${API_PREFIX}/teacher`, teacherMaterialsModuleRouter);
+app.use(`${API_PREFIX}/student/ai`, aiModuleRouter);
+app.use(`${API_PREFIX}/student`, studentAnalyticsModuleRouter);
+app.use(`${API_PREFIX}/student`, studentAssignmentsModuleRouter);
+app.use(`${API_PREFIX}/parent`, parentModuleRouter);
+app.use(`${API_PREFIX}/notifications`, notificationsModuleRouter);
 
 // Centralized Error Handling
 app.use(errorHandler);
 
-app.listen(PORT, () => {
-  console.log(`[LPF IntelliLearn API] Running on http://localhost:${PORT}${API_PREFIX}`);
-  console.log(`[Health Endpoint] http://localhost:${PORT}${API_PREFIX}/health`);
-});
+if (require.main === module) {
+  const numericPort = Number(PORT) || 4000;
+  const server = app.listen(numericPort, '0.0.0.0', 1024, async () => {
+    console.log(`[LPF IntelliLearn API] Running on http://localhost:${PORT}${API_PREFIX}`);
+    console.log(`[Health Endpoint] http://localhost:${PORT}${API_PREFIX}/health`);
+    await warmUpDatabase();
+  });
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
+  const shutdown = (signal: string) => {
+    console.log(`[LPF IntelliLearn API] Received ${signal}, shutting down gracefully...`);
+    server.close(async () => {
+      await pool.end().catch(() => {});
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+}
 
 export default app;

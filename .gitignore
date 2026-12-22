@@ -147,3 +147,13 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Temporary scratch files
+scratch/
+
+# Encrypted database backup archives
+apps/api/storage/backups/
+
+# Playwright artifacts
+playwright-report/
+test-results/
