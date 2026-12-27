@@ -12,16 +12,25 @@ export class StudentAnalyticsController extends BaseController {
     super();
   }
 
+  public getAcademicYears = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const studentId = resolveTargetStudentId(req, req.query.studentId as string);
+      this.ok(res, await this.service.getAcademicYears(studentId));
+    }
+  );
+
   public getDashboardOverview = this.handle(
     async (req: Request, res: Response): Promise<void> => {
       const studentId = resolveTargetStudentId(req, req.query.studentId as string);
-      this.ok(res, await this.service.getDashboardOverview(studentId));
+      const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
+      this.ok(res, await this.service.getDashboardOverview(studentId, academicYearId));
     }
   );
 
   public getSubjects = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
-    this.ok(res, await this.service.getEnrolledSubjects(studentId));
+    const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
+    this.ok(res, await this.service.getEnrolledSubjects(studentId, academicYearId));
   });
 
   public getAttendance = this.handle(async (req: Request, res: Response): Promise<void> => {
@@ -29,13 +38,15 @@ export class StudentAnalyticsController extends BaseController {
     const year = parseInt(req.query.year as string, 10) || new Date().getFullYear();
     const month = parseInt(req.query.month as string, 10) || new Date().getMonth() + 1;
     const termId = req.query.termId ? String(req.query.termId) : undefined;
-    this.ok(res, await this.service.getAttendance(studentId, year, month, termId));
+    const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
+    this.ok(res, await this.service.getAttendance(studentId, year, month, termId, academicYearId));
   });
 
   public getReports = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
     const termId = req.query.termId ? String(req.query.termId) : undefined;
-    this.ok(res, await this.service.getReports(studentId, termId));
+    const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
+    this.ok(res, await this.service.getReports(studentId, termId, academicYearId));
   });
 
   public downloadReportPdf = this.handle(async (req: Request, res: Response): Promise<void> => {
@@ -61,7 +72,8 @@ export class StudentAnalyticsController extends BaseController {
 
   public getPerformance = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
-    this.ok(res, await this.service.getPerformance(studentId));
+    const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
+    this.ok(res, await this.service.getPerformance(studentId, academicYearId));
   });
 
   public getAnnualReport = this.handle(async (req: Request, res: Response): Promise<void> => {

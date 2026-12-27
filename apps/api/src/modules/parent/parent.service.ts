@@ -316,13 +316,16 @@ export class ParentService {
 
     const data = await this.repository.fetchChildDashboardData(studentId);
     const sUser = data.student;
+    if (!sUser) {
+      throw new NotFoundError('Student profile not found.');
+    }
     const childProfile = {
       id: sUser.id,
       firstName: sUser.first_name,
       lastName: sUser.last_name,
       fullName: `${sUser.first_name || ''} ${sUser.last_name || ''}`.trim(),
       email: sUser.email,
-      studentCode: `LPF-ST-${String(sUser.id).slice(-4).toUpperCase()}`,
+      studentCode: formatStudentCode(sUser.id),
       className: sUser.class_name,
       levelName: sUser.level_name,
       cambridgeStage: sUser.cambridge_stage,

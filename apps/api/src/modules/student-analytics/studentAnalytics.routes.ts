@@ -13,6 +13,10 @@ studentAnalyticsModuleRouter.use(
 );
 
 studentAnalyticsModuleRouter.get(
+  '/academic-years',
+  studentAnalyticsController.getAcademicYears
+);
+studentAnalyticsModuleRouter.get(
   '/dashboard-overview',
   studentAnalyticsController.getDashboardOverview
 );

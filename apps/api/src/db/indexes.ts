@@ -5,7 +5,7 @@ const PERFORMANCE_INDEX_DDLS: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_active ON password_reset_tokens(user_id, used_at, created_at DESC);',
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_token_hash ON user_sessions(token_hash);',
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);',
-  'CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(LOWER(email));',
+  'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_lower_email ON users(LOWER(email));',
   'CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at DESC);',
   'CREATE INDEX IF NOT EXISTS idx_users_spec_subject ON users(specialization_subject_id);',
 

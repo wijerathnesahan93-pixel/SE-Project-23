@@ -1,6 +1,7 @@
 import pkg from 'pg';
 import dotenv from 'dotenv';
 import path from 'path';
+import { resolveSslConfig } from './index';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -10,12 +11,9 @@ const { Pool } = pkg;
 
 const connectionString =
   process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/lms_se_project';
-const isCloud =
-  !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1');
-
 const pool = new Pool({
   connectionString,
-  ssl: isCloud ? { rejectUnauthorized: false } : false,
+  ssl: resolveSslConfig(connectionString),
 });
 
 async function runIntegrityRepairMigration() {

@@ -103,7 +103,7 @@ export class FileAccessRepository {
            ON ta.subject_id = a.subject_id
           AND ta.academic_group_id = a.academic_group_id
           AND ta.teacher_id = $4
-         WHERE (sf.file_url = $1 OR sf.storage_key = $2 OR sf.file_name = $3)
+         WHERE (sf.file_url = $1 OR sf.storage_key = $2)
            AND (a.created_by = $4 OR ta.id IS NOT NULL)
          LIMIT 1`,
         [fileUrl, storageKey, fileName, userId]
@@ -117,7 +117,7 @@ export class FileAccessRepository {
          FROM submission_files sf
          JOIN submission_versions sv ON sf.submission_version_id = sv.id
          JOIN submissions sub ON sv.submission_id = sub.id
-         WHERE (sf.file_url = $1 OR sf.storage_key = $2 OR sf.file_name = $3)
+         WHERE (sf.file_url = $1 OR sf.storage_key = $2)
            AND sub.student_id = $4
          LIMIT 1`,
         [fileUrl, storageKey, fileName, userId]
@@ -132,7 +132,7 @@ export class FileAccessRepository {
          JOIN submission_versions sv ON sf.submission_version_id = sv.id
          JOIN submissions sub ON sv.submission_id = sub.id
          JOIN parent_student_links psl ON psl.student_id = sub.student_id
-         WHERE (sf.file_url = $1 OR sf.storage_key = $2 OR sf.file_name = $3)
+         WHERE (sf.file_url = $1 OR sf.storage_key = $2)
            AND psl.parent_id = $4
          LIMIT 1`,
         [fileUrl, storageKey, fileName, userId]

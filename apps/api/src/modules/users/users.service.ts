@@ -557,7 +557,8 @@ export class UsersService {
         typeof parentEmail === 'string' && parentEmail.trim()
           ? parentEmail.trim()
           : `${fName.toLowerCase()}.${lName.toLowerCase() || 'parent'}@gmail.com`;
-      const tempHash = await hashPassword('Parent@LPF2026!');
+      const tempPassword = crypto.randomBytes(16).toString('base64url');
+      const tempHash = await hashPassword(tempPassword);
 
       actualParentId = await this.repository.createManualParent(
         actualParentId,

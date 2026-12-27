@@ -207,7 +207,11 @@ export class TeacherAssignmentsRepository {
     const assignRes = await query(
       `
         SELECT 
-          a.*, s.name as subject_name, s.code as subject_code,
+          a.id, a.subject_id, a.academic_group_id, a.academic_term_id, a.topic_id,
+          a.title, a.instructions, a.assignment_type, a.deadline, a.max_mark,
+          a.is_published, a.published_at, a.question_paper_name, a.question_paper_url,
+          a.question_paper_size, a.created_by, a.created_at,
+          s.name as subject_name, s.code as subject_code,
           g.custom_name as group_name, t.name as topic_name
         FROM assignments a
         JOIN subjects s ON a.subject_id = s.id
@@ -339,27 +343,20 @@ export class TeacherAssignmentsRepository {
     await withTransaction(async (client) => {
       await client.query('DELETE FROM mcq_questions WHERE assignment_id = $1', [assignmentId]);
 
-      for (let i = 0; i < questions.length; i++) {
-        const q = questions[i];
-        const qId =
-          q.id || generateId('mcq');
-        const topicId = q.topicId || defaultTopicId;
-        const cleanOption = ['A', 'B', 'C', 'D'].includes(q.correctOption?.toUpperCase())
-          ? q.correctOption.toUpperCase()
-          : 'A';
-        const cleanMarks = Number(q.allocatedMarks) > 0 ? Number(q.allocatedMarks) : 1.0;
-        const cleanTitle = q.title ? String(q.title).trim() : null;
-        const cleanImageUrl = q.imageUrl ? String(q.imageUrl).trim() : null;
+      if (questions.length > 0) {
+        const values: unknown[] = [];
+        const tuples = questions.map((q, i) => {
+          const offset = i * 14;
+          const qId = q.id || generateId('mcq');
+          const topicId = q.topicId || defaultTopicId;
+          const cleanOption = ['A', 'B', 'C', 'D'].includes(q.correctOption?.toUpperCase())
+            ? q.correctOption.toUpperCase()
+            : 'A';
+          const cleanMarks = Number(q.allocatedMarks) > 0 ? Number(q.allocatedMarks) : 1.0;
+          const cleanTitle = q.title ? String(q.title).trim() : null;
+          const cleanImageUrl = q.imageUrl ? String(q.imageUrl).trim() : null;
 
-        await client.query(
-          `
-            INSERT INTO mcq_questions (
-              id, assignment_id, topic_id, title, question_text,
-              option_a, option_b, option_c, option_d,
-              correct_option, allocated_marks, sort_order, solution_rationale, image_url
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-          `,
-          [
+          values.push(
             qId,
             assignmentId,
             topicId,
@@ -373,8 +370,21 @@ export class TeacherAssignmentsRepository {
             cleanMarks,
             i + 1,
             q.solutionRationale || null,
-            cleanImageUrl,
-          ]
+            cleanImageUrl
+          );
+
+          return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7}, $${offset + 8}, $${offset + 9}, $${offset + 10}, $${offset + 11}, $${offset + 12}, $${offset + 13}, $${offset + 14})`;
+        });
+
+        await client.query(
+          `
+            INSERT INTO mcq_questions (
+              id, assignment_id, topic_id, title, question_text,
+              option_a, option_b, option_c, option_d,
+              correct_option, allocated_marks, sort_order, solution_rationale, image_url
+            ) VALUES ${tuples.join(', ')}
+          `,
+          values
         );
       }
 

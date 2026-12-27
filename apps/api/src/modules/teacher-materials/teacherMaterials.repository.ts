@@ -313,11 +313,25 @@ export class TeacherMaterialsRepository {
         ]
       );
 
-      for (const f of params.filesToInsert) {
+      if (params.filesToInsert.length > 0) {
+        const values: unknown[] = [];
+        const tuples = params.filesToInsert.map((f, i) => {
+          const offset = i * 7;
+          values.push(
+            f.id,
+            params.materialId,
+            f.fileName,
+            f.fileUrl,
+            f.fileSizeBytes,
+            f.mimeType,
+            f.storageKey
+          );
+          return `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7})`;
+        });
         await client.query(
           `INSERT INTO learning_material_files (id, material_id, file_name, file_url, file_size_bytes, mime_type, storage_key)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [f.id, params.materialId, f.fileName, f.fileUrl, f.fileSizeBytes, f.mimeType, f.storageKey]
+           VALUES ${tuples.join(', ')}`,
+          values
         );
       }
 
@@ -423,9 +437,9 @@ export class TeacherMaterialsRepository {
 
   async findMaterialAuthMeta(
     materialId: string
-  ): Promise<{ subject_id: string; uploaded_by: string } | null> {
+  ): Promise<{ subject_id: string; uploaded_by: string; academic_group_id: string | null } | null> {
     const res = await query(
-      `SELECT t.subject_id, lm.created_by AS uploaded_by
+      `SELECT t.subject_id, lm.created_by AS uploaded_by, lm.academic_group_id
        FROM learning_materials lm
        JOIN subtopics st ON st.id = lm.subtopic_id
        JOIN topics t ON t.id = st.topic_id
@@ -438,9 +452,9 @@ export class TeacherMaterialsRepository {
 
   async findMaterialFileAuthMeta(
     fileId: string
-  ): Promise<{ subject_id: string; uploaded_by: string } | null> {
+  ): Promise<{ subject_id: string; uploaded_by: string; academic_group_id: string | null } | null> {
     const res = await query(
-      `SELECT t.subject_id, lm.created_by AS uploaded_by
+      `SELECT t.subject_id, lm.created_by AS uploaded_by, lm.academic_group_id
        FROM learning_material_files lmf
        JOIN learning_materials lm ON lmf.material_id = lm.id
        JOIN subtopics st ON st.id = lm.subtopic_id

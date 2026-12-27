@@ -64,8 +64,13 @@ export function resetGeminiModelCooldowns(): void {
 
 export function getCandidateGeminiModels(preferredModel?: string, now = Date.now()): string[] {
   const configured = preferredModel || process.env.GEMINI_MODEL?.trim();
+  const envFallbacks = (process.env.GEMINI_FALLBACK_MODELS || '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const fallbackPool = envFallbacks.length > 0 ? envFallbacks : DEFAULT_FALLBACK_MODELS;
   const base = Array.from(
-    new Set([configured, ...DEFAULT_FALLBACK_MODELS].filter((m): m is string => Boolean(m)))
+    new Set([configured, ...fallbackPool].filter((m): m is string => Boolean(m)))
   );
   const healthy: string[] = [];
   const coolingDown: string[] = [];
@@ -98,17 +103,28 @@ export async function callGeminiApi(
       {
         hostname: 'generativelanguage.googleapis.com',
         port: 443,
-        path: `/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        path: `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(postData),
+          'x-goog-api-key': apiKey,
         },
         timeout: timeoutMs,
       },
       (res) => {
         let body = '';
-        res.on('data', (chunk) => (body += chunk));
+        let abortedSize = false;
+        const MAX_GEMINI_RESPONSE_BYTES = 2 * 1024 * 1024;
+        res.on('data', (chunk) => {
+          if (abortedSize) return;
+          body += chunk;
+          if (Buffer.byteLength(body, 'utf8') > MAX_GEMINI_RESPONSE_BYTES) {
+            abortedSize = true;
+            req.destroy();
+            resolve({ ok: false, statusCode: 502, error: 'Gemini response exceeded maximum allowed size' });
+          }
+        });
         res.on('end', () => {
           try {
             const json = JSON.parse(body) as GeminiResponseData;
