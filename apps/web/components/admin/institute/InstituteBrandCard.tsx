@@ -217,8 +217,9 @@ export const InstituteBrandCard: React.FC<InstituteBrandCardProps> = ({ data, on
 
   const handleProcessFile = (file: File) => {
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (PNG, JPG, SVG, WEBP).');
+    const allowedMimeTypes = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+    if (!allowedMimeTypes.has(file.type.toLowerCase())) {
+      setUploadError('Please select a valid raster image file (PNG, JPG, WEBP). SVG is disabled for security.');
       return;
     }
 

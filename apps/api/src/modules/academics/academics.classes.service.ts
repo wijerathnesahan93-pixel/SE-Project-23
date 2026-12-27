@@ -338,6 +338,15 @@ export class AcademicsClassesService {
       );
     }
 
+    const parsedStart = new Date(startDate);
+    const parsedEnd = new Date(endDate);
+    if (Number.isNaN(parsedStart.getTime()) || Number.isNaN(parsedEnd.getTime()) || parsedStart >= parsedEnd) {
+      throw new BadRequestError(
+        'Term start date must be a valid date earlier than the end date.',
+        'VALIDATION_ERROR'
+      );
+    }
+
     if (
       !['in-progress', 'upcoming', 'completed'].includes(termStatus) ||
       (isCurrent && termStatus !== 'in-progress')

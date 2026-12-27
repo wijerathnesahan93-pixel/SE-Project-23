@@ -8,6 +8,7 @@ import {
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
 import { AuthUser, getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 interface SubjectItem {
   id: string;
@@ -41,6 +42,8 @@ export default function StudentSubjectsIndexPage() {
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
+
   useEffect(() => {
     let isMounted = true;
 
@@ -64,7 +67,8 @@ export default function StudentSubjectsIndexPage() {
 
     async function loadSubjects() {
       try {
-        const res = await fetchAPI<{ subjects?: SubjectItem[] } | SubjectItem[]>('/student/subjects');
+        const qs = yearQueryParam ? `?${yearQueryParam}` : '';
+        const res = await fetchAPI<{ subjects?: SubjectItem[] } | SubjectItem[]>(`/student/subjects${qs}`);
         if (isMounted && res.success) {
           const list = Array.isArray(res.data)
             ? res.data
@@ -85,7 +89,7 @@ export default function StudentSubjectsIndexPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [yearQueryParam, selectedYearId]);
 
   const filteredSubjects = subjects.filter(s =>
     s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||

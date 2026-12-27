@@ -14,6 +14,7 @@ import {
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 interface AssignmentItem {
   id: string;
@@ -92,16 +93,24 @@ function StudentAssignmentsContent() {
     }
   }, []);
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
+
   // Fetch student assignments
   const loadAssignments = async () => {
     try {
       setLoading(true);
       const user = getStoredUser();
-      const studentIdParam = user?.id ? `?studentId=${user.id}` : '';
+      const params = new URLSearchParams();
+      if (user?.id) params.set('studentId', user.id);
+      if (yearQueryParam) {
+        const yId = new URLSearchParams(yearQueryParam).get('academicYearId');
+        if (yId) params.set('academicYearId', yId);
+      }
+      const qs = params.toString() ? `?${params.toString()}` : '';
       const res = await fetchAPI<{
         counts: { all: number; pending: number; submitted: number; evaluated: number };
         assignments: AssignmentItem[];
-      }>(`/student/assignments${studentIdParam}`);
+      }>(`/student/assignments${qs}`);
 
       if (res.success && res.data) {
         setAssignments(res.data.assignments || []);
@@ -118,7 +127,8 @@ function StudentAssignmentsContent() {
 
   useEffect(() => {
     loadAssignments();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [yearQueryParam, selectedYearId]);
 
   // Unique subjects for filter dropdown
   const uniqueSubjects = useMemo(() => {

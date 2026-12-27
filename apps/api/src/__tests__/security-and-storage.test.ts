@@ -189,3 +189,28 @@ test('API /uploads route blocks unauthenticated material/coursework requests and
   assert.notEqual(subjRes.status, 401);
   assert.notEqual(subjRes.status, 403);
 });
+
+test('StorageService.resolveExistingFilePath rejects parent traversal legacy URLs and FileAccessRepository ignores filename-only matches', async () => {
+  const traversalResolved = storageService.resolveExistingFilePath(
+    'coursework',
+    'essay.pdf',
+    '/uploads/../../../../package.json'
+  );
+  assert.equal(traversalResolved, null);
+
+  const captured: Array<{ sql: string }> = [];
+  const repo = new FileAccessRepository(async (sql) => {
+    captured.push({ sql });
+    return { rows: [] };
+  });
+
+  await repo.canAccessCoursework({
+    userId: 'usr_student_2',
+    role: USER_ROLES.STUDENT,
+    fileUrl: '/uploads/coursework/obj_123_essay.pdf',
+    storageKey: 'coursework/obj_123_essay.pdf',
+    fileName: 'essay.pdf',
+  });
+  assert.equal(captured.length, 1);
+  assert.doesNotMatch(captured[0].sql, /sf\.file_name/i);
+});

@@ -91,9 +91,15 @@ export class InstituteRepository {
       );
 
       if (input.activeAcademicYearId) {
-        await client.query(`UPDATE academic_years SET is_active = (id = $1);`, [
-          input.activeAcademicYearId,
-        ]);
+        const yearCheck = await client.query(
+          `SELECT id FROM academic_years WHERE id = $1 LIMIT 1;`,
+          [input.activeAcademicYearId]
+        );
+        if (yearCheck.rows.length > 0) {
+          await client.query(`UPDATE academic_years SET is_active = (id = $1);`, [
+            input.activeAcademicYearId,
+          ]);
+        }
       }
 
       await client.query(

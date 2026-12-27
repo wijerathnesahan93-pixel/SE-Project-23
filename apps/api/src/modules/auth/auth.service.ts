@@ -74,22 +74,14 @@ export class AuthService {
     const cleanEmail = String(params.email).trim().toLowerCase();
     const user = await this.repository.findUserByEmail(cleanEmail);
 
-    if (!user) {
-      throw new UnauthorizedError('Invalid email address or password.', 'INVALID_CREDENTIALS');
-    }
-
-    if (!user.is_active) {
-      throw new ForbiddenError(
-        'Your account has been deactivated. Please contact an Administrator.',
-        'ACCOUNT_DEACTIVATED'
-      );
-    }
-
+    // Pre-computed dummy Argon2id hash to equalize verification timing on missing/inactive accounts
+    const dummyHash =
+      '$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
     const { valid: isMatch, needsRehash } = await verifyPassword(
       String(params.password),
-      user.password_hash
+      user?.password_hash || dummyHash
     );
-    if (!isMatch) {
+    if (!user || !isMatch || !user.is_active) {
       throw new UnauthorizedError('Invalid email address or password.', 'INVALID_CREDENTIALS');
     }
 
@@ -107,7 +99,11 @@ export class AuthService {
       lastName: user.last_name,
     };
 
-    const token = jwt.sign(payload, this.getJwtSecret(), { expiresIn: '7d' });
+    const expiresIn = (process.env.JWT_EXPIRES_IN || '7d') as jwt.SignOptions['expiresIn'];
+    const token = jwt.sign(payload, this.getJwtSecret(), {
+      expiresIn,
+      jwtid: crypto.randomUUID(),
+    });
 
     const sessionId = `sess_${crypto.randomUUID()}`;
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');

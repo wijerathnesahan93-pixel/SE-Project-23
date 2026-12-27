@@ -3,62 +3,18 @@
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import {
-  ChevronLeft,
-  Plus,
-  Trash2,
-  Copy,
-  CheckCircle2,
-  AlertCircle,
-  Save,
-  Send,
-  ArrowUp,
-  ArrowDown,
-  Tag,
-  Image as ImageIcon,
-  Check,
-  Layers,
-} from 'lucide-react';
+import { ChevronLeft, CheckCircle2, AlertCircle, Layers } from 'lucide-react';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
+import { QuestionsSidebarList } from '@/components/teacher/assignments/builder/QuestionsSidebarList';
+import { QuestionEditorCard } from '@/components/teacher/assignments/builder/QuestionEditorCard';
+import {
+  isQuestionReady,
+  type AssignmentDetail,
+  type QuestionItem,
+  type TopicMeta,
+} from '@/components/teacher/assignments/builder/types';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
-
-interface QuestionItem {
-  id?: string;
-  titleSnippet?: string;
-  title?: string;
-  questionText: string;
-  optionA: string;
-  optionB: string;
-  optionC: string;
-  optionD: string;
-  correctOption: 'A' | 'B' | 'C' | 'D';
-  allocatedMarks: number;
-  imageUrl?: string | null;
-  sortOrder: number;
-  solutionRationale: string;
-  topicId?: string;
-  topicName?: string;
-}
-
-interface TopicMeta {
-  id: string;
-  name: string;
-  code?: string;
-}
-
-interface AssignmentDetail {
-  id: string;
-  title: string;
-  instructions: string;
-  assignmentType: string;
-  maxMark: number;
-  isPublished: boolean;
-  subject: { id: string; name: string; code: string };
-  academicGroup: { id: string; name: string };
-  topic: { id: string; name: string };
-  availableTopics?: TopicMeta[];
-}
 
 function TeacherMCQBuilderContent() {
   const router = useRouter();
@@ -100,7 +56,6 @@ function TeacherMCQBuilderContent() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Load teacher profile
   useEffect(() => {
     const user = getStoredUser();
     if (user) {
@@ -118,7 +73,6 @@ function TeacherMCQBuilderContent() {
     }
   }, []);
 
-  // Fetch assignment & questions
   useEffect(() => {
     if (!assignmentId) return;
 
@@ -149,14 +103,16 @@ function TeacherMCQBuilderContent() {
             qRes.data.map((q, idx) => ({
               ...q,
               title: q.title || `Question ${String(idx + 1).padStart(2, '0')}`,
-              titleSnippet: q.title || q.questionText.slice(0, 32) || `Question ${String(idx + 1).padStart(2, '0')}`,
+              titleSnippet:
+                q.title ||
+                q.questionText.slice(0, 32) ||
+                `Question ${String(idx + 1).padStart(2, '0')}`,
               allocatedMarks: Number(q.allocatedMarks) || 1.0,
               sortOrder: idx + 1,
             }))
           );
           setActiveIndex(0);
         } else {
-          // Initialize with 1 clean empty question tagged with assignment topic
           setQuestions([
             {
               title: 'Question 01',
@@ -199,27 +155,15 @@ function TeacherMCQBuilderContent() {
     });
   };
 
-  // Readiness validation helper
-  const isQuestionReady = (q: QuestionItem): boolean => {
-    return (
-      Boolean(q.questionText?.trim()) &&
-      Boolean(q.optionA?.trim()) &&
-      Boolean(q.optionB?.trim()) &&
-      Boolean(q.optionC?.trim()) &&
-      Boolean(q.optionD?.trim()) &&
-      ['A', 'B', 'C', 'D'].includes(q.correctOption)
-    );
-  };
+  const totalAllocatedMarks = useMemo(
+    () => questions.reduce((acc, q) => acc + (Number(q.allocatedMarks) || 1.0), 0),
+    [questions]
+  );
 
-  // Total allocated marks calculation
-  const totalAllocatedMarks = useMemo(() => {
-    return questions.reduce((acc, q) => acc + (Number(q.allocatedMarks) || 1.0), 0);
-  }, [questions]);
-
-  // Ready questions count
-  const readyQuestionsCount = useMemo(() => {
-    return questions.filter(isQuestionReady).length;
-  }, [questions]);
+  const readyQuestionsCount = useMemo(
+    () => questions.filter(isQuestionReady).length,
+    [questions]
+  );
 
   const handleAddQuestion = () => {
     const defaultTopicId = assignment?.topic?.id || availableTopics[0]?.id;
@@ -269,7 +213,6 @@ function TeacherMCQBuilderContent() {
     setActiveIndex(Math.max(0, activeIndex - 1));
   };
 
-  // Reordering handlers (Move Up / Down)
   const handleMoveUp = () => {
     if (activeIndex === 0) return;
     setQuestions((prev) => {
@@ -294,7 +237,6 @@ function TeacherMCQBuilderContent() {
     setActiveIndex((prev) => prev + 1);
   };
 
-  // Image upload handler
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -315,7 +257,6 @@ function TeacherMCQBuilderContent() {
   const handleSave = async (publish: boolean) => {
     setErrorMessage(null);
 
-    // Validation for publish
     if (publish) {
       const incompleteIndices: number[] = [];
       questions.forEach((q, idx) => {
@@ -371,7 +312,6 @@ function TeacherMCQBuilderContent() {
       />
 
       <main className="p-6 sm:p-8 max-w-[1400px] w-full mx-auto space-y-5 select-none">
-        {/* Top Header Row with Navigation & Summary */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <Link
             href="/teacher/assignments"
@@ -381,9 +321,7 @@ function TeacherMCQBuilderContent() {
             <span>Back to Assignment</span>
           </Link>
 
-          {/* Real-time Marks & Readiness Synchronization */}
           <div className="flex items-center gap-3 flex-wrap text-xs">
-            {/* Marks Synchronization Pill */}
             <div
               className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border font-semibold ${
                 assignment && Math.abs(totalAllocatedMarks - assignment.maxMark) < 0.01
@@ -407,7 +345,6 @@ function TeacherMCQBuilderContent() {
               )}
             </div>
 
-            {/* Questions Completion Pill */}
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-[#6C5CE7] font-semibold">
               <CheckCircle2 size={14} />
               <span>
@@ -415,7 +352,6 @@ function TeacherMCQBuilderContent() {
               </span>
             </div>
 
-            {/* Published State Badge (US-038) */}
             {assignment?.isPublished && (
               <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[11px]">
                 Status: Published
@@ -424,7 +360,6 @@ function TeacherMCQBuilderContent() {
           </div>
         </div>
 
-        {/* Toast Notification */}
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 bg-[#1F2937] text-white text-xs font-semibold rounded-xl shadow-xl animate-fade-in">
             <CheckCircle2 size={16} className="text-emerald-400" />
@@ -432,396 +367,49 @@ function TeacherMCQBuilderContent() {
           </div>
         )}
 
-        {/* Error Notification */}
         {errorMessage && (
           <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertCircle size={15} />
               <span>{errorMessage}</span>
             </div>
-            <button onClick={() => setErrorMessage(null)} className="font-bold uppercase text-[10px] ml-4 hover:underline">
+            <button
+              onClick={() => setErrorMessage(null)}
+              className="font-bold uppercase text-[10px] ml-4 hover:underline"
+            >
               Dismiss
             </button>
           </div>
         )}
 
-        {/* Master-Detail 2-Column Layout */}
         <div className="flex flex-col lg:flex-row gap-6 items-start">
-          {/* Left Column: Questions List Card (360px) */}
-          <div className="w-full lg:w-[360px] bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs shrink-0 flex flex-col">
-            {/* Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-[#1F2937]">Questions List</span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#ECFDF5] text-emerald-700">
-                  {questions.length} Total
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleAddQuestion}
-                className="px-3 py-1.5 rounded-lg bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1"
-              >
-                <Plus size={13} />
-                <span>Add Q</span>
-              </button>
-            </div>
+          <QuestionsSidebarList
+            questions={questions}
+            activeIndex={activeIndex}
+            totalAllocatedMarks={totalAllocatedMarks}
+            onSelectQuestion={setActiveIndex}
+            onAddQuestion={handleAddQuestion}
+          />
 
-            {/* Questions Scrollable List */}
-            <div className="space-y-2.5 py-4 max-h-[580px] overflow-y-auto">
-              {questions.map((q, idx) => {
-                const isActive = idx === activeIndex;
-                const isReady = isQuestionReady(q);
-                const numStr = String(idx + 1).padStart(2, '0');
-                const titleDisplay = q.title || q.titleSnippet || `Question ${numStr}`;
-
-                return (
-                  <div
-                    key={idx}
-                    onClick={() => setActiveIndex(idx)}
-                    className={`rounded-xl p-3 cursor-pointer transition-all flex items-center gap-3 ${
-                      isActive
-                        ? 'border-2 border-[#6C5CE7] bg-[#FAF9FD]'
-                        : 'border border-gray-200 hover:border-gray-300 bg-white'
-                    }`}
-                  >
-                    {/* Circle Index */}
-                    <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                        isActive
-                          ? 'bg-[#6C5CE7] text-white'
-                          : isReady
-                          ? 'bg-[#ECFDF5] text-emerald-700'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {numStr}
-                    </div>
-
-                    {/* Title & Status */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <p
-                          className={`text-xs font-bold truncate ${
-                            isActive ? 'text-[#6C5CE7]' : 'text-[#1F2937]'
-                          }`}
-                        >
-                          {titleDisplay}
-                        </p>
-                        {isReady ? (
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="Question Complete" />
-                        ) : (
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title="Question Incomplete" />
-                        )}
-                      </div>
-                      <p
-                        className={`text-[11px] mt-0.5 ${
-                          isActive ? 'text-[#6C5CE7]' : 'text-[#6B7280]'
-                        }`}
-                      >
-                        {(Number(q.allocatedMarks) || 1.0).toFixed(1)} Mark - Option {q.correctOption}
-                        {isActive && ' (Editing)'}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Bottom Configured Status Bar - Dynamic */}
-            <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-[#6B7280]">
-              <span>{questions.length} Questions Configured</span>
-              <span className="font-bold text-[#6C5CE7]">{totalAllocatedMarks.toFixed(1)} Total Marks</span>
-            </div>
-          </div>
-
-          {/* Right Column: Question Editor Card */}
-          <div className="flex-1 w-full bg-white rounded-2xl border border-gray-200 p-7 shadow-2xs space-y-6">
-            {activeQuestion ? (
-              <>
-                {/* Top Header Bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-gray-100">
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <h2 className="text-base font-bold text-[#1F2937]">
-                      Editing Question {String(activeIndex + 1).padStart(2, '0')} of {questions.length}
-                    </h2>
-
-                    {/* Per-Question Topic Selector (US-037) */}
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#F0EBFA] border border-purple-200 text-xs font-semibold text-[#6C5CE7]">
-                      <Tag size={12} className="shrink-0" />
-                      <span className="shrink-0">Topic:</span>
-                      <select
-                        value={activeQuestion.topicId || assignment?.topic?.id || ''}
-                        onChange={(e) => updateActiveQuestion('topicId', e.target.value)}
-                        className="bg-transparent font-semibold text-[#6C5CE7] outline-none cursor-pointer max-w-[200px] truncate"
-                      >
-                        {availableTopics.length > 0 ? (
-                          availableTopics.map((top) => (
-                            <option key={top.id} value={top.id} className="text-[#1F2937] bg-white">
-                              {top.code ? `[${top.code}] ` : ''}
-                              {top.name}
-                            </option>
-                          ))
-                        ) : (
-                          <option value={assignment?.topic?.id || ''} className="text-[#1F2937] bg-white">
-                            {assignment?.topic?.name || 'Atomic Structure & Bonding'}
-                          </option>
-                        )}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Actions & Reordering Toolbar */}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {/* Allocated Mark Input */}
-                    <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg border border-gray-200 text-xs font-bold text-gray-700 bg-white">
-                      <span className="text-gray-400 font-normal">Allocated Mark:</span>
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="0.5"
-                        max="20"
-                        value={activeQuestion.allocatedMarks ?? 1.0}
-                        onChange={(e) =>
-                          updateActiveQuestion('allocatedMarks', parseFloat(e.target.value) || 1.0)
-                        }
-                        className="w-12 text-center text-xs font-bold text-[#1F2937] border-b border-gray-300 focus:outline-none focus:border-[#6C5CE7] bg-transparent"
-                      />
-                    </div>
-
-                    {/* Question Reordering Buttons (Move Up / Down) */}
-                    <div className="flex items-center rounded-lg border border-gray-200 bg-white overflow-hidden">
-                      <button
-                        type="button"
-                        disabled={activeIndex === 0}
-                        onClick={handleMoveUp}
-                        title="Move Question Up"
-                        className="p-1.5 text-gray-600 hover:bg-gray-50 disabled:opacity-30 transition-colors border-r border-gray-100"
-                      >
-                        <ArrowUp size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={activeIndex === questions.length - 1}
-                        onClick={handleMoveDown}
-                        title="Move Question Down"
-                        className="p-1.5 text-gray-600 hover:bg-gray-50 disabled:opacity-30 transition-colors"
-                      >
-                        <ArrowDown size={13} />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleDuplicate}
-                      className="px-3 py-1 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-1"
-                    >
-                      <Copy size={12} />
-                      <span>Duplicate</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleDelete}
-                      className="px-3 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-semibold transition-colors flex items-center gap-1"
-                    >
-                      <Trash2 size={12} />
-                      <span>Delete</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Question Title / Concept Label Input */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[#1F2937]">
-                    Question Title / Concept Label *{' '}
-                    <span className="text-[11px] font-normal text-gray-400">
-                      (Shown in question navigation & diagnostic report)
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={activeQuestion.title || ''}
-                    onChange={(e) => updateActiveQuestion('title', e.target.value)}
-                    placeholder="e.g. Real inverse on entire domain, Domain condition check..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] font-medium focus:outline-none focus:border-[#6C5CE7] transition-all"
-                  />
-                </div>
-
-                {/* Question Text / Problem Statement & Optional Diagram Upload */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-bold text-[#1F2937]">
-                      Question Text / Problem Statement *
-                    </label>
-                    <label className="cursor-pointer text-xs font-semibold text-[#6C5CE7] hover:text-[#5B4CD9] flex items-center gap-1 transition-colors">
-                      <ImageIcon size={13} />
-                      <span>
-                        {activeQuestion.imageUrl
-                          ? 'Change Diagram / Image'
-                          : '+ Attach Diagram / Image (Optional)'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleImageUpload}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={activeQuestion.questionText}
-                    onChange={(e) => updateActiveQuestion('questionText', e.target.value)}
-                    placeholder="Enter question text or mathematical problem statement..."
-                    className="w-full p-3.5 rounded-xl border border-gray-200 text-xs text-[#1F2937] leading-relaxed focus:outline-none focus:border-[#6C5CE7] transition-all resize-none"
-                  />
-
-                  {/* Diagram / Image Preview */}
-                  {activeQuestion.imageUrl && (
-                    <div className="mt-2 p-3 bg-[#FAF9FD] rounded-xl border border-purple-100 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={activeQuestion.imageUrl}
-                          alt="Question diagram"
-                          className="max-h-20 rounded-lg border border-gray-200 object-contain bg-white"
-                        />
-                        <span className="text-xs text-gray-600">Attached diagram for question</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => updateActiveQuestion('imageUrl', null)}
-                        className="text-xs text-rose-600 font-semibold hover:underline"
-                      >
-                        Remove Diagram
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Answer Options (4 Required) */}
-                <div className="space-y-3">
-                  <label className="block text-xs font-bold text-[#1F2937]">
-                    Answer Options (4 Required) - Select the radio button for the correct key:
-                  </label>
-
-                  <div className="space-y-2.5">
-                    {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
-                      const isCorrect = activeQuestion.correctOption === optKey;
-                      const fieldName = `option${optKey}` as const;
-
-                      return (
-                        <div
-                          key={optKey}
-                          onClick={() => updateActiveQuestion('correctOption', optKey)}
-                          className={`rounded-xl border p-2.5 flex items-center gap-3 cursor-pointer transition-all ${
-                            isCorrect
-                              ? 'border-2 border-[#6C5CE7] bg-white shadow-2xs'
-                              : 'border-gray-200 hover:border-gray-300 bg-[#FAF9FD]'
-                          }`}
-                        >
-                          {/* Radio Circle */}
-                          <div
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
-                              isCorrect
-                                ? 'border-[#6C5CE7] bg-[#6C5CE7]'
-                                : 'border-gray-300 bg-white'
-                            }`}
-                          >
-                            {isCorrect && <div className="w-2 h-2 rounded-full bg-white" />}
-                          </div>
-
-                          {/* Label */}
-                          <span className="text-xs font-bold text-[#374151] w-16 shrink-0">
-                            Option {optKey}
-                          </span>
-
-                          {/* Input */}
-                          <input
-                            type="text"
-                            value={activeQuestion[fieldName] || ''}
-                            onChange={(e) => updateActiveQuestion(fieldName, e.target.value)}
-                            onClick={(e) => e.stopPropagation()}
-                            placeholder={`Enter text for Option ${optKey}...`}
-                            className="flex-1 text-xs text-[#1F2937] px-3 py-1.5 rounded-lg border border-transparent focus:border-gray-300 focus:outline-none bg-transparent"
-                          />
-
-                          {/* Correct Key Badge */}
-                          {isCorrect && (
-                            <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 shrink-0 px-2 bg-emerald-50 py-1 rounded-md">
-                              <Check size={13} />
-                              <span>Correct Key</span>
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Solution Rationale */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[#1F2937]">
-                    Solution Rationale (Displayed to students in post-assessment review)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={activeQuestion.solutionRationale}
-                    onChange={(e) => updateActiveQuestion('solutionRationale', e.target.value)}
-                    placeholder="Explain why the key is correct and provide step-by-step guidance for student learning..."
-                    className="w-full p-3 rounded-xl border border-gray-200 text-xs text-[#374151] bg-[#FAF9FD] focus:outline-none focus:border-[#6C5CE7] transition-all resize-none"
-                  />
-                </div>
-
-                {/* Bottom Toolbar Actions */}
-                <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-                  {/* Left Navigation */}
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={activeIndex === 0}
-                      onClick={() => setActiveIndex((p) => Math.max(0, p - 1))}
-                      className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
-                    >
-                      ◂ Previous (Q{String(activeIndex).padStart(2, '0')})
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={activeIndex === questions.length - 1}
-                      onClick={() => setActiveIndex((p) => Math.min(questions.length - 1, p + 1))}
-                      className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition-colors"
-                    >
-                      Next (Q{String(activeIndex + 2).padStart(2, '0')}) ▸
-                    </button>
-                  </div>
-
-                  {/* Right Save Actions */}
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => handleSave(false)}
-                      className="px-6 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-800 hover:bg-gray-50 transition-colors flex items-center gap-1.5"
-                    >
-                      <Save size={13} />
-                      <span>Save Draft</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => handleSave(true)}
-                      className="px-7 py-2.5 rounded-xl bg-[#6C5CE7] hover:bg-[#5B4CD9] text-white text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5"
-                    >
-                      <Send size={13} />
-                      <span>Publish Assessment</span>
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : null}
-          </div>
+          {activeQuestion && (
+            <QuestionEditorCard
+              activeQuestion={activeQuestion}
+              activeIndex={activeIndex}
+              totalQuestions={questions.length}
+              assignment={assignment}
+              availableTopics={availableTopics}
+              saving={saving}
+              onUpdateField={updateActiveQuestion}
+              onMoveUp={handleMoveUp}
+              onMoveDown={handleMoveDown}
+              onDuplicate={handleDuplicate}
+              onDelete={handleDelete}
+              onImageUpload={handleImageUpload}
+              onPrev={() => setActiveIndex((p) => Math.max(0, p - 1))}
+              onNext={() => setActiveIndex((p) => Math.min(questions.length - 1, p + 1))}
+              onSave={handleSave}
+            />
+          )}
         </div>
       </main>
     </>

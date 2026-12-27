@@ -131,7 +131,8 @@ export function createMultipartUploadMiddleware(options?: { maxTotalBytes?: numb
       totalBytes += chunk.length;
       if (totalBytes > maxTotalBytes) {
         aborted = true;
-        req.pause();
+        chunks.length = 0;
+        req.resume();
         next(
           new BadRequestError(
             'Multipart upload exceeds the maximum allowed payload size.',

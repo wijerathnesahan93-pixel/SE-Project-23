@@ -105,8 +105,28 @@ export class LocalDiskStorageAdapter implements ObjectStorageAdapter {
     bucket: StorageBucketName;
     fileName: string;
   }): Promise<boolean> {
-    const fullPath = path.join(this.getBucketDir(params.bucket), params.fileName);
+    const dir = path.resolve(this.getBucketDir(params.bucket));
+    const safeName = path.basename(params.fileName);
+    const fullPath = path.resolve(dir, safeName);
+    if (!fullPath.startsWith(`${dir}${path.sep}`)) return false;
     return fs.existsSync(fullPath) && fs.statSync(fullPath).isFile();
+  }
+
+  public async deleteObject(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+  }): Promise<void> {
+    const dir = path.resolve(this.getBucketDir(params.bucket));
+    const safeName = path.basename(params.fileName);
+    const fullPath = path.resolve(dir, safeName);
+    if (!fullPath.startsWith(`${dir}${path.sep}`)) return;
+    try {
+      await fs.promises.unlink(fullPath);
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        throw err;
+      }
+    }
   }
 }
 
@@ -211,6 +231,28 @@ export class HttpObjectStorageAdapter implements ObjectStorageAdapter {
 
     const res = await fetch(url, { method: 'HEAD', headers });
     return res.ok;
+  }
+
+  public async deleteObject(params: {
+    bucket: StorageBucketName;
+    fileName: string;
+  }): Promise<void> {
+    const url = this.buildObjectUrl(params.bucket, params.fileName);
+    const headers: Record<string, string> = {};
+    if (this.serviceKey) {
+      headers.Authorization = `Bearer ${this.serviceKey}`;
+    }
+
+    const res = await fetch(url, {
+      method: 'DELETE',
+      headers,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(
+        `Cloud object storage DELETE failed (${res.status} ${res.statusText}) for ${params.bucket}/${params.fileName}`
+      );
+    }
   }
 }
 
@@ -348,12 +390,20 @@ export class StorageService {
       case '.xls':
         valid = startsWith([0xd0, 0xcf, 0x11, 0xe0]) || startsWith([0x50, 0x4b, 0x03, 0x04]);
         break;
+      case '.mp4':
+        valid = buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp';
+        break;
+      case '.mp3':
+        valid =
+          (buf.length >= 3 && buf.subarray(0, 3).toString('ascii') === 'ID3') ||
+          (buf.length >= 2 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0);
+        break;
       case '.txt':
       case '.csv':
         valid = !buf.includes(0x00);
         break;
       default:
-        valid = true;
+        valid = false;
     }
 
     if (!valid) {
@@ -394,9 +444,23 @@ export class StorageService {
     };
   }
 
+  public async fileExists(bucket: StorageBucket, rawFileName: string): Promise<boolean> {
+    const fileName = this.sanitizeFileName(rawFileName);
+    if (!fileName || fileName !== path.basename(rawFileName)) {
+      return false;
+    }
+    return this.adapter.exists({ bucket, fileName });
+  }
+
+  public async deleteFile(bucket: StorageBucket, rawFileName: string): Promise<void> {
+    if (!this.adapter.deleteObject) return;
+    const fileName = this.sanitizeFileName(rawFileName);
+    if (!fileName) return;
+    await this.adapter.deleteObject({ bucket, fileName });
+  }
+
   /**
-   * Resolves a file path for download, checking the decoupled API storage root first
-   * and falling back to legacy apps/web/public/uploads for pre-existing seeded files.
+   * Resolves a file path for download within strict canonicalized bucket boundaries.
    */
   public resolveExistingFilePath(
     bucket: StorageBucket,
@@ -404,24 +468,40 @@ export class StorageService {
     legacyFileUrl?: string
   ): string | null {
     const cleanFileName = this.sanitizeFileName(rawFileName);
-    const bucketDir = this.getBucketDir(bucket);
-    const normalizedLegacyUrl = (legacyFileUrl || '').replace(/^\//, '');
+    const bucketDir = fs.realpathSync(this.getBucketDir(bucket));
 
-    const candidates = [
-      path.join(bucketDir, cleanFileName),
-      path.join(bucketDir, rawFileName),
-      ...(normalizedLegacyUrl
-        ? [
-            path.resolve(process.cwd(), 'apps/web/public', normalizedLegacyUrl),
-            path.resolve(process.cwd(), '../web/public', normalizedLegacyUrl),
-            path.resolve(__dirname, '../../../../apps/web/public', normalizedLegacyUrl),
-          ]
-        : []),
+    const candidates: Array<{ base: string; target: string }> = [
+      { base: bucketDir, target: path.resolve(bucketDir, cleanFileName) },
     ];
 
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-        return candidate;
+    const normalizedLegacyUrl = String(legacyFileUrl || '').trim();
+    if (
+      normalizedLegacyUrl.startsWith('/uploads/') &&
+      !normalizedLegacyUrl.includes('..') &&
+      !normalizedLegacyUrl.includes('\\') &&
+      !normalizedLegacyUrl.includes('\0')
+    ) {
+      const legacyFile = this.sanitizeFileName(path.basename(normalizedLegacyUrl));
+      candidates.push({ base: bucketDir, target: path.resolve(bucketDir, legacyFile) });
+
+      const legacyRoot = this.getLegacyWebUploadsDir();
+      if (legacyRoot) {
+        const realLegacyRoot = fs.realpathSync(legacyRoot);
+        const relPath = normalizedLegacyUrl.replace(/^\/uploads\//, '');
+        candidates.push({
+          base: realLegacyRoot,
+          target: path.resolve(realLegacyRoot, relPath),
+        });
+      }
+    }
+
+    for (const { base, target } of candidates) {
+      if (!target.startsWith(`${base}${path.sep}`) || !fs.existsSync(target)) {
+        continue;
+      }
+      const realTarget = fs.realpathSync(target);
+      if (realTarget.startsWith(`${base}${path.sep}`) && fs.statSync(realTarget).isFile()) {
+        return realTarget;
       }
     }
     return null;

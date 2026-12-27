@@ -9,6 +9,7 @@ export interface BackupEnvelope {
   format: 'LPF_INTELLILEARN_BACKUP_V1';
   createdAt: string;
   encrypted: boolean;
+  kdfSalt?: string;
   iv?: string;
   authTag?: string;
   checksumSha256: string;
@@ -16,7 +17,10 @@ export interface BackupEnvelope {
   tableCounts: Record<string, number>;
 }
 
-function deriveAesKey(secret: string): Buffer {
+function deriveAesKey(secret: string, saltHex?: string): Buffer {
+  if (saltHex) {
+    return crypto.scryptSync(secret, Buffer.from(saltHex, 'hex'), 32, { N: 16384, r: 8, p: 1 });
+  }
   return crypto.createHash('sha256').update(secret).digest();
 }
 
@@ -37,7 +41,8 @@ export function packBackupArchive(
   const checksumSha256 = crypto.createHash('sha256').update(compressed).digest('hex');
 
   if (encryptionSecret) {
-    const key = deriveAesKey(encryptionSecret);
+    const kdfSalt = crypto.randomBytes(16).toString('hex');
+    const key = deriveAesKey(encryptionSecret, kdfSalt);
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     const encryptedBuf = Buffer.concat([cipher.update(compressed), cipher.final()]);
@@ -47,6 +52,7 @@ export function packBackupArchive(
       format: 'LPF_INTELLILEARN_BACKUP_V1',
       createdAt: new Date().toISOString(),
       encrypted: true,
+      kdfSalt,
       iv: iv.toString('hex'),
       authTag: authTag.toString('hex'),
       checksumSha256,
@@ -78,9 +84,9 @@ export function unpackBackupArchive(
 
   if (envelope.encrypted) {
     if (!encryptionSecret || !envelope.iv || !envelope.authTag) {
-      throw new Error('Encrypted backup requires BACKUP_ENCRYPTION_KEY or JWT_SECRET to decrypt.');
+      throw new Error('Encrypted backup requires BACKUP_ENCRYPTION_KEY to decrypt.');
     }
-    const key = deriveAesKey(encryptionSecret);
+    const key = deriveAesKey(encryptionSecret, envelope.kdfSalt);
     const decipher = crypto.createDecipheriv(
       'aes-256-gcm',
       key,
@@ -123,7 +129,10 @@ export async function runDatabaseBackup(outputDir?: string): Promise<string> {
     tablesData[tableName] = dataRes.rows;
   }
 
-  const secret = process.env.BACKUP_ENCRYPTION_KEY || process.env.JWT_SECRET || undefined;
+  const secret = process.env.BACKUP_ENCRYPTION_KEY;
+  if (!secret || secret.length < 32) {
+    throw new Error('BACKUP_ENCRYPTION_KEY (>= 32 characters) is required for database backups.');
+  }
   const envelope = packBackupArchive(tablesData, secret);
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');

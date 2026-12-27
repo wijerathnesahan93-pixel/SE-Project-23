@@ -66,8 +66,8 @@ export class ParentRepository {
               COUNT(*)::int as total_held,
               COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
               COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
-              COUNT(*) FILTER (WHERE status = 'EXCUSED' OR (status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%')))::int as excused_count,
-              COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
+              COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
+              COUNT(*) FILTER (WHERE status = 'ABSENT')::int as unexcused_count
             FROM attendance_records
             WHERE student_id = $1
           `,
@@ -117,7 +117,7 @@ export class ParentRepository {
             SELECT tr.id, tr.status, tr.released_at, at.name as term_name
             FROM term_reports tr
             JOIN academic_terms at ON at.id = tr.academic_term_id
-            WHERE tr.student_id = $1
+            WHERE tr.student_id = $1 AND tr.status = 'RELEASED'
             ORDER BY tr.released_at DESC NULLS LAST, tr.generated_at DESC
             LIMIT 1
           `,
@@ -243,7 +243,7 @@ export class ParentRepository {
             JOIN subjects s ON s.id = pem.subject_id
             JOIN academic_terms at ON at.id = pem.academic_term_id
             LEFT JOIN users tu ON tu.id = pem.recorded_by
-            WHERE pem.student_id = $1
+            WHERE pem.student_id = $1 AND pem.is_locked = true
             ORDER BY pem.created_at DESC
           `,
           [studentId]

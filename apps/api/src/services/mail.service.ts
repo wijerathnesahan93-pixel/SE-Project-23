@@ -56,6 +56,7 @@ export class SmtpMailService implements MailService {
         host: config.host,
         port: config.port,
         secure: config.port === 465,
+        requireTLS: config.port === 587,
         auth: {
           user: config.user,
           pass: config.pass,

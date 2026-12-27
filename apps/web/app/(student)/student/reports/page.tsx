@@ -21,6 +21,7 @@ import {
 } from '@/components/academic/CambridgeResultsSection';
 import { downloadBinaryAPI, fetchAPI } from '@/lib/api';
 import { AuthUser, getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 interface SubjectReport {
   id: string;
@@ -124,13 +125,20 @@ export default function StudentReportsPage() {
     studentCode: 'LPF-ST',
   });
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
   const skipNextTermEffectRef = React.useRef(false);
 
   const loadReport = async (termId?: string) => {
     setLoading(true);
     try {
-      const url = termId ? `/student/reports?termId=${encodeURIComponent(termId)}` : '/student/reports';
-      const res = await fetchAPI<TermReportData>(url);
+      const params = new URLSearchParams();
+      if (termId) params.set('termId', termId);
+      if (yearQueryParam) {
+        const yId = new URLSearchParams(yearQueryParam).get('academicYearId');
+        if (yId) params.set('academicYearId', yId);
+      }
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetchAPI<TermReportData>(`/student/reports${qs}`);
       if (res.success && res.data) {
         setReportData(res.data);
         if (res.data.selectedTerm && !selectedTermId) {
@@ -168,7 +176,8 @@ export default function StudentReportsPage() {
       return;
     }
     loadReport(selectedTermId || undefined);
-  }, [selectedTermId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTermId, yearQueryParam, selectedYearId]);
 
   const handlePrint = () => {
     if (typeof window !== 'undefined') {

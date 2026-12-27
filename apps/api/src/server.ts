@@ -79,12 +79,12 @@ app.use((req, res, next) => {
   next();
 });
 
-// Resilient CORS configuration for localhost & 127.0.0.1
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  process.env.CORS_ORIGIN,
-].filter(Boolean) as string[];
+// Resilient CORS configuration: only allow local dev origins outside production
+const allowedOrigins = (
+  process.env.NODE_ENV === 'production'
+    ? [process.env.CORS_ORIGIN]
+    : ['http://localhost:3000', 'http://127.0.0.1:3000', process.env.CORS_ORIGIN]
+).filter(Boolean) as string[];
 
 app.use(
   cors({
@@ -104,6 +104,35 @@ app.use(
 );
 
 app.use(generalApiRateLimiter);
+
+// CSRF origin defense-in-depth for cookie-authenticated state-changing requests
+app.use((req, res, next) => {
+  if (
+    process.env.NODE_ENV === 'test' ||
+    ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ||
+    req.headers.authorization?.startsWith('Bearer ')
+  ) {
+    return next();
+  }
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'same-site' && fetchSite !== 'none') {
+    res.status(403).json({
+      success: false,
+      error: { code: 'CSRF_BLOCKED', message: 'Cross-site mutation blocked.' },
+    });
+    return;
+  }
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.includes(origin)) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Untrusted request origin.' },
+    });
+    return;
+  }
+  next();
+});
+
 const largePayloadParser = express.json({ limit: '50mb' });
 app.use(`${API_PREFIX}/teacher/materials`, largePayloadParser);
 app.use(`${API_PREFIX}/teacher/subjects`, largePayloadParser);
@@ -114,11 +143,6 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Subject cover images remain accessible for UI cards; materials & coursework require authentication + authorization
 const uploadsRouter = express.Router();
-uploadsRouter.use(express.static(storageService.getRootDir()));
-const legacyUploadsDir = storageService.getLegacyWebUploadsDir();
-if (legacyUploadsDir) {
-  uploadsRouter.use(express.static(legacyUploadsDir));
-}
 uploadsRouter.get('/:bucket/:fileName', async (req, res, next) => {
   try {
     const bucket = String(req.params.bucket || '');
@@ -132,7 +156,9 @@ uploadsRouter.get('/:bucket/:fileName', async (req, res, next) => {
       next();
       return;
     }
-    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    const disposition = bucket === 'subjects' ? 'inline' : 'attachment';
+    res.setHeader('Content-Disposition', `${disposition}; filename="${fileName}"`);
     stream.pipe(res);
   } catch (err) {
     next(err);
