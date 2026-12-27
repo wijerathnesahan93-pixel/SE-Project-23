@@ -176,7 +176,6 @@ export default function StudentReportsPage() {
       return;
     }
     loadReport(selectedTermId || undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTermId, yearQueryParam, selectedYearId]);
 
   const handlePrint = () => {

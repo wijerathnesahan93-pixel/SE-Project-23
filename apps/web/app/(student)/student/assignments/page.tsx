@@ -127,7 +127,6 @@ function StudentAssignmentsContent() {
 
   useEffect(() => {
     loadAssignments();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [yearQueryParam, selectedYearId]);
 
   // Unique subjects for filter dropdown
