@@ -72,7 +72,7 @@ export async function enrolStudentInClassTransactionQuery(params: {
       [finalQr]
     );
     if (rfidOwner.rows.length > 0 && rfidOwner.rows[0].student_id !== studentId) {
-      throw new Error('RFID_CONFLICT: This QR/RFID card is already assigned to another student.');
+      throw new Error('QR_CONFLICT: This Digital QR ID is already assigned to another student.');
     }
 
     await client.query(

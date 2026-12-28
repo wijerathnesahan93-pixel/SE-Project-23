@@ -11,7 +11,7 @@ healthRouter.get('/', (_req: Request, res: Response<APIResponse>): void => {
       message: 'LPF IntelliLearn Backend API v1 is active and running.',
       platform: 'LPF IntelliLearn API',
       healthEndpoint: '/api/v1/health',
-      frontendUrl: 'http://localhost:3000',
+      ...(process.env.CORS_ORIGIN ? { frontendUrl: process.env.CORS_ORIGIN } : {}),
     },
   });
 });
@@ -28,10 +28,11 @@ healthRouter.get('/health', async (req: Request, res: Response<APIResponse>): Pr
     dbStatus = 'unavailable';
   }
 
-  res.json({
-    success: true,
+  const isHealthy = dbStatus === 'connected';
+  res.status(isHealthy ? 200 : 503).json({
+    success: isHealthy,
     data: {
-      status: 'healthy',
+      status: isHealthy ? 'healthy' : 'degraded',
       platform: 'LPF IntelliLearn API',
       database: dbStatus,
       timestamp: new Date().toISOString(),

@@ -446,7 +446,11 @@ export class StudentAssignmentsService {
       );
     }
 
-    const { fileName: safeFileName, sizeBytes: safeSize } = storageService.validateUploadFile({
+    const {
+      fileName: safeFileName,
+      sizeBytes: safeSize,
+      decodedBuffer,
+    } = storageService.validateUploadFile({
       bucket: 'coursework',
       fileName: body.fileName,
       reportedSizeBytes: uploadedFile?.sizeBytes ?? body.fileSize,
@@ -511,6 +515,15 @@ export class StudentAssignmentsService {
           objectFileName,
           uploadedFile.buffer,
           uploadedFile.mimeType
+        );
+        writtenFileName = saved.fileName;
+        safeUrl = saved.publicUrl;
+      } else if (decodedBuffer && decodedBuffer.length > 0) {
+        const saved = await storageService.saveBufferFile(
+          'coursework',
+          objectFileName,
+          decodedBuffer,
+          resolvedMimeType
         );
         writtenFileName = saved.fileName;
         safeUrl = saved.publicUrl;

@@ -135,7 +135,7 @@ export class UsersService {
       allocPrimary = u.group_name
         ? `${u.level_name || 'Academic'} - ${u.group_name}`
         : 'Unassigned (No Class Enrolled)';
-      if (u.rfid_card_uid) allocSecondary = `RFID UID: ${u.rfid_card_uid}`;
+      if (u.rfid_card_uid) allocSecondary = `Digital QR ID: ${u.rfid_card_uid}`;
     } else if (u.role === 'TEACHER') {
       allocPrimary = u.specialization_name
         ? `${u.specialization_name} (${u.specialization_code || 'CAIE'})`

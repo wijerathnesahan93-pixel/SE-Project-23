@@ -317,7 +317,7 @@ export class TeacherMaterialsService {
       const rawBase64 = String(file.base64Data || '').trim();
       const matchedMultipart =
         uploadedFiles.find((u) => u.fileName === file.fileName) || uploadedFiles[idx];
-      const { fileName, sizeBytes: fileSizeBytes } = storageService.validateUploadFile({
+      const { fileName, sizeBytes: fileSizeBytes, decodedBuffer } = storageService.validateUploadFile({
         bucket: 'materials',
         fileName: String(file.fileName || matchedMultipart?.fileName || 'Document.pdf'),
         reportedSizeBytes: matchedMultipart?.sizeBytes || Number(file.fileSizeBytes) || 1048576,
@@ -349,6 +349,7 @@ export class TeacherMaterialsService {
         fileSizeBytes,
         mimeType,
         rawBase64,
+        decodedBuffer,
         matchedMultipart,
         rawUrl,
         hasBinary,
@@ -373,8 +374,16 @@ export class TeacherMaterialsService {
     let subtopicId: string;
     try {
       for (const item of validatedEntries) {
-        const { fileId, fileName, fileSizeBytes, mimeType, rawBase64, matchedMultipart, rawUrl } =
-          item;
+        const {
+          fileId,
+          fileName,
+          fileSizeBytes,
+          mimeType,
+          rawBase64,
+          decodedBuffer,
+          matchedMultipart,
+          rawUrl,
+        } = item;
         const objectFileName = `${fileId}_${fileName}`;
         let fileUrl = rawUrl || `/uploads/materials/${objectFileName}`;
         let storageKey = `materials/${objectFileName}`;
@@ -384,6 +393,16 @@ export class TeacherMaterialsService {
             'materials',
             objectFileName,
             matchedMultipart.buffer,
+            mimeType
+          );
+          writtenFileNames.push(stored.fileName);
+          storageKey = stored.storageKey;
+          fileUrl = stored.publicUrl;
+        } else if (decodedBuffer && decodedBuffer.length > 0) {
+          const stored = await storageService.saveBufferFile(
+            'materials',
+            objectFileName,
+            decodedBuffer,
             mimeType
           );
           writtenFileNames.push(stored.fileName);

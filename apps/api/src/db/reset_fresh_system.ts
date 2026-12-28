@@ -11,19 +11,19 @@ dotenv.config();
 const { Client } = pkg;
 
 const connectionString = process.env.DATABASE_URL;
-
-if (!connectionString) {
-  console.error('[Error] DATABASE_URL is not set in .env');
-  process.exit(1);
-}
+const DB_HOST = process.env.DB_HOST || '127.0.0.1';
+const DB_PORT = parseInt(process.env.DB_PORT || '5432', 10);
+const DB_USER = process.env.DB_USER || 'postgres';
+const DB_PASSWORD = process.env.DB_PASSWORD || 'postgres';
+const TARGET_DB = process.env.DB_NAME || 'lms_se_project';
 
 function cleanUploadDirs() {
   const candidateRoots = [
-    path.resolve(process.cwd(), 'apps/web/public/uploads'),
-    path.resolve(process.cwd(), '../web/public/uploads'),
-    path.resolve(__dirname, '../../../../apps/web/public/uploads'),
+    path.resolve(process.cwd(), 'apps/api/storage'),
+    path.resolve(process.cwd(), 'storage'),
+    path.resolve(__dirname, '../../storage'),
   ];
-  const uploadsRoot = candidateRoots.find(p => fs.existsSync(p));
+  const uploadsRoot = candidateRoots.find((p) => fs.existsSync(p));
   if (!uploadsRoot) return;
 
   const subdirs = ['coursework', 'materials', 'subjects'];
@@ -50,10 +50,18 @@ export async function resetFreshSystem() {
   console.log('[LPF IntelliLearn] INITIALIZING CLEAN FRESH SYSTEM IN DATABASE');
   console.log('================================================================');
 
-  const client = new Client({
-    connectionString,
-    ssl: resolveSslConfig(connectionString),
-  });
+  const client = connectionString
+    ? new Client({
+        connectionString,
+        ssl: resolveSslConfig(connectionString),
+      })
+    : new Client({
+        host: DB_HOST,
+        port: DB_PORT,
+        user: DB_USER,
+        password: DB_PASSWORD,
+        database: TARGET_DB,
+      });
 
   try {
     await client.connect();
