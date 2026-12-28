@@ -314,7 +314,7 @@ export class StorageService {
     reportedSizeBytes?: number;
     base64Data?: string;
     buffer?: Buffer;
-  }): { fileName: string; sizeBytes: number } {
+  }): { fileName: string; sizeBytes: number; decodedBuffer?: Buffer } {
     const cleanName = this.sanitizeFileName(params.fileName);
     const ext = path.extname(cleanName).toLowerCase();
     const allowed = ALLOWED_EXTENSIONS_BY_BUCKET[params.bucket];
@@ -349,7 +349,11 @@ export class StorageService {
       );
     }
 
-    return { fileName: cleanName, sizeBytes: Math.max(1, decodedSize || 1024) };
+    return {
+      fileName: cleanName,
+      sizeBytes: Math.max(1, decodedSize || 1024),
+      ...(payloadBuffer && !params.buffer ? { decodedBuffer: payloadBuffer } : {}),
+    };
   }
 
   private verifyMagicBytes(ext: string, buf: Buffer): void {

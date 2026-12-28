@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { X, CheckCircle2, AlertCircle, Calendar } from 'lucide-react';
-import { APIResponse } from '@lpf/shared';
+import { APIResponse, getLocalDateString } from '@lpf/shared';
 import { fetchAPI } from '@/lib/api';
 import { StudentAttendance } from './types';
 
@@ -36,7 +36,7 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
   student,
   onRecordSaved,
 }) => {
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(getLocalDateString());
   const [status, setStatus] = useState<'PRESENT' | 'LATE' | 'EXCUSED' | 'ABSENT'>('PRESENT');
   const [remarks, setRemarks] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -39,6 +39,7 @@ import { parentModuleRouter } from './modules/parent/parent.routes';
 import { aiModuleRouter } from './modules/ai/ai.routes';
 import { notificationsModuleRouter } from './modules/notifications/notifications.routes';
 import { errorHandler } from './middleware/error.middleware';
+import { ForbiddenError, NotFoundError } from './core/AppError';
 import { uploadsAuthGuard } from './middleware/uploadsAuth.middleware';
 import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
 import { pool, warmUpDatabase } from './db';
@@ -96,7 +97,7 @@ app.use(
       if (allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS blocked request from origin: ${origin}`));
+      return callback(new ForbiddenError(`CORS blocked request from origin: ${origin}`, 'CORS_BLOCKED'));
     },
     credentials: true,
     maxAge: 86400, // Cache preflight OPTIONS requests for 24 hours
@@ -134,10 +135,19 @@ app.use((req, res, next) => {
 });
 
 const largePayloadParser = express.json({ limit: '50mb' });
-app.use(`${API_PREFIX}/teacher/materials`, largePayloadParser);
-app.use(`${API_PREFIX}/teacher/subjects`, largePayloadParser);
-app.use(`${API_PREFIX}/teacher/assignments`, largePayloadParser);
-app.use(`${API_PREFIX}/student/assignments`, largePayloadParser);
+const largeUploadJsonRoutes = [
+  `${API_PREFIX}/teacher/materials`,
+  `${API_PREFIX}/teacher/subjects`,
+  `${API_PREFIX}/teacher/assignments`,
+  `${API_PREFIX}/student/assignments`,
+];
+app.use(largeUploadJsonRoutes, (req, res, next) => {
+  if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
+    largePayloadParser(req, res, next);
+    return;
+  }
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
@@ -182,6 +192,11 @@ app.use(`${API_PREFIX}/student`, studentAnalyticsModuleRouter);
 app.use(`${API_PREFIX}/student`, studentAssignmentsModuleRouter);
 app.use(`${API_PREFIX}/parent`, parentModuleRouter);
 app.use(`${API_PREFIX}/notifications`, notificationsModuleRouter);
+
+// JSON 404 fallback for unmatched API routes
+app.use((req, _res, next) => {
+  next(new NotFoundError(`Endpoint not found: ${req.method} ${req.originalUrl}`, 'ROUTE_NOT_FOUND'));
+});
 
 // Centralized Error Handling
 app.use(errorHandler);
