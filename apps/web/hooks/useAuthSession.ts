@@ -21,8 +21,10 @@ export function useAuthSession(
     const storedUser = getStoredUser();
 
     if (!token || !storedUser || !allowedRolesRef.current.includes(storedUser.role)) {
-      clearAuthSession();
-      router.replace('/login');
+      clearAuthSession(true);
+      void performLogout('/login').catch(() => {
+        router.replace('/login');
+      });
       return;
     }
 
