@@ -100,11 +100,11 @@ async function runMigration() {
     const schemaPath = path.resolve(__dirname, 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
 
-    console.log('[2/3] Executing Master Schema DDL (47 Tables)...');
+    console.log('[2/3] Executing Master Schema DDL...');
     await dbClient.query(schemaSql);
     const migrationResult = await runPendingMigrations(dbClient);
     console.log(
-      `[2/3] Master Schema executed (47 tables). Migrations applied: ${migrationResult.applied.length}, skipped: ${migrationResult.skipped.length}.`
+      `[2/3] Master Schema executed. Migrations applied: ${migrationResult.applied.length}, skipped: ${migrationResult.skipped.length}.`
     );
 
     // Step: Seed initial data
@@ -141,20 +141,20 @@ async function runMigration() {
       ON CONFLICT (id) DO NOTHING;
     `);
 
-    // 4.4 Academic Levels & Groups (Custom Names)
+    // 4.4 Academic Levels & Groups (Custom Academy Cohort Names)
     await dbClient.query(`
       INSERT INTO academic_levels (id, custom_name)
       VALUES 
-        ('lvl_g10', 'Grade 10'),
-        ('lvl_g11', 'Grade 11')
+        ('lvl_g10', 'IGCSE Foundation Cohort'),
+        ('lvl_g11', 'IGCSE Examination Cohort')
       ON CONFLICT (custom_name) DO NOTHING;
     `);
 
     await dbClient.query(`
       INSERT INTO academic_groups (id, academic_year_id, academic_level_id, custom_name)
       VALUES 
-        ('grp_10a', 'ay_2026', 'lvl_g10', '10-A'),
-        ('grp_10b', 'ay_2026', 'lvl_g10', '10-B')
+        ('grp_10a', 'ay_2026', 'lvl_g10', 'Cambridge IGCSE Alpha'),
+        ('grp_10b', 'ay_2026', 'lvl_g10', 'Cambridge IGCSE Beta')
       ON CONFLICT (academic_year_id, academic_level_id, custom_name) DO NOTHING;
     `);
 
@@ -192,9 +192,9 @@ async function runMigration() {
     await dbClient.query(`
       INSERT INTO subjects (id, name, code, description)
       VALUES 
-        ('sbj_phy_10', 'Physics', 'PHY-10', 'Grade 10 General Physics'),
-        ('sbj_che_10', 'Chemistry', 'CHE-10', 'Grade 10 Chemistry'),
-        ('sbj_mat_10', 'Mathematics', 'MAT-10', 'Grade 10 Pure & Applied Mathematics')
+        ('sbj_phy_10', 'Physics', 'PHY-10', 'IGCSE Foundation General Physics'),
+        ('sbj_che_10', 'Chemistry', 'CHE-10', 'IGCSE Foundation Chemistry'),
+        ('sbj_mat_10', 'Mathematics', 'MAT-10', 'IGCSE Foundation Pure & Applied Mathematics')
       ON CONFLICT (code) DO NOTHING;
     `);
 

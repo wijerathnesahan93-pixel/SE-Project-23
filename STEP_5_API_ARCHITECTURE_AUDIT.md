@@ -415,7 +415,7 @@ Total discovered across all routers: **160 route registrations** (**167 unique `
 ## 11. API Testing Assessment
 
 ### 11.1 Existing Test Suite Inventory (`apps/api/src/__tests__/`)
-16 test files containing **77 test cases** (latest verified run: **76 pass, 0 fail, 1 skipped**):
+17 test files containing **77+ test cases** (latest verified run: **76 pass, 0 fail, 1 skipped**):
 
 | Test File | Count | Primary Coverage |
 | :--- | :---: | :--- |

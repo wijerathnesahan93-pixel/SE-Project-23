@@ -15,5 +15,7 @@ attendanceModuleRouter.get('/attendance/classes', attendanceController.getClasse
 attendanceModuleRouter.get('/attendance/class/:classId', attendanceController.getClassRoster);
 attendanceModuleRouter.get('/attendance/student/:studentId/history', attendanceController.getStudentHistory);
 attendanceModuleRouter.post('/attendance/mark', validateRequest(markAttendanceBodySchema), attendanceController.markAttendance);
-attendanceModuleRouter.post('/attendance/simulate-batch', validateRequest(simulateBatchBodySchema), attendanceController.simulateBatch);
+if (process.env.NODE_ENV !== 'production') {
+  attendanceModuleRouter.post('/attendance/simulate-batch', validateRequest(simulateBatchBodySchema), attendanceController.simulateBatch);
+}
 attendanceModuleRouter.get('/attendance/export/:classId', attendanceController.exportClassCsv);

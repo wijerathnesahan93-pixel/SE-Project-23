@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { computeAttendanceSummary, escapeCsvCell } from '@lpf/shared';
+import { computeAttendanceSummary, escapeCsvCell, getLocalDateString } from '@lpf/shared';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../core/AppError';
 import { DomainNotificationPort } from '../../core/ports';
 import { AttendanceRepository } from './attendance.repository';
@@ -39,7 +39,7 @@ interface AttendanceExportDbRow {
 }
 
 /**
- * Business Logic Layer for Admin Attendance, RFID/QR Check-ins, and CSV Export.
+ * Business Logic Layer for Admin Attendance, Digital QR Check-ins, and CSV Export.
  */
 export class AttendanceService {
   constructor(
@@ -48,7 +48,7 @@ export class AttendanceService {
   ) {}
 
   async getSummary() {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateString();
     const row = await this.repository.getSummaryStats(today);
 
     const total = row.total_students || 0;
@@ -282,7 +282,7 @@ export class AttendanceService {
         actorId: params.actorUserId,
         studentId: resolvedStudentId,
         status,
-        date: String(record.date || targetDate || new Date().toISOString().split('T')[0]),
+        date: String(record.date || targetDate || getLocalDateString()),
       });
     }
 
@@ -310,7 +310,7 @@ export class AttendanceService {
     if (process.env.NODE_ENV === 'production') {
       throw new ForbiddenError('Attendance simulation is disabled in production.');
     }
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || getLocalDateString();
     const studentIds = await this.repository.getActiveStudentIdsInGroup(classId);
     const presentCount = Math.max(1, Math.round(studentIds.length * attendanceRatio));
 
