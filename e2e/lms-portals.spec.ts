@@ -261,6 +261,7 @@ test.describe('LPF IntelliLearn Full Browser E2E Verification', () => {
           { path: '/student/attendance', expectText: /Attendance|No Data|Eligibility/i },
           { path: '/student/performance', expectText: /Performance|Topics/i },
           { path: '/student/reports', expectText: /Reports|Transcript|Academic/i },
+          { path: '/student/ai-assistant', expectText: /AI|Assistant|Study/i },
         ],
       },
       {
@@ -364,6 +365,11 @@ test.describe('LPF IntelliLearn Full Browser E2E Verification', () => {
               thresholds: [],
               entries: [],
               groups: [],
+              conversations: [],
+              enrolledSubjects: [],
+              suggestions: [],
+              notifications: [],
+              unreadCount: 0,
               filterOptions: { subjects: [], terms: [], groups: [] },
             },
           }),
@@ -392,6 +398,107 @@ test.describe('LPF IntelliLearn Full Browser E2E Verification', () => {
       await page.unroute('**/api/v1/**');
     }
 
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Member 4 Student AI Assistant and NotificationBell render mocked payloads cleanly', async ({
+    page,
+    context,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const studentUser = {
+      id: 'usr_e2e_student_m4',
+      email: 'student.m4@lpf.lk',
+      firstName: 'E2E',
+      lastName: 'Student',
+      role: 'STUDENT' as const,
+    };
+
+    const jwtToken = signTestJwt(studentUser);
+    await context.addCookies([
+      { name: 'lpf_auth_token', value: jwtToken, url: 'http://localhost:3000', httpOnly: true },
+    ]);
+    await page.addInitScript((u) => {
+      window.localStorage.setItem('lpf_auth_user', JSON.stringify(u));
+    }, studentUser);
+
+    await page.route('**/api/v1/**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('/auth/me')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data: { user: studentUser } }),
+        });
+      }
+      if (url.includes('/auth/institute')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: { name: 'LPF Academy Dehiwala', primaryColor: '#7655C9' },
+          }),
+        });
+      }
+      if (url.includes('/notifications')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: {
+              unreadCount: 1,
+              notifications: [
+                {
+                  id: 'ntf_e2e_1',
+                  title: 'Attendance Update (PRESENT)',
+                  message: 'Attendance recorded as PRESENT for 2026-12-28.',
+                  type: 'ATTENDANCE',
+                  linkUrl: '/student/attendance',
+                  isRead: false,
+                  createdAt: '2026-12-28T08:00:00Z',
+                },
+              ],
+            },
+          }),
+        });
+      }
+      if (url.includes('/ai/suggested-prompts')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: { suggestions: ['Explain Newton First Law with an example'] },
+          }),
+        });
+      }
+      if (url.includes('/ai/conversations')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: {
+              conversations: [],
+              enrolledSubjects: [{ id: 'sbj_phy_10', name: 'Physics', code: 'PHY-10' }],
+            },
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: {} }),
+      });
+    });
+
+    await page.goto('/student/ai-assistant');
+    await expect(page).toHaveURL(/\/student\/ai-assistant/);
+    await expect(page.locator('body')).toContainText(/Explain Newton First Law|Physics|AI/i);
     expect(pageErrors).toEqual([]);
   });
 });
