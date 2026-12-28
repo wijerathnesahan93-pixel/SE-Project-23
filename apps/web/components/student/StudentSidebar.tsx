@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { StudentProfile } from './types';
 import { useInstitute } from '@/context/InstituteContext';
-import { clearAuthSession } from '@/lib/auth';
+import { performLogout } from '@/lib/auth';
 
 interface StudentSidebarProps {
   student?: StudentProfile;
@@ -53,8 +53,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
   }, [institute.logoUrl]);
 
   const handleLogout = () => {
-    clearAuthSession();
-    router.push('/login');
+    void performLogout('/login');
   };
 
   const navItems = [

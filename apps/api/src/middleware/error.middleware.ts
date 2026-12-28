@@ -43,6 +43,10 @@ export function errorHandler(
       statusCode = 400;
       errorCode = 'INVALID_REFERENCE';
       errorMessage = 'Referenced academic or user record does not exist or is in use.';
+    } else if (errorObj.code === '23514') {
+      statusCode = 400;
+      errorCode = 'CONSTRAINT_VIOLATION';
+      errorMessage = 'One or more values violate academic integrity constraints.';
     } else if (errorObj.code === '22P02' || errorObj.code === '22007' || errorObj.code === '22008') {
       statusCode = 400;
       errorCode = 'INVALID_FORMAT';

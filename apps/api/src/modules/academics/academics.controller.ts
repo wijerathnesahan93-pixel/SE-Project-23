@@ -113,6 +113,11 @@ export class AcademicsController extends BaseController {
     res.status(200).json({ success: true, message: result.message });
   });
 
+  public deleteAcademicYear = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const result = await this.structureService.deleteAcademicYear(String(req.params.id));
+    res.status(200).json({ success: true, message: result.message });
+  });
+
   public createTermForYear = this.handle(async (req: Request, res: Response): Promise<void> => {
     const result = await this.structureService.createTermForYear(String(req.params.id), req.body);
     res.status(201).json({ success: true, message: result.message, data: result.data });
@@ -120,6 +125,11 @@ export class AcademicsController extends BaseController {
 
   public activateAcademicTerm = this.handle(async (req: Request, res: Response): Promise<void> => {
     const result = await this.structureService.activateAcademicTerm(String(req.params.id));
+    res.status(200).json({ success: true, message: result.message });
+  });
+
+  public deleteAcademicTerm = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const result = await this.structureService.deleteAcademicTerm(String(req.params.id));
     res.status(200).json({ success: true, message: result.message });
   });
 
@@ -335,6 +345,33 @@ export class AcademicsController extends BaseController {
     async (req: Request, res: Response): Promise<void> => {
       const adminId = this.requireUserId(req);
       const result = await this.cambridgeService.releaseCambridgeResults(adminId, req.body);
+      this.ok(res, result);
+    }
+  );
+
+  public listPromotions = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const fromYearId = req.query.fromYearId ? String(req.query.fromYearId) : undefined;
+    const toYearId = req.query.toYearId ? String(req.query.toYearId) : undefined;
+    const studentId = req.query.studentId ? String(req.query.studentId) : undefined;
+    this.ok(res, await this.structureService.listPromotions({ fromYearId, toYearId, studentId }));
+  });
+
+  public promoteStudents = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const adminId = this.requireUserId(req);
+    const result = await this.structureService.promoteStudents(adminId, req.body);
+    this.ok(res, result);
+  });
+
+  public updateClassSubjectWeights = this.handle(
+    async (req: Request, res: Response): Promise<void> => {
+      const classId = String(req.params.id);
+      const subjectId = String(req.params.subjectId);
+      const result = await this.classesService.updateClassSubjectWeights(
+        classId,
+        subjectId,
+        Number(req.body.courseworkWeight),
+        Number(req.body.examWeight)
+      );
       this.ok(res, result);
     }
   );

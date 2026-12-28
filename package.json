@@ -24,6 +24,7 @@
     "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint apps/api/src apps/web packages/shared/src e2e scripts playwright.config.ts",
     "test": "npm run test --workspaces --if-present",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage apps/api/src/__tests__/*.test.ts apps/web/__tests__/*.test.ts",
     "test:e2e": "playwright test",
     "test:load": "tsx scripts/load-test.ts"
   },

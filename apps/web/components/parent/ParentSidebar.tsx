@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   Users,
@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useInstitute } from '@/context/InstituteContext';
-import { AuthUser, clearAuthSession, getStoredUser } from '@/lib/auth';
+import { AuthUser, getStoredUser, performLogout } from '@/lib/auth';
 
 interface ParentSidebarProps {
   mobileOpen?: boolean;
@@ -29,7 +29,6 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
 }) => {
   const pathname = usePathname();
   const { institute } = useInstitute();
-  const router = useRouter();
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [logoLoadError, setLogoLoadError] = useState(false);
 
@@ -42,8 +41,7 @@ export const ParentSidebar: React.FC<ParentSidebarProps> = ({
   }, [institute.logoUrl]);
 
   const handleLogout = () => {
-    clearAuthSession();
-    router.push('/login');
+    void performLogout('/login');
   };
 
   const navItems = [

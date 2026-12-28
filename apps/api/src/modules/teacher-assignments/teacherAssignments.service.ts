@@ -6,6 +6,7 @@ import {
   NotFoundError,
 } from '../../core/AppError';
 import { DomainNotificationPort } from '../../core/ports';
+import { isSafeUploadOrHttpsUrl } from '../../core/validationSchemas';
 import { storageService } from '../../services/storage.service';
 import { generateId } from '../../lib/id';
 import { TeacherAssignmentsRepository } from './teacherAssignments.repository';
@@ -253,6 +254,7 @@ export class TeacherAssignmentsService {
       title,
       subjectId,
       academicGroupId,
+      academicTermId,
       topicId,
       topicName,
       instructions,
@@ -283,13 +285,32 @@ export class TeacherAssignmentsService {
       }
     }
 
-    const termId = await this.repository.findCurrentTermIdForGroup(academicGroupId);
+    const termId =
+      (typeof academicTermId === 'string' && academicTermId.trim()) ||
+      (await this.repository.findCurrentTermIdForGroup(academicGroupId));
     if (!termId) {
       throw new AppError(
-        'No current in-progress term is selected for this class. Ask an administrator to choose the ongoing term in Class Terms.',
+        'No current in-progress institutional term is selected. Ask an administrator to activate the ongoing term.',
         409,
         'ACADEMIC_TERM_REQUIRED'
       );
+    }
+
+    if (questionPaperFile) {
+      const paperUrl = String(questionPaperFile.fileUrl || '').trim();
+      const paperBase64 = String(questionPaperFile.base64Data || '').trim();
+      if (paperUrl && !isSafeUploadOrHttpsUrl(paperUrl)) {
+        throw new BadRequestError(
+          'Insecure question paper file URL provided. Only HTTPS or /uploads/ paths are permitted.',
+          'INVALID_FILE_URL'
+        );
+      }
+      if (!paperUrl && !paperBase64) {
+        throw new BadRequestError(
+          'Question paper must include either file content or a valid file URL.',
+          'FILE_PAYLOAD_REQUIRED'
+        );
+      }
     }
 
     const resolvedTopicId =
@@ -487,14 +508,6 @@ export class TeacherAssignmentsService {
       throw new BadRequestError('Questions array is required.', 'VALIDATION_ERROR');
     }
 
-    const existingSubs = await this.repository.countSubmissionsForAssignment(assignmentId);
-    if (existingSubs > 0) {
-      throw new BadRequestError(
-        'Cannot modify MCQ questions after student submissions have commenced (US-038).',
-        'ACTIVE_SUBMISSIONS_EXIST'
-      );
-    }
-
     const asgRow = await this.repository.findAssignmentAuthMeta(assignmentId);
     if (!asgRow) {
       throw new NotFoundError('Assignment not found.');
@@ -506,6 +519,14 @@ export class TeacherAssignmentsService {
       requesterRole,
       'Not authorized to edit questions for this assignment.'
     );
+
+    const existingSubs = await this.repository.countSubmissionsForAssignment(assignmentId);
+    if (existingSubs > 0) {
+      throw new BadRequestError(
+        'Cannot modify MCQ questions after student submissions have commenced (US-038).',
+        'ACTIVE_SUBMISSIONS_EXIST'
+      );
+    }
 
     await this.repository.replaceMcqQuestionsTransaction(
       assignmentId,
@@ -680,14 +701,6 @@ export class TeacherAssignmentsService {
       );
     }
 
-    const sub = await this.repository.findSubmissionForAssignment(submissionId, assignmentId);
-    if (!sub) {
-      throw new NotFoundError(
-        'Submission not found for this assignment.',
-        'SUBMISSION_NOT_FOUND'
-      );
-    }
-
     const asg = await this.repository.findAssignmentAuthMeta(assignmentId);
     if (!asg) {
       throw new NotFoundError('Assignment not found.');
@@ -699,6 +712,14 @@ export class TeacherAssignmentsService {
       requesterRole,
       'You are not authorized to grade submissions for this assignment.'
     );
+
+    const sub = await this.repository.findSubmissionForAssignment(submissionId, assignmentId);
+    if (!sub) {
+      throw new NotFoundError(
+        'Submission not found for this assignment.',
+        'SUBMISSION_NOT_FOUND'
+      );
+    }
 
     const maxMark = parseFloat(asg.max_mark) || 100.0;
     const cleanMark = parseFloat(String(rawMark));

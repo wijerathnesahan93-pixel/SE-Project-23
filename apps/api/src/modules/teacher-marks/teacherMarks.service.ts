@@ -1,15 +1,11 @@
 import {
   computeAttendanceSummary,
   DEFAULT_INTERNAL_EXAM_BOUNDARIES,
-  evaluateCambridgeQualificationResult,
   evaluateInternalGrade,
   formatStudentCode,
-  getDiagnosticTier,
   isCarryForwardWithinWindow,
   USER_ROLES,
-  type CambridgeScaleCode,
   type InternalGradeBoundary,
-  type QualificationType,
 } from '@lpf/shared';
 import {
   BadRequestError,
@@ -24,58 +20,28 @@ import {
   TeacherMarksRepository,
   teacherMarksRepository,
 } from './teacherMarks.repository';
-
-interface DiagnosticTopicDbRow {
-  topic_id: string;
-  topic_name: string;
-  graded_submissions_count?: number | string | null;
-  avg_mastery?: number | string | null;
-  weak_students_count?: number | string | null;
-  total_students?: number | string | null;
-  assessments_count?: number | string | null;
-}
-
-interface DiagnosticStudentDbRow {
-  id: string;
-  name: string;
-  email: string;
-  score?: number | string | null;
-  last_assessment?: string | null;
-  completed_tasks?: number | string | null;
-}
-
-interface DiagnosticTopicCard {
-  id: string;
-  name: string;
-  masteryPercentage: number;
-  diagnosticTier: string;
-  tierColor: 'red' | 'amber' | 'green';
-  studentsBelow50Count: number;
-  supportNote: string;
-  totalStudentsAssessed: number;
-  assessmentsCount: number;
-  hasSubmissions: boolean;
-  strugglingStudents: Array<{
-    id: string;
-    name: string;
-    studentId: string;
-    email: string;
-    score: number;
-    status: string;
-    lastAssessment: string;
-    completedTasks: number;
-  }>;
-  studentPerformances: Array<{
-    id: string;
-    name: string;
-    studentId: string;
-    email: string;
-    score: number;
-    status: string;
-    lastAssessment: string;
-    completedTasks: number;
-  }>;
-}
+import {
+  buildDiagnosticTopicCards,
+  DiagnosticTopicCard,
+  DiagnosticTopicDbRow,
+  filterDiagnosticTopics,
+  summarizeDiagnosticInsights,
+} from './teacherMarks.diagnostics.helper';
+import {
+  buildTeacherAttendanceResponse,
+  type TeacherAttendanceRosterRow,
+  type TeacherAttendanceTermRow,
+} from './teacherMarks.attendance.helper';
+import {
+  buildCambridgeComponentMetaMap,
+  type CambridgeComponentMarkRow,
+  type CambridgeComponentRow,
+  type CambridgeEntryRow,
+  type CambridgeMarkInputEntry,
+  type CambridgeStudentRosterRow,
+  formatCambridgeMarksRoster,
+  validateAndNormalizeCambridgeEntries,
+} from './teacherMarks.cambridge.helper';
 
 interface PhysicalMarksRosterRow {
   student_id: string;
@@ -86,45 +52,6 @@ interface PhysicalMarksRosterRow {
   awarded_mark?: number | string | null;
   is_locked?: boolean;
   awarded_grade_snapshot?: string | null;
-}
-
-interface TeacherAttendanceRosterRow {
-  student_id: string;
-  first_name?: string | null;
-  last_name?: string | null;
-  email: string;
-  present_days?: number | string | null;
-  absent_days?: number | string | null;
-  excused_days?: number | string | null;
-  late_days?: number | string | null;
-  last_date?: string | null;
-}
-
-interface CambridgeStudentRosterRow {
-  student_id: string;
-  first_name?: string | null;
-  last_name?: string | null;
-  email: string;
-}
-
-interface CambridgeComponentRow {
-  id: string;
-  component_code: string;
-  title: string;
-  max_raw_mark: number | string;
-  weight_factor: number | string;
-  weighted_max_mark?: number | string | null;
-  is_optional?: boolean;
-}
-
-interface CambridgeMarkInputEntry {
-  studentId: string;
-  carriedForwardEntryId?: string | null;
-  components: Array<{
-    componentId: string;
-    rawMark?: number | null;
-    isAbsent?: boolean;
-  }>;
 }
 
 /**
@@ -183,133 +110,18 @@ export class TeacherMarksService {
     if (selectedSubject) {
       const { topics, strugglingByTopic, studentsByTopic } =
         await this.repository.getTopicPerformance(selectedSubject.id, targetGroupId);
-
-      allTopics = (topics as DiagnosticTopicDbRow[]).map((row) => {
-        const hasSubmissions = Number(row.graded_submissions_count) > 0;
-        const mastery = hasSubmissions ? Number(row.avg_mastery) : 0;
-        let tier = 'Pending Submissions';
-        let tierColor: 'red' | 'amber' | 'green' = 'amber';
-        let supportNote = 'No graded submissions yet';
-
-        if (hasSubmissions) {
-          const tierInfo = getDiagnosticTier(mastery);
-          tier = tierInfo.label;
-          if (tierInfo.color === 'red') {
-            tierColor = 'red';
-            supportNote = 'Needs revision';
-          } else if (tierInfo.color === 'green') {
-            tierColor = 'green';
-            supportNote = 'Mastery demonstrated';
-          } else {
-            tierColor = 'amber';
-            supportNote = mastery >= 65 ? 'Stable level' : 'Borderline pass';
-          }
-        }
-
-        const rawStruggling = (strugglingByTopic.get(row.topic_id) || []) as DiagnosticStudentDbRow[];
-        const strugglingStudents = rawStruggling.map((s) => ({
-          id: s.id,
-          name: s.name,
-          studentId: formatStudentCode(s.id),
-          email: s.email,
-          score: Number(s.score) || 0,
-          status: 'Weak (< 50%)',
-          lastAssessment: s.last_assessment || `${row.topic_name} Assessment`,
-          completedTasks: Number(s.completed_tasks) || 1,
-        }));
-
-        const rawAllStudents = (studentsByTopic.get(row.topic_id) || []) as DiagnosticStudentDbRow[];
-        const studentPerformances = rawAllStudents.map((s) => {
-          const score = Number(s.score) || 0;
-          const stuTier = getDiagnosticTier(score).label;
-          return {
-            id: s.id,
-            name: s.name,
-            studentId: formatStudentCode(s.id),
-            email: s.email,
-            score,
-            status: stuTier,
-            lastAssessment: s.last_assessment || `${row.topic_name} Assessment`,
-            completedTasks: Number(s.completed_tasks) || 1,
-          };
-        });
-
-        return {
-          id: row.topic_id,
-          name: row.topic_name,
-          masteryPercentage: mastery,
-          diagnosticTier: tier,
-          tierColor,
-          studentsBelow50Count: Number(row.weak_students_count) || 0,
-          supportNote,
-          totalStudentsAssessed: Number(row.total_students) || 0,
-          assessmentsCount: Number(row.assessments_count) || 0,
-          hasSubmissions,
-          strugglingStudents,
-          studentPerformances,
-        };
+      allTopics = buildDiagnosticTopicCards({
+        topics: topics as DiagnosticTopicDbRow[],
+        strugglingByTopic,
+        studentsByTopic,
       });
     }
 
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.toLowerCase().trim();
-      allTopics = allTopics.filter((t) => t.name.toLowerCase().includes(q));
-    }
-
-    if (filters.diagnosticStatus && filters.diagnosticStatus !== 'ALL') {
-      if (filters.diagnosticStatus === 'WEAK') {
-        allTopics = allTopics.filter((t) => t.hasSubmissions && t.masteryPercentage < 50);
-      } else if (filters.diagnosticStatus === 'GOOD') {
-        allTopics = allTopics.filter(
-          (t) => t.hasSubmissions && t.masteryPercentage >= 50 && t.masteryPercentage < 75
-        );
-      } else if (filters.diagnosticStatus === 'VERY_GOOD') {
-        allTopics = allTopics.filter((t) => t.hasSubmissions && t.masteryPercentage >= 75);
-      }
-    }
-
-    const topicsAnalysed = allTopics.length;
-    const evaluatedTopics = allTopics.filter((t) => t.hasSubmissions);
-    const avgMastery =
-      evaluatedTopics.length > 0
-        ? parseFloat(
-            (
-              evaluatedTopics.reduce((acc, t) => acc + t.masteryPercentage, 0) /
-              evaluatedTopics.length
-            ).toFixed(1)
-          )
-        : 0;
-    const weakTopics = allTopics.filter((t) => t.hasSubmissions && t.masteryPercentage < 50);
-    const weakTopicsCount = weakTopics.length;
-    const weakTopic = weakTopics[0];
-    const distinctWeakStudentIds = new Set<string>();
-    for (const t of weakTopics) {
-      for (const s of t.strugglingStudents || []) {
-        distinctWeakStudentIds.add(String(s.id));
-      }
-    }
-    const studentsNeedingSupportCount =
-      distinctWeakStudentIds.size > 0
-        ? distinctWeakStudentIds.size
-        : weakTopic
-          ? weakTopic.studentsBelow50Count
-          : 0;
-
-    const sortedByMastery = [...evaluatedTopics].sort(
-      (a, b) => b.masteryPercentage - a.masteryPercentage
-    );
-    const strongestTopic = sortedByMastery[0] || null;
-    const focusAreaTopic =
-      weakTopic ||
-      (evaluatedTopics.length > 0 ? sortedByMastery[sortedByMastery.length - 1] : null);
+    allTopics = filterDiagnosticTopics(allTopics, filters);
+    const { kpis, keyInsights, recommendedActions } = summarizeDiagnosticInsights(allTopics);
 
     return {
-      kpis: {
-        topicsAnalysed,
-        averageMastery: avgMastery,
-        weakTopicsCount,
-        studentsNeedingSupportCount,
-      },
+      kpis,
       filterOptions: {
         academicGroups: groupList,
         subjects: subjectList,
@@ -328,49 +140,8 @@ export class TeacherMarksService {
         diagnosticStatus: filters.diagnosticStatus || 'ALL',
       },
       topics: allTopics,
-      keyInsights: {
-        focusArea: {
-          title: 'Focus Area',
-          description: focusAreaTopic
-            ? `${focusAreaTopic.name} has the lowest mastery (${focusAreaTopic.masteryPercentage}%).`
-            : topicsAnalysed > 0
-              ? 'No weak topics identified across evaluated syllabus units.'
-              : 'No syllabus topics recorded for this subject.',
-          topicId: focusAreaTopic?.id || null,
-        },
-        strongestTopic: {
-          title: 'Strongest Topic',
-          description: strongestTopic
-            ? `${strongestTopic.name} (${strongestTopic.masteryPercentage}%).`
-            : topicsAnalysed > 0
-              ? 'Pending graded assessments to determine cohort strengths.'
-              : 'No topic performance evidence yet.',
-          topicId: strongestTopic?.id || null,
-        },
-        studentsNeedingSupport: {
-          title: 'Students Needing Support',
-          description: weakTopic
-            ? `${weakTopic.studentsBelow50Count} students are below 50% in ${weakTopic.name}.`
-            : topicsAnalysed > 0
-              ? 'All assessed students are currently performing at or above target threshold.'
-              : 'No students flagged for remedial intervention.',
-          count: weakTopic ? weakTopic.studentsBelow50Count : 0,
-          topicId: weakTopic?.id || null,
-        },
-      },
-      recommendedActions: weakTopic
-        ? [
-            `Review and reinforce ${weakTopic.name} topics.`,
-            'Provide additional practice (MCQ and essay).',
-            'Schedule a revision session for affected students.',
-            'Monitor progress after the intervention.',
-          ]
-        : [
-            'Create syllabus topics and learning materials for this subject.',
-            'Publish MCQ or Essay coursework to collect diagnostic mastery evidence.',
-            'Grade incoming student submissions to populate diagnostic tiers.',
-            'Review cohort diagnostics regularly to identify learning gaps.',
-          ],
+      keyInsights,
+      recommendedActions,
     };
   }
 
@@ -664,6 +435,76 @@ export class TeacherMarksService {
     };
   }
 
+  async listExaminations(
+    teacherId: string,
+    requesterRole: string | undefined,
+    filters: {
+      academicYearId?: string;
+      academicTermId?: string;
+      academicGroupId?: string;
+    }
+  ) {
+    const isAdmin = requesterRole === USER_ROLES.ADMIN;
+    if (!isAdmin && filters.academicGroupId) {
+      const assignedGroups = await this.repository.getAssignedSubjectsAndGroups(teacherId);
+      const teachesGroup = assignedGroups.groupList.some(
+        (g: { id: string }) => g.id === filters.academicGroupId
+      );
+      if (!teachesGroup) {
+        throw new ForbiddenError('You are not assigned to view examinations for this class.');
+      }
+    }
+    const examinations = await this.repository.listExaminations(
+      filters,
+      isAdmin ? undefined : teacherId
+    );
+    return { examinations };
+  }
+
+  async createExamination(
+    teacherId: string,
+    requesterRole: string | undefined,
+    body: Record<string, unknown>
+  ) {
+    const academicYearId = String(body.academicYearId || '').trim();
+    const academicTermId = String(body.academicTermId || '').trim();
+    const academicGroupId = String(body.academicGroupId || '').trim();
+    const title = String(body.title || '').trim();
+    const examType = String(body.examType || 'END_TERM').trim();
+    const maxMark = Number(body.maxMark) || 100;
+    const examDate = body.examDate ? String(body.examDate).trim() : null;
+
+    if (!academicYearId || !academicTermId || !academicGroupId || !title) {
+      throw new BadRequestError(
+        'academicYearId, academicTermId, academicGroupId, and title are required.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (requesterRole !== USER_ROLES.ADMIN) {
+      const assignedGroups = await this.repository.getAssignedSubjectsAndGroups(teacherId);
+      const teachesGroup = assignedGroups.groupList.some(
+        (g: { id: string }) => g.id === academicGroupId
+      );
+      if (!teachesGroup) {
+        throw new ForbiddenError('You are not assigned to create examinations for this class.');
+      }
+    }
+
+    const exam = await this.repository.createExamination({
+      id: generateId('exm'),
+      academicYearId,
+      academicTermId,
+      academicGroupId,
+      title,
+      examType,
+      maxMark,
+      examDate,
+      createdBy: teacherId,
+    });
+    return { examination: exam, message: 'Examination created successfully.' };
+  }
+
   async savePhysicalMarks(
     teacherId: string,
     requesterRole: string | undefined,
@@ -672,6 +513,7 @@ export class TeacherMarksService {
     const academicYearId = body.academicYearId as string | undefined;
     const academicTermId = body.academicTermId as string | undefined;
     const academicGroupId = body.academicGroupId as string | undefined;
+    const examinationId = (body.examinationId as string | undefined) || null;
     const subjectId = body.subjectId as string | undefined;
     const marks = body.marks as Array<{ studentId?: string; mark?: number | string }> | undefined;
     const maxMark = body.maxMark as number | string | undefined;
@@ -687,7 +529,8 @@ export class TeacherMarksService {
       const assigned = await this.repository.isTeacherAssignedTo(
         teacherId,
         subjectId,
-        academicGroupId
+        academicGroupId,
+        academicYearId
       );
       if (!assigned) {
         throw new ForbiddenError(
@@ -698,6 +541,23 @@ export class TeacherMarksService {
 
     if (!Array.isArray(marks) || marks.length === 0) {
       throw new BadRequestError('No mark entries provided to save.', 'NO_MARKS');
+    }
+
+    if (typeof this.repository.findActiveEnrolledStudentIdsForClassSubject === 'function') {
+      const eligibleIds = await this.repository.findActiveEnrolledStudentIdsForClassSubject(
+        academicYearId,
+        academicGroupId,
+        subjectId
+      );
+      const eligibleSet = new Set(eligibleIds);
+      const ineligibleIds = marks
+        .map((m) => String(m.studentId || '').trim())
+        .filter((sid) => sid && !eligibleSet.has(sid));
+      if (ineligibleIds.length > 0) {
+        throw new ForbiddenError(
+          `Cannot record marks for students who are not actively enrolled in this class and subject (${ineligibleIds.join(', ')}).`
+        );
+      }
     }
 
     const effectiveMaxMark =
@@ -754,6 +614,7 @@ export class TeacherMarksService {
       academicYearId,
       academicTermId,
       academicGroupId,
+      examinationId,
       subjectId,
       teacherId,
       maxMark: effectiveMaxMark,
@@ -785,79 +646,14 @@ export class TeacherMarksService {
       throw new ForbiddenError('You are not assigned to view attendance for this academic group.');
     }
 
-    let students = (raw.roster as TeacherAttendanceRosterRow[]).map((row) => {
-      const summary = computeAttendanceSummary({
-        presentDays: Number(row.present_days) || 0,
-        absentDays: Number(row.absent_days) || 0,
-        excusedDays: Number(row.excused_days) || 0,
-        lateDays: Number(row.late_days) || 0,
-      });
-
-      return {
-        studentId: row.student_id,
-        studentCode: formatStudentCode(row.student_id),
-        fullName: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
-        email: row.email,
-        presentDays: summary.presentDays,
-        lateDays: summary.lateDays,
-        effectivePresentDays: summary.effectivePresentDays,
-        absentDays: summary.absentDays,
-        excusedDays: summary.excusedDays,
-        eligibleDays: summary.eligibleDays,
-        totalDays: summary.totalRecordedDays,
-        attendancePercentage: summary.percentage,
-        displayRate: summary.displayRate,
-        eligibilityStatus: summary.eligibilityStatus,
-        isEligible: summary.isEligible,
-        lastRecordedDate: row.last_date || null,
-      };
-    });
-
-    if (filters.search && filters.search.trim()) {
-      const q = filters.search.trim().toLowerCase();
-      students = students.filter(
-        (s) =>
-          s.fullName.toLowerCase().includes(q) ||
-          s.studentCode.toLowerCase().includes(q) ||
-          s.email.toLowerCase().includes(q)
-      );
-    }
-
-    const withData = students.filter((s) => s.attendancePercentage !== null);
-    const avgAttendance =
-      withData.length > 0
-        ? Math.round(
-            (withData.reduce((acc, s) => acc + (s.attendancePercentage ?? 0), 0) /
-              withData.length) *
-              10
-          ) / 10
-        : null;
-    const eligibleCount = students.filter((s) => s.eligibilityStatus === 'ELIGIBLE').length;
-    const below80Count = students.filter((s) => s.eligibilityStatus === 'AT_RISK').length;
-    const noDataCount = students.filter((s) => s.eligibilityStatus === 'NO_DATA').length;
-
-    return {
+    return buildTeacherAttendanceResponse({
+      roster: raw.roster as TeacherAttendanceRosterRow[],
       groups: raw.groups,
-      terms: (raw.terms as Array<{ id: string; name: string; start_date: string; end_date: string; is_current_session?: boolean }>).map((t) => ({
-        id: t.id,
-        name: t.name,
-        startDate: t.start_date,
-        endDate: t.end_date,
-        isCurrent: Boolean(t.is_current_session),
-      })),
-      selectedGroupId: raw.selectedGroup?.id || '',
-      selectedGroupName: raw.selectedGroup?.name || '',
-      selectedTermId: raw.selectedTerm?.id || '',
-      selectedTermName: raw.selectedTerm?.name || 'Current Term',
-      summary: {
-        totalStudents: students.length,
-        averageAttendancePercentage: avgAttendance,
-        eligibleCount,
-        below80Count,
-        noDataCount,
-      },
-      students,
-    };
+      terms: raw.terms as TeacherAttendanceTermRow[],
+      selectedGroup: raw.selectedGroup,
+      selectedTerm: raw.selectedTerm,
+      search: filters.search,
+    });
   }
 
   async getCambridgeMeta(teacherId: string, requesterRole: string | undefined) {
@@ -894,6 +690,13 @@ export class TeacherMarksService {
       }
     }
 
+    if (meta.series?.status === 'LOCKED' || meta.series?.status === 'PUBLISHED') {
+      throw new ConflictError(
+        `Examination series is ${meta.series.status} and cannot be modified.`,
+        'SERIES_LOCKED'
+      );
+    }
+
     const raw = await this.repository.fetchCambridgeRosterAndThresholds(
       params.seriesId,
       params.optionId,
@@ -901,118 +704,18 @@ export class TeacherMarksService {
       meta.option.subject_id
     );
 
-    const entryByStudent = new Map<string, any>();
-    for (const e of raw.entries) {
-      entryByStudent.set(e.student_id, e);
-    }
-
-    const marksByEntry = new Map<string, Map<string, any>>();
-    for (const cm of raw.componentMarks) {
-      const m = marksByEntry.get(cm.student_exam_entry_id) || new Map<string, any>();
-      m.set(cm.component_id, cm);
-      marksByEntry.set(cm.student_exam_entry_id, m);
-    }
-
-    const students = (raw.students as CambridgeStudentRosterRow[]).map((stu) => {
-      const entry = entryByStudent.get(stu.student_id);
-      const compMap = entry
-        ? marksByEntry.get(entry.entry_id) || new Map<string, (typeof raw.componentMarks)[number]>()
-        : new Map<string, (typeof raw.componentMarks)[number]>();
-
-      const componentsInput = (meta.components as CambridgeComponentRow[]).map((c) => {
-        const cm = compMap.get(c.id);
-        return {
-          componentId: c.id,
-          componentCode: c.component_code,
-          maxRawMark: Number(c.max_raw_mark),
-          weightFactor: Number(c.weight_factor),
-          rawMark: cm && cm.raw_mark !== null && cm.raw_mark !== undefined ? Number(cm.raw_mark) : null,
-          isAbsent: Boolean(cm?.is_absent),
-          isOptional: Boolean(c.is_optional),
-        };
-      });
-
-      const preview = evaluateCambridgeQualificationResult({
-        qualificationType: meta.option.qualification_type as QualificationType,
-        scaleCode: meta.option.scheme_code as CambridgeScaleCode,
-        components: componentsInput,
+    return formatCambridgeMarksRoster({
+      series: meta.series,
+      option: meta.option,
+      components: meta.components as CambridgeComponentRow[],
+      raw: {
+        students: raw.students as CambridgeStudentRosterRow[],
+        entries: raw.entries as CambridgeEntryRow[],
+        componentMarks: raw.componentMarks as CambridgeComponentMarkRow[],
         overallThresholds: raw.overallThresholds,
         asFallbackThresholds: raw.asFallbackThresholds,
-        maxGradeCap: meta.option.max_grade_cap || null,
-        pumEligible: Boolean(meta.option.pum_eligible),
-        carryForwardSeriesDate: entry?.carry_forward_series_date || null,
-        currentSeriesDate: meta.series.series_date || null,
-      });
-
-      const isLocked = entry?.result_status === 'RELEASED';
-      return {
-        studentId: stu.student_id,
-        fullName: `${stu.first_name || ''} ${stu.last_name || ''}`.trim(),
-        email: stu.email,
-        entryId: entry?.entry_id || null,
-        carriedForwardEntryId: entry?.carried_forward_entry_id || null,
-        resultStatus: entry?.result_status || 'DRAFT',
-        isLocked,
-        awardedGrade: isLocked ? entry.awarded_grade : preview.awardedGrade,
-        totalWeightedMark: isLocked
-          ? entry.total_weighted_mark !== null
-            ? Number(entry.total_weighted_mark)
-            : null
-          : preview.totalWeightedMark,
-        pumScore: isLocked
-          ? entry.pum_score !== null
-            ? Number(entry.pum_score)
-            : null
-          : preview.pumScore,
-        fallbackAsAwarded: isLocked
-          ? Boolean(entry.fallback_as_awarded)
-          : preview.fallbackAsAwarded,
-        evaluationStatus: preview.status,
-        carryForwardValid: preview.carryForwardValid,
-        carryForwardWarning: preview.carryForwardWarning,
-        components: componentsInput.map((ci) => {
-          const computed = preview.componentBreakdown.find((b) => b.componentId === ci.componentId);
-          return {
-            componentId: ci.componentId,
-            componentCode: ci.componentCode,
-            maxRawMark: ci.maxRawMark,
-            weightFactor: ci.weightFactor,
-            rawMark: ci.rawMark,
-            weightedMark: computed?.weightedMark ?? null,
-            isAbsent: ci.isAbsent,
-          };
-        }),
-      };
-    });
-
-    return {
-      series: meta.series,
-      option: {
-        id: meta.option.id,
-        subjectId: meta.option.subject_id,
-        subjectName: meta.option.subject_name,
-        subjectCode: meta.option.subject_code,
-        qualificationType: meta.option.qualification_type,
-        optionCode: meta.option.option_code,
-        title: meta.option.title,
-        schemeCode: meta.option.scheme_code,
-        maxGradeCap: meta.option.max_grade_cap,
-        pumEligible: Boolean(meta.option.pum_eligible),
       },
-      components: (meta.components as CambridgeComponentRow[]).map((c) => ({
-        id: c.id,
-        componentCode: c.component_code,
-        title: c.title,
-        maxRawMark: Number(c.max_raw_mark),
-        weightFactor: Number(c.weight_factor),
-        weightedMaxMark: Number(c.weighted_max_mark),
-        isOptional: Boolean(c.is_optional),
-      })),
-      thresholdsConfigured:
-        raw.overallThresholds.length > 0 || meta.option.scheme_code === 'CAIE_CHECKPOINT_50',
-      thresholdsCount: raw.overallThresholds.length,
-      students,
-    };
+    });
   }
 
   async saveCambridgeComponentMarks(
@@ -1043,19 +746,37 @@ export class TeacherMarksService {
       }
     }
 
-    const componentMetaMap = new Map<string, { maxRawMark: number; weightFactor: number }>();
-    for (const c of meta.components) {
-      componentMetaMap.set(c.id, {
-        maxRawMark: Number(c.max_raw_mark),
-        weightFactor: Number(c.weight_factor),
-      });
+    if (meta.series?.status === 'LOCKED' || meta.series?.status === 'PUBLISHED') {
+      throw new ConflictError(
+        `Examination series is ${meta.series.status} and cannot be modified.`,
+        'SERIES_LOCKED'
+      );
     }
 
+    const componentMetaMap = buildCambridgeComponentMetaMap(meta.components);
     for (const entry of rawEntries) {
       if (entry.carriedForwardEntryId) {
         const cf = await this.repository.findCarryForwardDate(String(entry.carriedForwardEntryId));
         if (!cf) {
           throw new NotFoundError('Carried-forward AS Level exam entry not found.');
+        }
+        if (cf.student_id !== String(entry.studentId)) {
+          throw new BadRequestError(
+            'Carried-forward entry belongs to a different student.',
+            'CARRY_FORWARD_OWNER_MISMATCH'
+          );
+        }
+        if (cf.subject_id !== meta.option.subject_id) {
+          throw new BadRequestError(
+            'Carried-forward entry belongs to a different subject.',
+            'CARRY_FORWARD_SUBJECT_MISMATCH'
+          );
+        }
+        if (cf.qualification_type !== 'AS_LEVEL') {
+          throw new BadRequestError(
+            'Only AS Level exam entries can be carried forward.',
+            'CARRY_FORWARD_QUALIFICATION_INVALID'
+          );
         }
         const cfCheck = isCarryForwardWithinWindow(cf.series_date, meta.series.series_date);
         if (!cfCheck.valid) {
@@ -1065,36 +786,8 @@ export class TeacherMarksService {
           );
         }
       }
-
-      for (const comp of entry.components || []) {
-        const cMeta = componentMetaMap.get(comp.componentId);
-        if (!cMeta) {
-          throw new BadRequestError(`Unknown assessment component ${comp.componentId}.`);
-        }
-        if (!comp.isAbsent && comp.rawMark !== null && comp.rawMark !== undefined) {
-          const val = Number(comp.rawMark);
-          if (!Number.isFinite(val) || val < 0 || val > cMeta.maxRawMark) {
-            throw new BadRequestError(
-              `Raw mark ${val} exceeds valid component range (0 - ${cMeta.maxRawMark}).`,
-              'VALIDATION_ERROR'
-            );
-          }
-        }
-      }
     }
-
-    const entriesPayload = rawEntries.map((e) => ({
-      studentId: String(e.studentId),
-      carriedForwardEntryId: e.carriedForwardEntryId ? String(e.carriedForwardEntryId) : null,
-      components: e.components.map((c) => ({
-        componentId: String(c.componentId),
-        rawMark:
-          c.isAbsent || c.rawMark === null || c.rawMark === undefined
-            ? null
-            : Number(c.rawMark),
-        isAbsent: Boolean(c.isAbsent),
-      })),
-    }));
+    const entriesPayload = validateAndNormalizeCambridgeEntries(rawEntries, componentMetaMap);
 
     try {
       await this.repository.saveCambridgeComponentMarksTransaction({

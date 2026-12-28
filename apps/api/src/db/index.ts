@@ -46,25 +46,33 @@ function resolveSslCa(): string | undefined {
   return undefined;
 }
 
-const connectionString = process.env.DATABASE_URL;
-const isCloudDb = !!(
-  connectionString &&
-  !connectionString.includes('localhost') &&
-  !connectionString.includes('127.0.0.1')
-);
-const sslCa = resolveSslCa();
+export function resolveSslConfig(connString?: string) {
+  const isCloud = !!(
+    connString &&
+    !connString.includes('localhost') &&
+    !connString.includes('127.0.0.1')
+  );
+  if (!isCloud) return false;
 
-const sslConfig = isCloudDb
-  ? {
-      rejectUnauthorized:
-        process.env.DB_SSL_REJECT_UNAUTHORIZED !== undefined
-          ? process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true'
-          : process.env.NODE_ENV === 'production',
-      ...(sslCa ? { ca: sslCa } : {}),
-    }
-  : false;
+  const ca = resolveSslCa();
+  return {
+    rejectUnauthorized:
+      process.env.DB_SSL_REJECT_UNAUTHORIZED !== undefined
+        ? process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true'
+        : process.env.NODE_ENV === 'production',
+    ...(ca ? { ca } : {}),
+  };
+}
+
+const connectionString = process.env.DATABASE_URL;
+const sslConfig = resolveSslConfig(connectionString);
 
 const poolMax = Number.parseInt(String(process.env.DB_POOL_MAX || ''), 10);
+const statementTimeoutMs = Number.parseInt(String(process.env.DB_STATEMENT_TIMEOUT_MS || ''), 10);
+const resolvedStatementTimeout =
+  Number.isFinite(statementTimeoutMs) && statementTimeoutMs >= 0 ? statementTimeoutMs : 15000;
+const resolvedQueryTimeout = resolvedStatementTimeout > 0 ? resolvedStatementTimeout + 5000 : 0;
+const applicationName = process.env.DB_APPLICATION_NAME || 'lpf-intellilearn-api';
 
 export const pool = connectionString
   ? new Pool({
@@ -73,6 +81,9 @@ export const pool = connectionString
       max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
+      statement_timeout: resolvedStatementTimeout,
+      query_timeout: resolvedQueryTimeout,
+      application_name: applicationName,
     })
   : new Pool({
       host: process.env.DB_HOST || '127.0.0.1',
@@ -83,6 +94,9 @@ export const pool = connectionString
       max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 25,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
+      statement_timeout: resolvedStatementTimeout,
+      query_timeout: resolvedQueryTimeout,
+      application_name: applicationName,
     });
 
 pool.on('error', (err: any) => {

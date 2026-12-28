@@ -21,6 +21,7 @@ import {
 } from '@/components/academic/CambridgeResultsSection';
 import { downloadBinaryAPI, fetchAPI } from '@/lib/api';
 import { AuthUser, getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 interface SubjectReport {
   id: string;
@@ -89,6 +90,30 @@ export default function StudentReportsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [reportData, setReportData] = useState<TermReportData | null>(null);
   const [selectedTermId, setSelectedTermId] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'term' | 'annual'>('term');
+  const [annualReport, setAnnualReport] = useState<{
+    terms: Array<{ id: string; name: string }>;
+    subjects: Array<{
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      termScores: Array<{ termId: string; termName: string; mark: number | null; grade: string }>;
+      annualAverage: number | null;
+    }>;
+    summary: { overallAnnualAverage: number | null; termsIncluded: number; attendanceRate: number | null };
+  } | null>(null);
+  const [annualLoading, setAnnualLoading] = useState(false);
+
+  const loadAnnualReport = async () => {
+    setViewMode('annual');
+    setAnnualLoading(true);
+    try {
+      const res = await fetchAPI<typeof annualReport>('/student/reports/annual');
+      if (res.success && res.data) setAnnualReport(res.data);
+    } finally {
+      setAnnualLoading(false);
+    }
+  };
 
   const [student, setStudent] = useState<StudentProfile>({
     id: 'usr_student',
@@ -100,13 +125,20 @@ export default function StudentReportsPage() {
     studentCode: 'LPF-ST',
   });
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
   const skipNextTermEffectRef = React.useRef(false);
 
   const loadReport = async (termId?: string) => {
     setLoading(true);
     try {
-      const url = termId ? `/student/reports?termId=${encodeURIComponent(termId)}` : '/student/reports';
-      const res = await fetchAPI<TermReportData>(url);
+      const params = new URLSearchParams();
+      if (termId) params.set('termId', termId);
+      if (yearQueryParam) {
+        const yId = new URLSearchParams(yearQueryParam).get('academicYearId');
+        if (yId) params.set('academicYearId', yId);
+      }
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetchAPI<TermReportData>(`/student/reports${qs}`);
       if (res.success && res.data) {
         setReportData(res.data);
         if (res.data.selectedTerm && !selectedTermId) {
@@ -144,7 +176,7 @@ export default function StudentReportsPage() {
       return;
     }
     loadReport(selectedTermId || undefined);
-  }, [selectedTermId]);
+  }, [selectedTermId, yearQueryParam, selectedYearId]);
 
   const handlePrint = () => {
     if (typeof window !== 'undefined') {
@@ -241,12 +273,15 @@ export default function StudentReportsPage() {
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {reportData.terms.map((t) => {
-                const isActive = (selectedTermId || reportData.selectedTerm?.id) === t.id;
+                const isActive = viewMode === 'term' && (selectedTermId || reportData.selectedTerm?.id) === t.id;
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setSelectedTermId(t.id)}
+                    onClick={() => {
+                      setViewMode('term');
+                      setSelectedTermId(t.id);
+                    }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                       isActive
                         ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-xs'
@@ -262,12 +297,78 @@ export default function StudentReportsPage() {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => void loadAnnualReport()}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'annual'
+                    ? 'bg-[var(--brand-primary,#7655C9)] text-white shadow-xs'
+                    : 'bg-[#F8F9FC] text-[#7655C9] hover:bg-[#F2EFFE] border border-[#E0D5F7]'
+                }`}
+              >
+                Annual Summary
+              </button>
             </div>
           </div>
         )}
 
         {/* Loading State */}
-        {loading && !reportData ? (
+        {viewMode === 'annual' ? (
+          <div className="bg-white rounded-3xl border border-[#EAE7F0] p-6 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-extrabold text-[#24212D]">Annual Consolidated Summary</h2>
+              {annualReport && (
+                <div className="flex gap-3 text-xs font-bold">
+                  <span className="px-3 py-1 rounded-full bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)]">
+                    Annual Average: {annualReport.summary.overallAnnualAverage !== null ? `${annualReport.summary.overallAnnualAverage}%` : 'Pending'}
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                    Attendance: {annualReport.summary.attendanceRate !== null ? `${annualReport.summary.attendanceRate}%` : 'No Data'}
+                  </span>
+                </div>
+              )}
+            </div>
+            {annualLoading ? (
+              <p className="text-xs text-gray-500 py-8 text-center">Loading annual consolidated report…</p>
+            ) : !annualReport || annualReport.subjects.length === 0 ? (
+              <p className="text-xs text-gray-500 py-8 text-center">No term marks recorded yet for this academic year.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-gray-500 border-b border-[#EAE7F0]">
+                      <th className="py-2.5 pr-3">Subject</th>
+                      {annualReport.terms.map((t) => (
+                        <th key={t.id} className="py-2.5 px-3 text-center">{t.name}</th>
+                      ))}
+                      <th className="py-2.5 pl-3 text-right">Annual Avg</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {annualReport.subjects.map((subj) => (
+                      <tr key={subj.subjectId} className="border-b border-[#EAE7F0]/60">
+                        <td className="py-2.5 pr-3 font-semibold text-[#24212D]">
+                          {subj.subjectName} <span className="text-gray-400 font-normal">({subj.subjectCode})</span>
+                        </td>
+                        {annualReport.terms.map((t) => {
+                          const match = subj.termScores.find((sc) => sc.termId === t.id);
+                          return (
+                            <td key={t.id} className="py-2.5 px-3 text-center text-gray-700">
+                              {match && match.mark !== null ? `${match.mark}% (${match.grade})` : '—'}
+                            </td>
+                          );
+                        })}
+                        <td className="py-2.5 pl-3 text-right font-bold text-[var(--brand-primary,#7655C9)]">
+                          {subj.annualAverage !== null ? `${subj.annualAverage}%` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : loading && !reportData ? (
           <div className="bg-white rounded-3xl border border-[#EAE7F0] p-12 text-center shadow-2xs">
             <div className="w-10 h-10 border-3 border-[#7655C9] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm font-bold text-gray-600">Compiling Cambridge Academic Report...</p>

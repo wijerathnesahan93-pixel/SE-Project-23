@@ -5,7 +5,7 @@ const PERFORMANCE_INDEX_DDLS: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_active ON password_reset_tokens(user_id, used_at, created_at DESC);',
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_token_hash ON user_sessions(token_hash);',
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);',
-  'CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(LOWER(email));',
+  'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_lower_email ON users(LOWER(email));',
   'CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at DESC);',
   'CREATE INDEX IF NOT EXISTS idx_users_spec_subject ON users(specialization_subject_id);',
 
@@ -13,6 +13,7 @@ const PERFORMANCE_INDEX_DDLS: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_academic_levels_category ON academic_levels(category_id);',
   'CREATE INDEX IF NOT EXISTS idx_academic_terms_group_session ON academic_terms(academic_group_id, is_current_session, status);',
   'CREATE INDEX IF NOT EXISTS idx_student_group_assignments_group_active ON student_group_assignments(academic_group_id, is_active);',
+  'CREATE INDEX IF NOT EXISTS idx_student_group_assignments_student ON student_group_assignments(student_id);',
   'CREATE INDEX IF NOT EXISTS idx_subject_enrollments_subject_status ON subject_enrollments(subject_id, status);',
   'CREATE INDEX IF NOT EXISTS idx_subject_enrollments_student_status ON subject_enrollments(student_id, status);',
   'CREATE INDEX IF NOT EXISTS idx_teacher_assignments_subject ON teacher_assignments(subject_id);',
@@ -27,8 +28,10 @@ const PERFORMANCE_INDEX_DDLS: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_assignments_created_by ON assignments(created_by);',
   'CREATE INDEX IF NOT EXISTS idx_assignments_topic ON assignments(topic_id);',
   'CREATE INDEX IF NOT EXISTS idx_assignments_term ON assignments(academic_term_id);',
+  'CREATE INDEX IF NOT EXISTS idx_assignments_academic_group ON assignments(academic_group_id);',
   'CREATE INDEX IF NOT EXISTS idx_assignments_published_group_deadline ON assignments(is_published, academic_group_id, deadline);',
   'CREATE INDEX IF NOT EXISTS idx_mcq_questions_topic ON mcq_questions(topic_id);',
+  'CREATE INDEX IF NOT EXISTS idx_mcq_answers_question ON mcq_submission_answers(question_id);',
   'CREATE INDEX IF NOT EXISTS idx_submissions_student_status ON submissions(student_id, status);',
   'CREATE INDEX IF NOT EXISTS idx_submission_files_version ON submission_files(submission_version_id);',
 

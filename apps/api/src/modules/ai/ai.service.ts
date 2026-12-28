@@ -94,8 +94,8 @@ export class AiService {
     const studentUser = context.student || {
       first_name: 'Student',
       last_name: '',
-      class_name: 'Year 12-A',
-      cambridge_stage: 'ADVANCED',
+      class_name: 'Enrolled Cohort',
+      cambridge_stage: 'CAMBRIDGE',
     };
     const weakTopicNames = context.weakTopics
       .map((r) => `${r.topic_name} (${r.avg_score}%)`)
@@ -243,17 +243,17 @@ Core Pedagogical & Safety Directives:
 
     if (suggestions.length < 4) {
       suggestions.push(
-        "Explain 2's Complement representation and negative binary numbers with a step-by-step example."
+        'Summarize key definitions and exam-style revision points from my recent learning materials.'
       );
     }
     if (suggestions.length < 4) {
       suggestions.push(
-        'Quiz me with 3 Cambridge AS Level practice MCQs on Logic Gates and truth tables.'
+        'Quiz me with 3 informal Cambridge practice MCQs based on my enrolled subjects.'
       );
     }
     if (suggestions.length < 4) {
       suggestions.push(
-        'Compare the Von Neumann architecture vs Harvard architecture with key differences.'
+        'Help me build a structured step-by-step revision plan for my weak topics.'
       );
     }
 

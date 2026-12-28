@@ -66,8 +66,8 @@ export class ParentRepository {
               COUNT(*)::int as total_held,
               COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
               COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
-              COUNT(*) FILTER (WHERE status = 'EXCUSED' OR (status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%')))::int as excused_count,
-              COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
+              COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
+              COUNT(*) FILTER (WHERE status = 'ABSENT')::int as unexcused_count
             FROM attendance_records
             WHERE student_id = $1
           `,
@@ -117,7 +117,7 @@ export class ParentRepository {
             SELECT tr.id, tr.status, tr.released_at, at.name as term_name
             FROM term_reports tr
             JOIN academic_terms at ON at.id = tr.academic_term_id
-            WHERE tr.student_id = $1
+            WHERE tr.student_id = $1 AND tr.status = 'RELEASED'
             ORDER BY tr.released_at DESC NULLS LAST, tr.generated_at DESC
             LIMIT 1
           `,
@@ -152,31 +152,25 @@ export class ParentRepository {
             ORDER BY a.created_at DESC 
             LIMIT 1
           ) as recent_topic,
-          (
-            SELECT sub.final_percentage
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = s.id AND sub.student_id = $1 AND sub.status = 'GRADED'
-            ORDER BY sub.graded_at DESC NULLS LAST
-            LIMIT 1
-          ) as last_score,
-          (
-            SELECT ROUND(AVG(sub.final_percentage))::int
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = s.id AND sub.student_id = $1 AND sub.status = 'GRADED'
-          ) as topic_avg_percentage,
-          (
-            SELECT COUNT(*)::int
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE a.subject_id = s.id AND sub.student_id = $1 AND sub.status = 'GRADED'
-          ) as assessments_count
+          sub_agg.last_score,
+          sub_agg.topic_avg_percentage,
+          COALESCE(sub_agg.assessments_count, 0) as assessments_count
         FROM subjects s
         JOIN subject_enrollments se ON se.subject_id = s.id AND se.student_id = $1 AND se.status = 'ACTIVE'
         LEFT JOIN student_group_assignments sga ON sga.student_id = $1 AND sga.is_active = true
         LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga.academic_group_id IS NULL OR ta.academic_group_id = sga.academic_group_id)
         LEFT JOIN users t ON t.id = ta.teacher_id
+        LEFT JOIN LATERAL (
+          SELECT
+            (ARRAY_AGG(sub.final_percentage ORDER BY sub.graded_at DESC NULLS LAST))[1] AS last_score,
+            ROUND(AVG(sub.final_percentage))::int AS topic_avg_percentage,
+            COUNT(*)::int AS assessments_count
+          FROM submissions sub
+          JOIN assignments a ON a.id = sub.assignment_id
+          WHERE a.subject_id = s.id
+            AND sub.student_id = $1
+            AND sub.status = 'GRADED'
+        ) sub_agg ON TRUE
         WHERE COALESCE(s.is_active, TRUE) = TRUE
         ORDER BY s.name ASC
       `,
@@ -249,7 +243,7 @@ export class ParentRepository {
             JOIN subjects s ON s.id = pem.subject_id
             JOIN academic_terms at ON at.id = pem.academic_term_id
             LEFT JOIN users tu ON tu.id = pem.recorded_by
-            WHERE pem.student_id = $1
+            WHERE pem.student_id = $1 AND pem.is_locked = true
             ORDER BY pem.created_at DESC
           `,
           [studentId]
@@ -333,9 +327,9 @@ export class ParentRepository {
           es.series_code,
           so.id AS option_id,
           so.option_code,
-          so.option_title,
+          so.title AS option_title,
           so.qualification_type,
-          so.tier,
+          so.assessment_route AS tier,
           so.max_grade_cap,
           s.id AS subject_id,
           s.name AS subject_name,

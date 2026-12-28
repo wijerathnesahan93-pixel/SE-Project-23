@@ -1,7 +1,46 @@
-import { query } from '../../db';
+import { query, withTransaction } from '../../db';
 
 export class StudentAnalyticsRepository {
-  async fetchDashboardOverviewData(studentId: string) {
+  async findStudentAcademicYears(studentId: string) {
+    const res = await query(
+      `
+        SELECT
+          sga.academic_year_id,
+          COALESCE(ay.year_name, 'Academic Year') AS year_name,
+          ay.start_date,
+          ay.end_date,
+          COALESCE(ay.is_active, FALSE) AS year_is_active,
+          sga.academic_group_id,
+          ag.custom_name AS class_name,
+          al.custom_name AS level_name,
+          sga.status AS enrollment_status,
+          sga.is_active AS enrollment_is_active,
+          sga.enrolled_at,
+          sga.left_at
+        FROM student_group_assignments sga
+        LEFT JOIN academic_years ay ON ay.id = sga.academic_year_id
+        LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
+        LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
+        WHERE sga.student_id = $1
+        ORDER BY sga.is_active DESC, COALESCE(ay.start_date, sga.enrolled_at) DESC, sga.enrolled_at DESC
+      `,
+      [studentId]
+    );
+    return res.rows;
+  }
+
+  async fetchDashboardOverviewData(studentId: string, academicYearId?: string) {
+    const sgaFilter = academicYearId
+      ? 'sga.student_id = $1 AND sga.academic_year_id = $2'
+      : 'sga.student_id = $1 AND sga.is_active = true';
+    const sgaStuFilter = academicYearId
+      ? 'sga_stu.student_id = $1 AND sga_stu.academic_year_id = $2'
+      : 'sga_stu.student_id = $1 AND sga_stu.is_active = true';
+    const seFilter = academicYearId
+      ? 'se.student_id = $1 AND se.academic_year_id = $2'
+      : "se.student_id = $1 AND se.status = 'ACTIVE'";
+    const baseParams = academicYearId ? [studentId, academicYearId] : [studentId];
+
     const [userRes, attRes, subjRes, asgRes, perfRes] = await Promise.all([
       query(
         `
@@ -10,27 +49,40 @@ export class StudentAnalyticsRepository {
             ag.id as group_id, ag.custom_name as group_name, ag.class_code,
             al.custom_name as level_name
           FROM users u
-          LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+          LEFT JOIN student_group_assignments sga ON ${academicYearId ? 'sga.student_id = u.id AND sga.academic_year_id = $2' : 'sga.student_id = u.id AND sga.is_active = true'}
           LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
           LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
           WHERE u.id = $1
+          ORDER BY sga.is_active DESC
           LIMIT 1
         `,
-        [studentId]
+        baseParams
       ),
       query(
-        `
-          SELECT 
-            count(*)::int as total_records,
-            count(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_count,
-            count(CASE WHEN status = 'LATE' THEN 1 END)::int as late_count,
-            count(CASE WHEN status = 'EXCUSED' THEN 1 END)::int as excused_count,
-            count(CASE WHEN status = 'ABSENT' THEN 1 END)::int as absent_count,
-            MAX(CASE WHEN date = CURRENT_DATE THEN status ELSE NULL END) as today_status
-          FROM attendance_records
-          WHERE student_id = $1
-        `,
-        [studentId]
+        academicYearId
+          ? `
+              SELECT 
+                count(*)::int as total_records,
+                count(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_count,
+                count(CASE WHEN status = 'LATE' THEN 1 END)::int as late_count,
+                count(CASE WHEN status = 'EXCUSED' THEN 1 END)::int as excused_count,
+                count(CASE WHEN status = 'ABSENT' THEN 1 END)::int as absent_count,
+                MAX(CASE WHEN date = CURRENT_DATE THEN status ELSE NULL END) as today_status
+              FROM attendance_records
+              WHERE student_id = $1 AND academic_year_id = $2
+            `
+          : `
+              SELECT 
+                count(*)::int as total_records,
+                count(CASE WHEN status = 'PRESENT' THEN 1 END)::int as present_count,
+                count(CASE WHEN status = 'LATE' THEN 1 END)::int as late_count,
+                count(CASE WHEN status = 'EXCUSED' THEN 1 END)::int as excused_count,
+                count(CASE WHEN status = 'ABSENT' THEN 1 END)::int as absent_count,
+                MAX(CASE WHEN date = CURRENT_DATE THEN status ELSE NULL END) as today_status
+              FROM attendance_records
+              WHERE student_id = $1
+            `,
+        baseParams
       ),
       query(
         `
@@ -42,23 +94,23 @@ export class StudentAnalyticsRepository {
           INNER JOIN (
             SELECT se.subject_id
             FROM subject_enrollments se
-            WHERE se.student_id = $1 AND se.status = 'ACTIVE'
+            WHERE ${seFilter}
             UNION
             SELECT ta.subject_id
             FROM student_group_assignments sga
             JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-            LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
-            WHERE sga.student_id = $1 AND sga.is_active = true
-              AND (se.status IS NULL OR se.status = 'ACTIVE')
+            LEFT JOIN subject_enrollments se ON ${seFilter} AND se.subject_id = ta.subject_id
+            WHERE ${sgaFilter}
+              AND (${academicYearId ? 'TRUE' : "(se.status IS NULL OR se.status = 'ACTIVE')"})
           ) enr ON enr.subject_id = s.id
-          LEFT JOIN student_group_assignments sga_stu ON sga_stu.student_id = $1 AND sga_stu.is_active = true
+          LEFT JOIN student_group_assignments sga_stu ON ${sgaStuFilter}
           LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga_stu.academic_group_id IS NULL OR ta.academic_group_id = sga_stu.academic_group_id)
           LEFT JOIN users u ON u.id = ta.teacher_id
           WHERE COALESCE(s.is_active, TRUE) = TRUE
           GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
           ORDER BY s.name ASC
         `,
-        [studentId]
+        baseParams
       ),
       query(
         `
@@ -69,61 +121,70 @@ export class StudentAnalyticsRepository {
           FROM assignments a
           JOIN subjects s ON s.id = a.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
           INNER JOIN (
-            SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1 AND se.status = 'ACTIVE'
+            SELECT se.subject_id FROM subject_enrollments se WHERE ${seFilter}
             UNION
             SELECT ta.subject_id
             FROM student_group_assignments sga
             JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-            LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
-            WHERE sga.student_id = $1 AND sga.is_active = true
-              AND (se.status IS NULL OR se.status = 'ACTIVE')
+            LEFT JOIN subject_enrollments se ON ${seFilter} AND se.subject_id = ta.subject_id
+            WHERE ${sgaFilter}
+              AND (${academicYearId ? 'TRUE' : "(se.status IS NULL OR se.status = 'ACTIVE')"})
           ) enr ON enr.subject_id = a.subject_id
           LEFT JOIN topics t ON t.id = a.topic_id
           LEFT JOIN submissions sub ON sub.assignment_id = a.id AND sub.student_id = $1
-          WHERE a.is_published = true AND (sub.status IS NULL OR sub.status != 'GRADED')
+          WHERE a.is_published = true
+            ${academicYearId ? 'AND a.academic_group_id IN (SELECT sga.academic_group_id FROM student_group_assignments sga WHERE sga.student_id = $1 AND sga.academic_year_id = $2)' : "AND (sub.status IS NULL OR sub.status != 'GRADED')"}
           ORDER BY a.deadline ASC
           LIMIT 6
         `,
-        [studentId]
+        baseParams
       ),
       query(
         `
-          WITH topic_evidence AS (
+          WITH graded_subs AS (
+            SELECT
+              sub.id AS submission_id,
+              a.subject_id,
+              a.topic_id AS fallback_topic_id,
+              a.assignment_type,
+              sub.final_percentage
+            FROM submissions sub
+            JOIN assignments a ON a.id = sub.assignment_id
+            WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+              ${academicYearId ? 'AND a.academic_group_id IN (SELECT sga.academic_group_id FROM student_group_assignments sga WHERE sga.student_id = $1 AND sga.academic_year_id = $2)' : ''}
+          ),
+          mcq_evidence AS (
             -- Per-question topic percentages for MCQ submissions (US-053)
             SELECT
-              COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-              a.subject_id,
-              sub.id AS submission_id,
+              COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+              gs.subject_id,
+              gs.submission_id,
               ROUND(
                 (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
                 / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
                 2
               ) AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+            FROM graded_subs gs
+            JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
             JOIN mcq_questions mq ON mq.id = msa.question_id
-            WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'MCQ'
-            GROUP BY COALESCE(mq.topic_id, a.topic_id), a.subject_id, sub.id
+            WHERE gs.assignment_type = 'MCQ'
+            GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.subject_id, gs.submission_id
+          ),
+          topic_evidence AS (
+            SELECT topic_id, subject_id, submission_id, topic_pct FROM mcq_evidence
 
             UNION ALL
 
             -- Essay/File submissions & legacy MCQ submissions without answer rows
             SELECT
-              a.topic_id,
-              a.subject_id,
-              sub.id AS submission_id,
-              sub.final_percentage AS topic_pct
-            FROM submissions sub
-            JOIN assignments a ON a.id = sub.assignment_id
-            WHERE sub.student_id = $1
-              AND sub.status = 'GRADED'
-              AND (
-                a.assignment_type <> 'MCQ'
-                OR NOT EXISTS (
-                  SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-                )
-              )
+              gs.fallback_topic_id AS topic_id,
+              gs.subject_id,
+              gs.submission_id,
+              gs.final_percentage AS topic_pct
+            FROM graded_subs gs
+            LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+              ON me.submission_id = gs.submission_id
+            WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
           )
           SELECT
             t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
@@ -134,7 +195,7 @@ export class StudentAnalyticsRepository {
           GROUP BY t.id, t.name, s.name
           ORDER BY avg_percentage ASC
         `,
-        [studentId]
+        baseParams
       ),
     ]);
 
@@ -147,7 +208,18 @@ export class StudentAnalyticsRepository {
     };
   }
 
-  async findEnrolledSubjects(studentId: string) {
+  async findEnrolledSubjects(studentId: string, academicYearId?: string) {
+    const sgaFilter = academicYearId
+      ? 'sga.student_id = $1 AND sga.academic_year_id = $2'
+      : 'sga.student_id = $1 AND sga.is_active = true';
+    const sgaStuFilter = academicYearId
+      ? 'sga_stu.student_id = $1 AND sga_stu.academic_year_id = $2'
+      : 'sga_stu.student_id = $1 AND sga_stu.is_active = true';
+    const seFilter = academicYearId
+      ? 'se.student_id = $1 AND se.academic_year_id = $2'
+      : "se.student_id = $1 AND se.status = 'ACTIVE'";
+    const params = academicYearId ? [studentId, academicYearId] : [studentId];
+
     const subjRes = await query(
       `
         SELECT 
@@ -159,39 +231,61 @@ export class StudentAnalyticsRepository {
         INNER JOIN (
           SELECT se.subject_id
           FROM subject_enrollments se
-          WHERE se.student_id = $1 AND se.status = 'ACTIVE'
+          WHERE ${seFilter}
           UNION
           SELECT ta.subject_id
           FROM student_group_assignments sga
           JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-          LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
-          WHERE sga.student_id = $1 AND sga.is_active = true
-            AND (se.status IS NULL OR se.status = 'ACTIVE')
+          LEFT JOIN subject_enrollments se ON ${seFilter} AND se.subject_id = ta.subject_id
+          WHERE ${sgaFilter}
+            AND (${academicYearId ? 'TRUE' : "(se.status IS NULL OR se.status = 'ACTIVE')"})
         ) enr ON enr.subject_id = s.id
-        LEFT JOIN student_group_assignments sga_stu ON sga_stu.student_id = $1 AND sga_stu.is_active = true
+        LEFT JOIN student_group_assignments sga_stu ON ${sgaStuFilter}
         LEFT JOIN teacher_assignments ta ON ta.subject_id = s.id AND (sga_stu.academic_group_id IS NULL OR ta.academic_group_id = sga_stu.academic_group_id)
         LEFT JOIN users u ON u.id = ta.teacher_id
         WHERE COALESCE(s.is_active, TRUE) = TRUE
         GROUP BY s.id, s.name, s.code, s.description, s.cover_image_url
         ORDER BY s.name ASC
       `,
-      [studentId]
+      params
     );
     return subjRes.rows;
   }
 
-  async fetchAttendanceData(studentId: string, year: number, month: number, termId?: string) {
-    const termsRes = await query(
-      `
-        SELECT at.id, at.name, at.start_date, at.end_date, at.is_current_session
-        FROM academic_terms at
-        WHERE at.academic_group_id IN (
-          SELECT sga.academic_group_id FROM student_group_assignments sga WHERE sga.student_id = $1 AND sga.is_active = true
-        ) OR at.academic_group_id IS NULL
-        ORDER BY at.is_current_session DESC, at.start_date DESC
-      `,
-      [studentId]
-    );
+  async fetchAttendanceData(
+    studentId: string,
+    year: number,
+    month: number,
+    termId?: string,
+    academicYearId?: string
+  ) {
+    const termsRes = academicYearId
+      ? await query(
+          `
+            SELECT at.id, at.name, at.start_date, at.end_date, at.is_current_session
+            FROM academic_terms at
+            WHERE (at.academic_year_id = $2 OR at.academic_year_id IS NULL)
+              AND (
+                at.academic_group_id IN (
+                  SELECT sga.academic_group_id FROM student_group_assignments sga
+                  WHERE sga.student_id = $1 AND sga.academic_year_id = $2
+                ) OR at.academic_group_id IS NULL
+              )
+            ORDER BY at.is_current_session DESC, at.start_date DESC
+          `,
+          [studentId, academicYearId]
+        )
+      : await query(
+          `
+            SELECT at.id, at.name, at.start_date, at.end_date, at.is_current_session
+            FROM academic_terms at
+            WHERE at.academic_group_id IN (
+              SELECT sga.academic_group_id FROM student_group_assignments sga WHERE sga.student_id = $1 AND sga.is_active = true
+            ) OR at.academic_group_id IS NULL
+            ORDER BY at.is_current_session DESC, at.start_date DESC
+          `,
+          [studentId]
+        );
     const terms = termsRes.rows;
     const selectedTerm =
       termId === 'ALL'
@@ -200,18 +294,23 @@ export class StudentAnalyticsRepository {
           terms.find((t: any) => t.is_current_session) ||
           null;
 
+    const monthStart = `${year}-${String(month).padStart(2, '0')}-01`;
+    const nextMonthYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const monthEnd = `${nextMonthYear}-${String(nextMonth).padStart(2, '0')}-01`;
+
     const [records, summaryRes, studentBadgeRes] = await Promise.all([
       query(
         `
           SELECT date, status, COALESCE(remarks, '') as notes,
                  EXTRACT(DAY FROM date)::int as day_number
           FROM attendance_records
-          WHERE student_id = $1 
-            AND EXTRACT(YEAR FROM date) = $2 
-            AND EXTRACT(MONTH FROM date) = $3
+          WHERE student_id = $1
+            AND date >= $2::date
+            AND date < $3::date
           ORDER BY date ASC
         `,
-        [studentId, year, month]
+        [studentId, monthStart, monthEnd]
       ),
       query(
         `
@@ -219,7 +318,7 @@ export class StudentAnalyticsRepository {
             COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
             COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
             COUNT(*) FILTER (WHERE status = 'EXCUSED')::int as excused_count,
-            COUNT(*) FILTER (WHERE status = 'UNEXCUSED' OR status = 'ABSENT')::int as unexcused_count,
+            COUNT(*) FILTER (WHERE status = 'ABSENT')::int as unexcused_count,
             COUNT(*) FILTER (WHERE status = 'ABSENT')::int as absent_count,
             COUNT(*)::int as total_records
           FROM attendance_records
@@ -257,7 +356,7 @@ export class StudentAnalyticsRepository {
     };
   }
 
-  async fetchStudentProfileAndTerms(studentId: string) {
+  async fetchStudentProfileAndTerms(studentId: string, academicYearId?: string) {
     const studentRes = await query(
       `
         SELECT u.id, u.first_name, u.last_name, u.email,
@@ -266,25 +365,38 @@ export class StudentAnalyticsRepository {
                COALESCE(ag.cambridge_stage, 'ADVANCED') as cambridge_stage,
                COALESCE(al.custom_name, 'Cambridge Advanced / Sixth Form') as level_name
         FROM users u
-        LEFT JOIN student_group_assignments sga ON sga.student_id = u.id AND sga.is_active = true
+        LEFT JOIN student_group_assignments sga
+          ON ${academicYearId ? 'sga.student_id = u.id AND sga.academic_year_id = $2' : 'sga.student_id = u.id AND sga.is_active = true'}
         LEFT JOIN academic_groups ag ON ag.id = sga.academic_group_id
         LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
         WHERE u.id = $1
+        ORDER BY sga.is_active DESC
         LIMIT 1
       `,
-      [studentId]
+      academicYearId ? [studentId, academicYearId] : [studentId]
     );
     const stUser = studentRes.rows[0] || null;
 
-    const termsRes = await query(
-      `
-        SELECT id, name, cycle_code, start_date, end_date, is_current_session, status
-        FROM academic_terms
-        WHERE academic_group_id = $1 OR academic_group_id IS NULL
-        ORDER BY start_date ASC
-      `,
-      [stUser?.group_id || null]
-    );
+    const termsRes = academicYearId
+      ? await query(
+          `
+            SELECT id, name, cycle_code, start_date, end_date, is_current_session, status
+            FROM academic_terms
+            WHERE (academic_year_id = $2 OR academic_year_id IS NULL)
+              AND (academic_group_id = $1 OR academic_group_id IS NULL)
+            ORDER BY start_date ASC
+          `,
+          [stUser?.group_id || null, academicYearId]
+        )
+      : await query(
+          `
+            SELECT id, name, cycle_code, start_date, end_date, is_current_session, status
+            FROM academic_terms
+            WHERE academic_group_id = $1 OR academic_group_id IS NULL
+            ORDER BY start_date ASC
+          `,
+          [stUser?.group_id || null]
+        );
 
     return { stUser, terms: termsRes.rows };
   }
@@ -431,9 +543,9 @@ export class StudentAnalyticsRepository {
           es.series_code,
           so.id AS option_id,
           so.option_code,
-          so.option_title,
+          so.title AS option_title,
           so.qualification_type,
-          so.tier,
+          so.assessment_route AS tier,
           so.max_grade_cap,
           s.id AS subject_id,
           s.name AS subject_name,
@@ -491,6 +603,62 @@ export class StudentAnalyticsRepository {
     return res.rows[0];
   }
 
+  async releaseTermReportsAtomically(params: {
+    academicTermId: string;
+    status: 'GENERATED' | 'RELEASED';
+    reports: Array<{
+      id: string;
+      studentId: string;
+      academicYearId: string;
+      academicGroupId: string;
+      reportDataJson: Record<string, any>;
+    }>;
+  }) {
+    if (params.reports.length === 0) return;
+    await withTransaction(async (client) => {
+      for (const r of params.reports) {
+        await client.query(
+          `
+            INSERT INTO term_reports (
+              id, student_id, academic_year_id, academic_term_id, academic_group_id,
+              report_data_json, status, generated_at, released_at
+            )
+            VALUES (
+              $1, $2, $3, $4, $5, $6::jsonb, $7, CURRENT_TIMESTAMP,
+              CASE WHEN $7 = 'RELEASED' THEN CURRENT_TIMESTAMP ELSE NULL END
+            )
+            ON CONFLICT (student_id, academic_term_id)
+            DO UPDATE SET
+              report_data_json = EXCLUDED.report_data_json,
+              status = EXCLUDED.status,
+              generated_at = CURRENT_TIMESTAMP,
+              released_at = CASE WHEN EXCLUDED.status = 'RELEASED' THEN COALESCE(term_reports.released_at, CURRENT_TIMESTAMP) ELSE term_reports.released_at END
+          `,
+          [
+            r.id,
+            r.studentId,
+            r.academicYearId,
+            params.academicTermId,
+            r.academicGroupId,
+            JSON.stringify(r.reportDataJson),
+            params.status,
+          ]
+        );
+      }
+
+      if (params.status === 'RELEASED') {
+        await client.query(
+          `
+            UPDATE physical_exam_marks
+            SET is_locked = TRUE, updated_at = CURRENT_TIMESTAMP
+            WHERE academic_term_id = $1 AND student_id = ANY($2::varchar[])
+          `,
+          [params.academicTermId, params.reports.map((r) => r.studentId)]
+        );
+      }
+    });
+  }
+
   async findStudentsForTermRelease(academicGroupId?: string) {
     const res = await query(
       `
@@ -505,45 +673,61 @@ export class StudentAnalyticsRepository {
     return res.rows;
   }
 
-  async fetchPerformanceData(studentId: string) {
+  async fetchPerformanceData(studentId: string, academicYearId?: string) {
+    const params = academicYearId ? [studentId, academicYearId] : [studentId];
+    const sgaFilter = academicYearId
+      ? 'sga.student_id = $1 AND sga.academic_year_id = $2'
+      : 'sga.student_id = $1 AND sga.is_active = true';
+    const seFilter = academicYearId
+      ? 'se.student_id = $1 AND se.academic_year_id = $2'
+      : "se.student_id = $1 AND se.status = 'ACTIVE'";
+
     const [topicsRes, termsRes, subjRes, allGradedSubsRes, allPhysicalMarksRes] =
       await Promise.all([
         query(
           `
-            WITH topic_evidence AS (
+            WITH graded_subs AS (
               SELECT
-                COALESCE(mq.topic_id, a.topic_id) AS topic_id,
-                a.subject_id,
                 sub.id AS submission_id,
+                a.subject_id,
+                a.topic_id AS fallback_topic_id,
+                a.assignment_type,
+                sub.final_percentage
+              FROM submissions sub
+              JOIN assignments a ON a.id = sub.assignment_id
+              WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+                ${academicYearId ? 'AND a.academic_group_id IN (SELECT sga.academic_group_id FROM student_group_assignments sga WHERE sga.student_id = $1 AND sga.academic_year_id = $2)' : ''}
+            ),
+            mcq_evidence AS (
+              SELECT
+                COALESCE(mq.topic_id, gs.fallback_topic_id) AS topic_id,
+                gs.subject_id,
+                gs.submission_id,
                 ROUND(
                   (SUM(CASE WHEN msa.is_correct THEN COALESCE(mq.allocated_marks, 1) ELSE 0 END)
                   / NULLIF(SUM(COALESCE(mq.allocated_marks, 1)), 0)) * 100,
                   2
                 ) AS topic_pct
-              FROM submissions sub
-              JOIN assignments a ON a.id = sub.assignment_id
-              JOIN mcq_submission_answers msa ON msa.submission_id = sub.id
+              FROM graded_subs gs
+              JOIN mcq_submission_answers msa ON msa.submission_id = gs.submission_id
               JOIN mcq_questions mq ON mq.id = msa.question_id
-              WHERE sub.student_id = $1 AND sub.status = 'GRADED' AND a.assignment_type = 'MCQ'
-              GROUP BY COALESCE(mq.topic_id, a.topic_id), a.subject_id, sub.id
+              WHERE gs.assignment_type = 'MCQ'
+              GROUP BY COALESCE(mq.topic_id, gs.fallback_topic_id), gs.subject_id, gs.submission_id
+            ),
+            topic_evidence AS (
+              SELECT topic_id, subject_id, submission_id, topic_pct FROM mcq_evidence
 
               UNION ALL
 
               SELECT
-                a.topic_id,
-                a.subject_id,
-                sub.id AS submission_id,
-                sub.final_percentage AS topic_pct
-              FROM submissions sub
-              JOIN assignments a ON a.id = sub.assignment_id
-              WHERE sub.student_id = $1
-                AND sub.status = 'GRADED'
-                AND (
-                  a.assignment_type <> 'MCQ'
-                  OR NOT EXISTS (
-                    SELECT 1 FROM mcq_submission_answers msa WHERE msa.submission_id = sub.id
-                  )
-                )
+                gs.fallback_topic_id AS topic_id,
+                gs.subject_id,
+                gs.submission_id,
+                gs.final_percentage AS topic_pct
+              FROM graded_subs gs
+              LEFT JOIN (SELECT DISTINCT submission_id FROM mcq_evidence) me
+                ON me.submission_id = gs.submission_id
+              WHERE gs.assignment_type <> 'MCQ' OR me.submission_id IS NULL
             )
             SELECT
               t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
@@ -555,40 +739,43 @@ export class StudentAnalyticsRepository {
             GROUP BY t.id, t.name, s.name
             ORDER BY percentage ASC
           `,
-          [studentId]
+          params
         ),
         query(
           `
             SELECT t.id, t.name, t.start_date, t.end_date, t.status, t.is_current_session,
                    EXTRACT(YEAR FROM t.start_date)::int as year
             FROM academic_terms t
-            WHERE t.academic_group_id IN (
-              SELECT sga.academic_group_id
-              FROM student_group_assignments sga
-              WHERE sga.student_id = $1 AND sga.is_active = true
+            WHERE ${academicYearId ? '(t.academic_year_id = $2 OR t.academic_year_id IS NULL) AND' : ''} (
+              t.academic_group_id IS NULL
+               OR t.academic_group_id IN (
+                 SELECT sga.academic_group_id
+                 FROM student_group_assignments sga
+                 WHERE ${sgaFilter}
+               )
             )
             ORDER BY t.start_date ASC
           `,
-          [studentId]
+          params
         ),
         query(
           `
             SELECT DISTINCT s.id, s.name, s.code
             FROM subjects s
             INNER JOIN (
-              SELECT se.subject_id FROM subject_enrollments se WHERE se.student_id = $1 AND se.status = 'ACTIVE'
+              SELECT se.subject_id FROM subject_enrollments se WHERE ${seFilter}
               UNION
               SELECT ta.subject_id
               FROM student_group_assignments sga
               JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-              LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = ta.subject_id
-              WHERE sga.student_id = $1 AND sga.is_active = true
-                AND (se.status IS NULL OR se.status = 'ACTIVE')
+              LEFT JOIN subject_enrollments se ON ${seFilter} AND se.subject_id = ta.subject_id
+              WHERE ${sgaFilter}
+                AND (${academicYearId ? 'TRUE' : "(se.status IS NULL OR se.status = 'ACTIVE')"})
             ) enr ON enr.subject_id = s.id
             WHERE COALESCE(s.is_active, TRUE) = TRUE
             ORDER BY s.name ASC
           `,
-          [studentId]
+          params
         ),
         query(
           `
@@ -596,16 +783,18 @@ export class StudentAnalyticsRepository {
             FROM assignments a
             JOIN submissions sub ON sub.assignment_id = a.id
             WHERE sub.student_id = $1 AND sub.status = 'GRADED'
+              ${academicYearId ? 'AND a.academic_group_id IN (SELECT sga.academic_group_id FROM student_group_assignments sga WHERE sga.student_id = $1 AND sga.academic_year_id = $2)' : ''}
           `,
-          [studentId]
+          params
         ),
         query(
           `
             SELECT subject_id, academic_term_id, awarded_mark, max_mark
             FROM physical_exam_marks
             WHERE student_id = $1
+              ${academicYearId ? 'AND academic_year_id = $2' : ''}
           `,
-          [studentId]
+          params
         ),
       ]);
 

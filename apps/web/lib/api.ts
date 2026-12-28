@@ -9,6 +9,7 @@ function getApiBaseUrl(): string {
 // Enables 0ms instantaneous navigation AND 0ms instantaneous page refresh with zero data flickering
 const apiCache = new Map<string, { data: APIResponse<unknown>; timestamp: number }>();
 const inFlightRequests = new Map<string, Promise<APIResponse<unknown>>>();
+let isRedirectingOn401 = false;
 
 // Cache TTL: 2 minutes for freshness
 const CACHE_TTL_MS = 120000;
@@ -28,19 +29,6 @@ function getActiveUserScope(): string {
 
 function scopedKey(endpoint: string): string {
   return `${getActiveUserScope()}::${endpoint}`;
-}
-
-// Track whether initial client hydration has completed.
-// During SSR (Node.js) AND during the initial client hydration pass, isClientHydrated is false.
-// This guarantees that the initial render on the client matches the server render 100%,
-// permanently preventing React Hydration Mismatch errors across all pages.
-let isClientHydrated = false;
-
-if (typeof window !== 'undefined') {
-  // Flag hydration completion after initial synchronous render pass
-  setTimeout(() => {
-    isClientHydrated = true;
-  }, 0);
 }
 
 function matchesEndpointPrefix(scopedCacheKey: string, cleanPrefix: string): boolean {
@@ -99,8 +87,9 @@ export function invalidateApiCache(prefix?: string): void {
 
 export function getCachedApiResponse<T>(
   endpoint: string,
-  options?: { allowLocalStorage?: boolean }
+  _options?: { allowLocalStorage?: boolean }
 ): APIResponse<T> | null {
+  void _options;
   const key = scopedKey(endpoint);
   // 1. Check fast in-memory RAM cache first
   const item = apiCache.get(key);
@@ -108,28 +97,7 @@ export function getCachedApiResponse<T>(
     return item.data as APIResponse<T>;
   }
 
-  // 2. Check persistent localStorage cache (survives hard F5 page refresh)
-  // To permanently prevent React Hydration Mismatches between server HTML and initial client render,
-  // do not read localStorage during the synchronous initial SSR hydration pass unless explicitly requested.
-  const canReadStorage = typeof window !== 'undefined' && (isClientHydrated || options?.allowLocalStorage);
-  if (canReadStorage) {
-    try {
-      const storageKey = `${PERSISTENT_CACHE_PREFIX}${key}`;
-      const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const ts = typeof parsed?.timestamp === 'number' ? parsed.timestamp : 0;
-        if (parsed && parsed.data && Date.now() - ts < CACHE_TTL_MS) {
-          // Re-populate in-memory RAM cache only if within TTL
-          apiCache.set(key, { data: parsed.data, timestamp: ts });
-          return parsed.data as APIResponse<T>;
-        } else {
-          localStorage.removeItem(storageKey);
-        }
-      }
-    } catch {}
-  }
-
+  // 2. Do not persist authenticated API PII responses into localStorage (memory cache only).
   return null;
 }
 
@@ -137,14 +105,6 @@ export function setCachedApiResponse<T>(endpoint: string, data: APIResponse<T>):
   const key = scopedKey(endpoint);
   const now = Date.now();
   apiCache.set(key, { data, timestamp: now });
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(
-        `${PERSISTENT_CACHE_PREFIX}${key}`,
-        JSON.stringify({ data, timestamp: now })
-      );
-    } catch {}
-  }
 }
 
 export async function fetchAPI<T>(
@@ -184,6 +144,9 @@ export async function fetchAPI<T>(
     }
     if (endpoint.includes('academic-terms') || endpoint.includes('academic-years') || endpoint.includes('classes')) {
       invalidateApiCache('auth/current-term');
+      invalidateApiCache('admin/academic-calendar');
+      invalidateApiCache('admin/classes');
+      invalidateApiCache('admin/dashboard-overview');
     }
     if (endpoint.includes('institute-profile')) {
       invalidateApiCache('auth/institute');
@@ -232,6 +195,39 @@ export async function fetchAPI<T>(
         headers,
         credentials: options.credentials || 'include',
       });
+      if (
+        typeof window !== 'undefined' &&
+        res.status === 401 &&
+        !endpoint.startsWith('/auth/login') &&
+        !endpoint.startsWith('/auth/logout') &&
+        !endpoint.startsWith('/auth/forgot-password') &&
+        !endpoint.startsWith('/auth/reset-password') &&
+        !endpoint.startsWith('/auth/institute')
+      ) {
+        try {
+          localStorage.removeItem('lpf_auth_token');
+          localStorage.removeItem('lpf_auth_user');
+          localStorage.removeItem('lpf_parent_selected_child_id');
+          localStorage.removeItem('lms_classes_cohorts_v1');
+          localStorage.removeItem('lpf_parent_student_relationships_cache');
+        } catch (err) {
+          console.warn('[auth] Failed to clear session keys on 401:', err);
+        }
+        invalidateApiCache();
+        if (!isRedirectingOn401 && !window.location.pathname.startsWith('/login')) {
+          isRedirectingOn401 = true;
+          const baseUrl = getApiBaseUrl();
+          void fetch(`${baseUrl}/auth/logout`, {
+            method: 'POST',
+            credentials: 'include',
+          })
+            .catch(() => {})
+            .finally(() => {
+              window.location.replace('/login');
+            });
+        }
+      }
+
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         const text = await res.text();

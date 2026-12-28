@@ -10,9 +10,9 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-lpf_redis_change_me}", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:-lpf_redis_change_me}\" ping"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -39,7 +39,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       CACHE_PROVIDER: redis
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:-lpf_redis_change_me}@redis:6379
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-supabase}
       STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
       STORAGE_SERVICE_KEY: ${STORAGE_SERVICE_KEY:-}

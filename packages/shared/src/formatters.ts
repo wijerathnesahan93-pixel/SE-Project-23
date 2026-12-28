@@ -43,3 +43,17 @@ export function buildCsvContent(
   const dataLines = rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(','));
   return [headerLine, ...dataLines].join('\r\n');
 }
+
+export function isSafeHttpOrUploadUrl(raw?: string | null): boolean {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/uploads/')) {
+    return !trimmed.includes('..') && !trimmed.includes('\\') && !trimmed.includes('\0');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}

@@ -92,6 +92,7 @@ export interface ObjectStorageAdapter {
     fileName: string;
   }): Promise<NodeJS.ReadableStream | null>;
   exists(params: { bucket: StorageBucketName; fileName: string }): Promise<boolean>;
+  deleteObject?(params: { bucket: StorageBucketName; fileName: string }): Promise<void>;
 }
 
 /**

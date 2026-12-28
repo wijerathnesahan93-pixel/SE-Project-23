@@ -13,6 +13,10 @@ studentAnalyticsModuleRouter.use(
 );
 
 studentAnalyticsModuleRouter.get(
+  '/academic-years',
+  studentAnalyticsController.getAcademicYears
+);
+studentAnalyticsModuleRouter.get(
   '/dashboard-overview',
   studentAnalyticsController.getDashboardOverview
 );
@@ -22,6 +26,7 @@ studentAnalyticsModuleRouter.get(
 );
 studentAnalyticsModuleRouter.get('/attendance', studentAnalyticsController.getAttendance);
 studentAnalyticsModuleRouter.get('/reports', studentAnalyticsController.getReports);
+studentAnalyticsModuleRouter.get('/reports/annual', studentAnalyticsController.getAnnualReport);
 studentAnalyticsModuleRouter.get('/reports/pdf', studentAnalyticsController.downloadReportPdf);
 studentAnalyticsModuleRouter.post(
   '/reports/release',

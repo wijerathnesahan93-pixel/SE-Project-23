@@ -11,8 +11,21 @@ export const savePhysicalMarksBodySchema = z.object({
   academicTermId: nonEmptyIdSchema,
   academicGroupId: nonEmptyIdSchema,
   subjectId: nonEmptyIdSchema,
+  examinationId: z.string().trim().min(1).nullable().optional(),
   maxMark: z.coerce.number().positive().max(1000).optional(),
   marks: z.array(physicalMarkEntrySchema).min(1, 'At least one student mark is required.'),
+});
+
+export const createExaminationBodySchema = z.object({
+  academicYearId: nonEmptyIdSchema,
+  academicTermId: nonEmptyIdSchema,
+  academicGroupId: nonEmptyIdSchema,
+  title: z.string('Examination title is required.').trim().min(2).max(150),
+  examType: z
+    .enum(['MONTHLY_TEST', 'MID_TERM', 'END_TERM', 'MOCK_EXAM', 'PRACTICAL', 'OTHER'])
+    .default('END_TERM'),
+  maxMark: z.coerce.number().positive().max(1000).default(100),
+  examDate: z.string().trim().nullable().optional(),
 });
 
 export const assignRemedialBodySchema = z.object({

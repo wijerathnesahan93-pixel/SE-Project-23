@@ -4,12 +4,13 @@ import React, { useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { TeacherSidebar, TeacherProfile } from '@/components/teacher';
 import { useAuthSession } from '@/hooks/useAuthSession';
+import { performLogout } from '@/lib/auth';
 import { AcademicTermProvider } from '@/context/AcademicTermContext';
 
 export default function TeacherLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user, logout } = useAuthSession(['TEACHER', 'ADMIN'], pathname);
+  const { user } = useAuthSession(['TEACHER', 'ADMIN'], pathname);
 
   const teacher = useMemo<TeacherProfile>(() => {
     if (!user) {
@@ -38,7 +39,7 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
   }, [user]);
 
   const handleLogout = () => {
-    logout(false);
+    void performLogout('/login');
   };
 
   return (

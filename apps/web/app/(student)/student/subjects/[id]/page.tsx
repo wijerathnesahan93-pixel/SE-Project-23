@@ -17,6 +17,7 @@ import {
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI } from '@/lib/api';
 import { AuthUser, getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 interface MaterialFile {
   id: string;
@@ -62,6 +63,7 @@ export default function StudentSubjectMaterialsPage() {
   const params = useParams();
   const subjectId = params.id as string;
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
   const [searchQuery, setSearchQuery] = useState('');
 
   const [student, setStudent] = useState<StudentProfile>({
@@ -87,27 +89,45 @@ export default function StudentSubjectMaterialsPage() {
   const [, setIsLoading] = useState(true);
   const [previewFile, setPreviewFile] = useState<MaterialFile | null>(null);
 
+  const toSafeFileUrl = (file: MaterialFile): string => {
+    const candidate =
+      file.fileUrl && file.fileUrl !== '#'
+        ? file.fileUrl.trim()
+        : `/uploads/materials/${encodeURIComponent(file.title)}`;
+    if (
+      candidate.startsWith('/uploads/') &&
+      !candidate.includes('..') &&
+      !candidate.includes('\\')
+    ) {
+      return candidate;
+    }
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return candidate;
+      }
+    } catch {
+      // Fall back to safe local path below
+    }
+    return `/uploads/materials/${encodeURIComponent(file.title)}`;
+  };
+
   const handleOpenFile = (file: MaterialFile) => {
-    const isImage = file.format === 'PNG' || file.format === 'JPG' || /\.(png|jpe?g|webp|gif|svg)$/i.test(file.title);
+    const isImage = file.format === 'PNG' || file.format === 'JPG' || /\.(png|jpe?g|webp|gif)$/i.test(file.title);
     const isPdf = file.format === 'PDF' || /\.pdf$/i.test(file.title);
     if (isImage || isPdf) {
       setPreviewFile(file);
     } else {
-      const url = (file.fileUrl && file.fileUrl !== '#')
-        ? file.fileUrl
-        : `/uploads/materials/${encodeURIComponent(file.title)}`;
-      window.open(url, '_blank');
+      window.open(toSafeFileUrl(file), '_blank', 'noopener,noreferrer');
     }
   };
 
   const handleDownload = (file: MaterialFile) => {
-    const url = (file.fileUrl && file.fileUrl !== '#')
-      ? file.fileUrl
-      : `/uploads/materials/${encodeURIComponent(file.title)}`;
     const link = document.createElement('a');
-    link.href = url;
+    link.href = toSafeFileUrl(file);
     link.download = file.title;
     link.target = '_blank';
+    link.rel = 'noopener noreferrer';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -137,7 +157,8 @@ export default function StudentSubjectMaterialsPage() {
 
     async function loadMaterials() {
       try {
-        const res = await fetchAPI<{ subject?: SubjectDetail; topics?: TopicItem[] }>(`/student/subjects/${subjectId}/materials`);
+        const qs = yearQueryParam ? `?${yearQueryParam}` : '';
+        const res = await fetchAPI<{ subject?: SubjectDetail; topics?: TopicItem[] }>(`/student/subjects/${subjectId}/materials${qs}`);
         if (isMounted && res.success && res.data) {
           if (res.data.subject) setSubject(res.data.subject);
           if (Array.isArray(res.data.topics)) {
@@ -165,7 +186,7 @@ export default function StudentSubjectMaterialsPage() {
     return () => {
       isMounted = false;
     };
-  }, [subjectId]);
+  }, [subjectId, yearQueryParam, selectedYearId]);
 
   // Toggle individual topic accordion
   const toggleTopic = (id: string) => {

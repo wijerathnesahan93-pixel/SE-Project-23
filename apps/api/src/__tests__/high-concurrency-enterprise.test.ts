@@ -165,25 +165,10 @@ test('RedisTcpCacheBackend and RedisTcpRateLimitStore operate via ioredis client
       const matches = [...store.keys()].filter((k) => k.startsWith(prefix));
       return ['0', matches] as [string, string[]];
     },
-    multi: () => {
-      let currentKey = '';
-      return {
-        incr(k: string) {
-          currentKey = k;
-          return this;
-        },
-        pttl() {
-          return this;
-        },
-        async exec() {
-          const nextVal = Number(store.get(currentKey) || '0') + 1;
-          store.set(currentKey, String(nextVal));
-          return [
-            [null, nextVal],
-            [null, nextVal === 1 ? -1 : 55000],
-          ];
-        },
-      };
+    eval: async (_script: string, _numKeys: number, key: string, windowMs: number) => {
+      const nextVal = Number(store.get(key) || '0') + 1;
+      store.set(key, String(nextVal));
+      return [nextVal, nextVal === 1 ? windowMs : 55000];
     },
     pexpire: async () => 1,
   };

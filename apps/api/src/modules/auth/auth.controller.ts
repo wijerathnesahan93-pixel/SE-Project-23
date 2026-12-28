@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { BaseController } from '../../core/BaseController';
+import { extractBearerOrCookieToken } from '../../lib/cookies';
 import { AuthService, authService } from './auth.service';
 
 /**
@@ -20,7 +21,7 @@ export class AuthController extends BaseController {
       rateLimitKey: req.ip || req.socket.remoteAddress || 'unknown',
     });
 
-    // Set HttpOnly session cookie alongside JSON response for progressive migration from localStorage
+    // Set HttpOnly session cookie (JWT is never persisted in localStorage)
     res.cookie('lpf_auth_token', result.token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -33,18 +34,22 @@ export class AuthController extends BaseController {
   });
 
   public logout = this.handle(async (req: Request, res: Response): Promise<void> => {
-    let token: string | undefined;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.split(' ')[1];
-    } else if (req.headers.cookie) {
-      const match = req.headers.cookie.match(/(?:^|;\s*)lpf_auth_token=([^;]+)/);
-      if (match) token = decodeURIComponent(match[1]);
-    }
+    const token = extractBearerOrCookieToken(req) || undefined;
 
-    const result = await this.service.logout(token);
-    res.clearCookie('lpf_auth_token', { path: '/' });
-    this.ok(res, result);
+    // Always clear HttpOnly cookie with identical attributes as login, even if DB revocation fails/is slow.
+    res.clearCookie('lpf_auth_token', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+
+    try {
+      const result = await this.service.logout(token);
+      this.ok(res, result);
+    } catch {
+      this.ok(res, { message: 'Logged out successfully.' });
+    }
   });
 
   public me = this.handle(async (req: Request, res: Response): Promise<void> => {

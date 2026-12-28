@@ -6,6 +6,10 @@ import {
   NotFoundError,
 } from '../../core/AppError';
 import { DomainNotificationPort, UploadedMultipartFile } from '../../core/ports';
+import {
+  isSafeBucketOrAllowlistedHttpsUrl,
+  isSafeRelativeUploadPath,
+} from '../../core/validationSchemas';
 import { storageService } from '../../services/storage.service';
 import { StudentAssignmentsRepository } from './studentAssignments.repository';
 
@@ -108,9 +112,14 @@ export class StudentAssignmentsService {
   private async assertStudentEnrolled(
     studentId: string,
     subjectId: string,
-    errorMessage: string
+    errorMessage: string,
+    academicYearId?: string
   ): Promise<void> {
-    const enrolled = await this.repository.isStudentEnrolledInSubject(studentId, subjectId);
+    const enrolled = await this.repository.isStudentEnrolledInSubject(
+      studentId,
+      subjectId,
+      academicYearId
+    );
     if (!enrolled) {
       throw new ForbiddenError(errorMessage);
     }
@@ -133,9 +142,9 @@ export class StudentAssignmentsService {
     }
   }
 
-  async listAssignments(studentId: string) {
+  async listAssignments(studentId: string, academicYearId?: string) {
     const groupIds = studentId
-      ? await this.repository.findStudentActiveGroupIds(studentId)
+      ? await this.repository.findStudentActiveGroupIds(studentId, academicYearId)
       : [];
     if (groupIds.length === 0) {
       return {
@@ -145,7 +154,8 @@ export class StudentAssignmentsService {
     }
     const rows = (await this.repository.listPublishedAssignments(
       studentId,
-      groupIds
+      groupIds,
+      academicYearId
     )) as PublishedAssignmentRow[];
     const now = new Date();
 
@@ -445,16 +455,33 @@ export class StudentAssignmentsService {
     });
 
     const rawUrl = String(body.fileUrl || '').trim();
-    const isSafeUrl =
-      !rawUrl ||
-      rawUrl.startsWith('https://') ||
-      rawUrl.startsWith('http://') ||
-      rawUrl.startsWith('/uploads/');
-    if (rawUrl && !isSafeUrl) {
+    const rawBase64 = String(body.base64Data || '').trim();
+    const hasBinary = Boolean((uploadedFile?.buffer && uploadedFile.buffer.length > 0) || rawBase64);
+
+    if (rawUrl && !isSafeBucketOrAllowlistedHttpsUrl(rawUrl, 'coursework')) {
       throw new BadRequestError(
-        'Insecure file URL provided. Only HTTP(S) or local upload paths are permitted.',
+        'Insecure or unapproved file URL provided. Upload the file directly or use an approved HTTPS storage URL.',
         'INVALID_FILE_URL'
       );
+    }
+
+    if (!hasBinary) {
+      if (!rawUrl) {
+        throw new BadRequestError(
+          'Coursework file content is required for submission.',
+          'FILE_PAYLOAD_REQUIRED'
+        );
+      }
+      if (isSafeRelativeUploadPath(rawUrl, 'coursework')) {
+        const refName = decodeURIComponent(rawUrl.slice('/uploads/coursework/'.length));
+        const exists = await storageService.fileExists('coursework', refName);
+        if (!exists) {
+          throw new BadRequestError(
+            'Referenced coursework file does not exist in storage. Please upload the file content.',
+            'FILE_NOT_FOUND'
+          );
+        }
+      }
     }
 
     const cleanFileName = safeFileName;
@@ -471,32 +498,46 @@ export class StudentAssignmentsService {
     };
     const resolvedMimeType =
       uploadedFile?.mimeType || mimeByExt[ext] || 'application/octet-stream';
-    let safeUrl = isSafeUrl && rawUrl ? rawUrl : `/uploads/coursework/${cleanFileName}`;
+    const objectFileName = `${generateId('obj')}_${cleanFileName}`;
+    let safeUrl = rawUrl || `/uploads/coursework/${objectFileName}`;
+    let writtenFileName: string | null = null;
 
-    const rawBase64 = String(body.base64Data || '').trim();
-    if (uploadedFile?.buffer && uploadedFile.buffer.length > 0) {
-      const saved = await storageService.saveBufferFile(
-        'coursework',
+    let subId: string;
+    let attemptNum: number;
+    try {
+      if (uploadedFile?.buffer && uploadedFile.buffer.length > 0) {
+        const saved = await storageService.saveBufferFile(
+          'coursework',
+          objectFileName,
+          uploadedFile.buffer,
+          uploadedFile.mimeType
+        );
+        writtenFileName = saved.fileName;
+        safeUrl = saved.publicUrl;
+      } else if (rawBase64) {
+        const saved = await storageService.saveBase64File('coursework', objectFileName, rawBase64);
+        writtenFileName = saved.fileName;
+        safeUrl = saved.publicUrl;
+      }
+
+      const persisted = await this.repository.persistEssaySubmissionTransaction({
+        realAsgId: assignment.id,
+        rawId,
+        studentId,
         cleanFileName,
-        uploadedFile.buffer,
-        uploadedFile.mimeType
-      );
-      safeUrl = isSafeUrl && rawUrl ? rawUrl : saved.publicUrl;
-    } else if (rawBase64) {
-      const saved = await storageService.saveBase64File('coursework', cleanFileName, rawBase64);
-      safeUrl = isSafeUrl && rawUrl ? rawUrl : saved.publicUrl;
+        safeUrl,
+        safeSize,
+        mimeType: resolvedMimeType,
+        noteText: String(body.noteText || '').slice(0, 1000),
+      });
+      subId = persisted.subId;
+      attemptNum = persisted.attemptNum;
+    } catch (err) {
+      if (writtenFileName) {
+        await storageService.deleteFile('coursework', writtenFileName).catch(() => {});
+      }
+      throw err;
     }
-
-    const { subId, attemptNum } = await this.repository.persistEssaySubmissionTransaction({
-      realAsgId: assignment.id,
-      rawId,
-      studentId,
-      cleanFileName,
-      safeUrl,
-      safeSize,
-      mimeType: resolvedMimeType,
-      noteText: String(body.noteText || '').slice(0, 1000),
-    });
 
     void this.notifier?.notifySubmissionReceived({
       studentId,
@@ -558,12 +599,16 @@ export class StudentAssignmentsService {
     }
 
     const { row, mcqRows } = data;
-    await this.assertStudentAccessToAssignment(
-      studentId,
-      row.subject_id,
-      row.academic_group_id,
-      'You do not have access to this assignment result.'
-    );
+    // Allow read-only access to historical results for assignments the student actually submitted
+    // even after a mid-year class transfer or subject withdrawal.
+    if (!row.submission_id) {
+      await this.assertStudentAccessToAssignment(
+        studentId,
+        row.subject_id,
+        row.academic_group_id,
+        'You do not have access to this assignment result.'
+      );
+    }
     const percentage = row.final_percentage !== null ? parseFloat(row.final_percentage) : 0;
     const tier = getDiagnosticTier(percentage, 'long');
 
@@ -612,11 +657,12 @@ export class StudentAssignmentsService {
     };
   }
 
-  async getSubjectWeeks(subjectId: string, studentId: string) {
+  async getSubjectWeeks(subjectId: string, studentId: string, academicYearId?: string) {
     await this.assertStudentEnrolled(
       studentId,
       subjectId,
-      'You are not enrolled in this subject and cannot access its syllabus weeks.'
+      'You are not enrolled in this subject and cannot access its syllabus weeks.',
+      academicYearId
     );
 
     const weeks = (await this.repository.findSubjectWeeks(subjectId)) as SubjectWeekRow[];
@@ -632,17 +678,24 @@ export class StudentAssignmentsService {
     };
   }
 
-  async getSubjectMaterials(subjectId: string, studentId: string, weekFilter: number | null) {
+  async getSubjectMaterials(
+    subjectId: string,
+    studentId: string,
+    weekFilter: number | null,
+    academicYearId?: string
+  ) {
     await this.assertStudentEnrolled(
       studentId,
       subjectId,
-      'You are not enrolled in this subject and cannot access its learning materials.'
+      'You are not enrolled in this subject and cannot access its learning materials.',
+      academicYearId
     );
 
     const data = await this.repository.fetchSubjectMaterialsData(
       subjectId,
       studentId,
-      weekFilter
+      weekFilter,
+      academicYearId
     );
     if (!data) {
       throw new NotFoundError('Subject not found.');

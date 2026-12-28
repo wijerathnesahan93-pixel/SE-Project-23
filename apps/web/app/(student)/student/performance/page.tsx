@@ -12,6 +12,7 @@ import {
 } from '@/components/academic/CambridgeResultsSection';
 import { fetchAPI } from '@/lib/api';
 import { AuthUser, getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 interface TopicEvidence {
   topicId: string;
@@ -81,6 +82,8 @@ export default function StudentPerformancePage() {
   const [currentTerm, setCurrentTerm] = useState<AcademicTermInfo | null>(null);
   const [cambridgeResults, setCambridgeResults] = useState<CambridgeQualificationResultItem[]>([]);
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
+
   useEffect(() => {
     let isMounted = true;
 
@@ -100,7 +103,8 @@ export default function StudentPerformancePage() {
     }
 
     // Fetch real performance data
-    fetchAPI<StudentPerformanceResponse>('/student/performance')
+    const qs = yearQueryParam ? `?${yearQueryParam}` : '';
+    fetchAPI<StudentPerformanceResponse>(`/student/performance${qs}`)
       .then((res) => {
         if (isMounted && res?.success && res?.data) {
           if (Array.isArray(res.data.topicEvidence)) {
@@ -130,7 +134,7 @@ export default function StudentPerformancePage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [yearQueryParam, selectedYearId]);
 
   const displayedTopics = useMemo(() => {
     let list = topicEvidence;

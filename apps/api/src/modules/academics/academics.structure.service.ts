@@ -243,6 +243,27 @@ export class AcademicsStructureService {
     return { message: 'Active academic year updated successfully.' };
   }
 
+  async deleteAcademicYear(id: string) {
+    const result = await this.repository.deleteAcademicYear(id);
+    if (result === 'NOT_FOUND') {
+      throw new NotFoundError('Academic year not found.');
+    }
+    if (result === 'ACTIVE') {
+      throw new ConflictError(
+        'Cannot delete the currently active academic year. Activate another year first.',
+        'CANNOT_DELETE_ACTIVE_YEAR'
+      );
+    }
+    if (result === 'IN_USE') {
+      throw new ConflictError(
+        'Cannot delete this academic year because it contains terms, classes, enrollments, marks, reports, or promotions.',
+        'YEAR_HAS_ACADEMIC_RECORDS'
+      );
+    }
+    clearCurrentTermCache();
+    return { message: 'Academic year deleted successfully.' };
+  }
+
   async createTermForYear(academicYearId: string, body: Record<string, any>) {
     const { name, startDate, endDate, cycleCode, dateNote } = body;
     if (!name || !startDate || !endDate) {
@@ -291,6 +312,80 @@ export class AcademicsStructureService {
     await this.repository.activateAcademicTerm(id);
     clearCurrentTermCache();
     return { message: 'Active academic term session updated successfully.' };
+  }
+
+  async deleteAcademicTerm(id: string) {
+    const result = await this.repository.deleteAcademicTerm(id);
+    if (result === 'NOT_FOUND') {
+      throw new NotFoundError('Academic term not found.');
+    }
+    if (result === 'IN_USE') {
+      throw new ConflictError(
+        'Cannot delete this term because it has existing assignments, examination marks, or term reports.',
+        'TERM_HAS_ACADEMIC_RECORDS'
+      );
+    }
+    clearCurrentTermCache();
+    return { message: 'Academic term deleted successfully.' };
+  }
+
+  async listPromotions(filters: {
+    fromYearId?: string;
+    toYearId?: string;
+    studentId?: string;
+  }) {
+    const promotions = await this.repository.listPromotions(filters);
+    return { promotions };
+  }
+
+  async promoteStudents(adminId: string, body: Record<string, any>) {
+    const { fromAcademicYearId, toAcademicYearId, fromGroupId, toGroupId, decisions } = body;
+
+    if (!fromAcademicYearId || !toAcademicYearId || !fromGroupId) {
+      throw new BadRequestError(
+        'Source academic year, target academic year, and source class are required.'
+      );
+    }
+    if (fromAcademicYearId === toAcademicYearId) {
+      throw new BadRequestError(
+        'Target academic year must be different from the source academic year.'
+      );
+    }
+    if (!Array.isArray(decisions) || decisions.length === 0) {
+      throw new BadRequestError('At least one student promotion decision is required.');
+    }
+
+    const [fromYear, toYear] = await Promise.all([
+      this.repository.findAcademicYearById(fromAcademicYearId),
+      this.repository.findAcademicYearById(toAcademicYearId),
+    ]);
+    if (!fromYear || !toYear) {
+      throw new NotFoundError('Source or target academic year not found.');
+    }
+
+    for (const d of decisions) {
+      const targetGroup = d.toGroupId || toGroupId;
+      if (d.outcome !== 'GRADUATED' && !targetGroup) {
+        throw new BadRequestError(
+          `Target class is required for student ${d.studentId} with outcome '${d.outcome}'.`
+        );
+      }
+    }
+
+    const processed = await this.repository.promoteStudentsBatchTransaction({
+      fromAcademicYearId,
+      toAcademicYearId,
+      fromGroupId,
+      defaultToGroupId: toGroupId || null,
+      adminId,
+      decisions,
+    });
+
+    return {
+      message: `Successfully processed promotion for ${processed.length} student(s). Historical records preserved.`,
+      processedCount: processed.length,
+      results: processed,
+    };
   }
 }
 
