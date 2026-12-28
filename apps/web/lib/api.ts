@@ -214,17 +214,25 @@ export async function fetchAPI<T>(
           console.warn('[auth] Failed to clear session keys on 401:', err);
         }
         invalidateApiCache();
-        if (!isRedirectingOn401 && !window.location.pathname.startsWith('/login')) {
+        if (
+          !isRedirectingOn401 &&
+          window.location.pathname !== '/' &&
+          !window.location.pathname.startsWith('/login')
+        ) {
           isRedirectingOn401 = true;
           const baseUrl = getApiBaseUrl();
-          void fetch(`${baseUrl}/auth/logout`, {
-            method: 'POST',
-            credentials: 'include',
-          })
-            .catch(() => {})
-            .finally(() => {
-              window.location.replace('/login');
-            });
+          void Promise.allSettled([
+            fetch(`${baseUrl}/auth/logout`, {
+              method: 'POST',
+              credentials: 'include',
+            }),
+            fetch('/api/auth/logout', {
+              method: 'POST',
+              credentials: 'include',
+            }),
+          ]).finally(() => {
+            window.location.replace('/login');
+          });
         }
       }
 

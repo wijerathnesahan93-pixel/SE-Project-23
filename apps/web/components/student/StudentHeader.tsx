@@ -1,13 +1,14 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, ChevronDown, Menu, Calendar, History } from 'lucide-react';
+import { Search, ChevronDown, Menu, Calendar, History, LogOut } from 'lucide-react';
 import { StudentProfile } from './types';
 import { useStudentLayout } from './StudentLayoutContext';
 import { useAcademicTerm } from '@/context/AcademicTermContext';
 import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 import { NotificationBell } from '@/components/shared/NotificationBell';
+import { performLogout } from '@/lib/auth';
 
 interface StudentHeaderProps {
   student?: StudentProfile;
@@ -42,6 +43,23 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
   const handleToggle = onToggleMobileMenu || toggleMobileOpen;
   const academicTerm = useAcademicTerm();
   const { years, selectedYearId, setSelectedYearId, isReadOnlyArchive } = useStudentAcademicYear();
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleLogout = () => {
+    setUserMenuOpen(false);
+    void performLogout('/login');
+  };
 
   return (
     <header className="h-[72px] bg-white/95 backdrop-blur-md border-b border-[#EAE7F0] px-6 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30 select-none shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
@@ -137,17 +155,48 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
         {/* Notifications Popover */}
         <NotificationBell />
 
-        {/* User Mini Identity */}
-        <div className="flex items-center gap-2.5 pl-2 border-l border-gray-200">
-          <div className="w-8 h-8 rounded-full bg-[#7655C9] text-white flex items-center justify-center text-xs font-bold shrink-0">
-            {student.initials}
-          </div>
-          <div className="hidden sm:flex flex-col text-left">
-            <span className="text-xs font-bold text-[#1F2937] leading-none">
-              {student.fullName}
-            </span>
-          </div>
-          <ChevronDown size={14} className="text-gray-400 hidden sm:block" />
+        {/* User Mini Identity & Dropdown */}
+        <div className="relative pl-2 border-l border-gray-200" ref={userMenuRef}>
+          <button
+            type="button"
+            onClick={() => setUserMenuOpen((prev) => !prev)}
+            className="flex items-center gap-2.5 p-1 rounded-xl hover:bg-gray-50 transition-colors cursor-pointer"
+            aria-label="Account menu"
+            aria-expanded={userMenuOpen}
+          >
+            <div className="w-8 h-8 rounded-full bg-[#7655C9] text-white flex items-center justify-center text-xs font-bold shrink-0">
+              {student.initials}
+            </div>
+            <div className="hidden sm:flex flex-col text-left">
+              <span className="text-xs font-bold text-[#1F2937] leading-none">
+                {student.fullName}
+              </span>
+            </div>
+            <ChevronDown
+              size={14}
+              className={`text-gray-400 hidden sm:block transition-transform ${userMenuOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {userMenuOpen && (
+            <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl border border-[#EAE7F0] shadow-xl p-2 z-50">
+              <div className="px-3 py-2 border-b border-gray-100 mb-1">
+                <p className="text-xs font-bold text-[#1F2937] truncate">{student.fullName}</p>
+                <p className="text-[11px] text-gray-400 truncate">{student.email}</p>
+                <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#F4F0FF] text-[#7655C9] text-[9px] font-bold">
+                  Student · {student.studentCode}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+              >
+                <LogOut size={14} />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>
