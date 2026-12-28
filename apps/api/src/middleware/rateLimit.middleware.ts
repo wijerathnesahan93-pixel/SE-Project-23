@@ -10,6 +10,16 @@ interface RateLimitRecord {
   resetTime: number;
 }
 
+const ATOMIC_INCR_WITH_TTL_LUA = `
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('PTTL', KEYS[1])
+if count == 1 or ttl < 0 then
+  redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[1]))
+  ttl = tonumber(ARGV[1])
+end
+return {count, ttl}
+`;
+
 /**
  * Bounded in-memory fixed-window rate-limit store for local dev & single-node runtime.
  */
@@ -129,26 +139,20 @@ export class RedisTcpRateLimitStore implements RateLimitStorePort {
     }
 
     try {
-      const results = await this.client.multi().incr(key).pttl(key).exec();
-      if (!results || results.length < 2) {
+      const raw = await this.client.eval(ATOMIC_INCR_WITH_TTL_LUA, 1, key, windowMs);
+      if (!Array.isArray(raw) || raw.length < 2) {
         return this.fallback.consume(key, maxRequests, windowMs);
       }
 
-      const [incrErr, countRaw] = results[0];
-      const [, ttlRaw] = results[1];
-      if (incrErr || typeof countRaw !== 'number') {
+      const count = Number(raw[0]);
+      const ttlMs = Number(raw[1]);
+      if (!Number.isFinite(count) || !Number.isFinite(ttlMs)) {
         return this.fallback.consume(key, maxRequests, windowMs);
-      }
-
-      let ttlMs = typeof ttlRaw === 'number' ? ttlRaw : -1;
-      if (countRaw === 1 || ttlMs < 0) {
-        await this.client.pexpire(key, windowMs);
-        ttlMs = windowMs;
       }
 
       return {
-        allowed: countRaw <= maxRequests,
-        count: countRaw,
+        allowed: count <= maxRequests,
+        count,
         retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
       };
     } catch {
@@ -181,7 +185,7 @@ export class RedisRestRateLimitStore implements RateLimitStorePort {
 
   private async runPipeline(
     commands: Array<Array<string | number>>
-  ): Promise<Array<{ result?: unknown }> | null> {
+  ): Promise<Array<{ result?: unknown; error?: string }> | null> {
     try {
       const res = await fetch(`${this.url}/pipeline`, {
         method: 'POST',
@@ -192,7 +196,7 @@ export class RedisRestRateLimitStore implements RateLimitStorePort {
         body: JSON.stringify(commands),
       });
       if (!res.ok) return null;
-      return (await res.json()) as Array<{ result?: unknown }>;
+      return (await res.json()) as Array<{ result?: unknown; error?: string }>;
     } catch {
       return null;
     }
@@ -203,18 +207,50 @@ export class RedisRestRateLimitStore implements RateLimitStorePort {
     maxRequests: number,
     windowMs: number
   ): Promise<RateLimitDecision> {
+    const evalRes = await this.runPipeline([
+      ['EVAL', ATOMIC_INCR_WITH_TTL_LUA, 1, key, windowMs],
+    ]);
+    if (!evalRes || !Array.isArray(evalRes)) {
+      return this.fallback.consume(key, maxRequests, windowMs);
+    }
+
+    if (!evalRes[0]?.error && Array.isArray(evalRes[0]?.result) && evalRes[0].result.length >= 2) {
+      const count = Number(evalRes[0].result[0]);
+      const ttlMs = Number(evalRes[0].result[1]);
+      if (Number.isFinite(count) && Number.isFinite(ttlMs)) {
+        return {
+          allowed: count <= maxRequests,
+          count,
+          retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
+        };
+      }
+    }
+
+    // Fallback when a restricted Redis REST proxy disables EVAL: check pipeline errors
+    // and delete the key if PEXPIRE fails repeatedly so counters cannot become immortal.
     const res = await this.runPipeline([
       ['INCR', key],
       ['PTTL', key],
     ]);
-    if (!res || !Array.isArray(res) || typeof res[0]?.result !== 'number') {
+    if (!res || !Array.isArray(res) || res[0]?.error || typeof res[0]?.result !== 'number') {
       return this.fallback.consume(key, maxRequests, windowMs);
     }
 
     const count = Number(res[0].result);
     let ttlMs = Number(res[1]?.result ?? -1);
     if (count === 1 || ttlMs < 0) {
-      await this.runPipeline([['PEXPIRE', key, windowMs]]);
+      let expireOk = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const expRes = await this.runPipeline([['PEXPIRE', key, windowMs]]);
+        if (expRes && !expRes[0]?.error && Number(expRes[0]?.result) === 1) {
+          expireOk = true;
+          break;
+        }
+      }
+      if (!expireOk) {
+        await this.runPipeline([['DEL', key]]);
+        return this.fallback.consume(key, maxRequests, windowMs);
+      }
       ttlMs = windowMs;
     }
 
@@ -272,7 +308,7 @@ export function resolveAuthenticatedRateLimitUserId(req: Request): string | null
   if (!token || !jwtSecret) return null;
 
   try {
-    const decoded = jwt.verify(token, jwtSecret) as { id?: unknown };
+    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }) as { id?: unknown };
     return typeof decoded?.id === 'string' && decoded.id ? decoded.id : null;
   } catch {
     return null;
@@ -337,12 +373,27 @@ export async function loginRateLimiter(
       `Too many authentication attempts. Please try again in ${Math.ceil(sec / 60)} minutes.`;
 
     const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const accountGlobalMax = parseLimitEnv('LOGIN_ACCOUNT_GLOBAL_MAX_ATTEMPTS', 40);
     if (
       rawEmail &&
       !(await enforceSingleLimit(
         res,
         `rl:login:acct:${rawEmail}:${ip}`,
         accountMax,
+        windowMs,
+        'RATE_LIMIT_EXCEEDED',
+        buildMsg
+      ))
+    ) {
+      return;
+    }
+
+    if (
+      rawEmail &&
+      !(await enforceSingleLimit(
+        res,
+        `rl:login:acct_global:${rawEmail}`,
+        accountGlobalMax,
         windowMs,
         'RATE_LIMIT_EXCEEDED',
         buildMsg

@@ -63,6 +63,7 @@ export function invalidateSessionCache(token?: string) {
       userSessionHashes.get(cached.userId)?.delete(tokenHash);
     }
     sessionCache.del(`${SESSION_KEY_PREFIX}${tokenHash}`);
+    void sessionCache.delAsync?.(`${SESSION_KEY_PREFIX}${tokenHash}`);
   } else {
     sessionCache.invalidatePrefix(SESSION_KEY_PREFIX);
     userSessionHashes.clear();
@@ -75,6 +76,7 @@ export function invalidateUserSessionsCache(userId: string) {
   if (hashes) {
     for (const tokenHash of hashes) {
       sessionCache.del(`${SESSION_KEY_PREFIX}${tokenHash}`);
+      void sessionCache.delAsync?.(`${SESSION_KEY_PREFIX}${tokenHash}`);
     }
     userSessionHashes.delete(userId);
   }
@@ -111,7 +113,7 @@ export async function requireAuth(
   }
 
   try {
-    const decoded = jwt.verify(token, jwtSecret) as AuthenticatedUser;
+    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }) as AuthenticatedUser;
 
     // Fast cache check (L1 memory / L2 Redis REST if configured) before PostgreSQL query
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');

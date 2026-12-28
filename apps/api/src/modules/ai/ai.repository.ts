@@ -83,6 +83,7 @@ export class AiRepository {
         WHERE sub.student_id = $1
           AND sub.status = 'IN_PROGRESS'
           AND a.assignment_type = 'MCQ'
+          AND (a.deadline IS NULL OR a.deadline > NOW())
         LIMIT 1
       `,
       [studentId]

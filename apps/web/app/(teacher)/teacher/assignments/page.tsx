@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   ExternalLink,
 } from 'lucide-react';
+import { getLocalDateString } from '@lpf/shared';
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
@@ -199,10 +200,10 @@ function TeacherAssignmentsContent() {
     setEditInstructions(asg.instructions || '');
     try {
       const d = new Date(asg.deadline);
-      setEditDeadlineDate(d.toISOString().split('T')[0]);
+      setEditDeadlineDate(getLocalDateString(d));
       setEditDeadlineTime(d.toTimeString().slice(0, 5));
     } catch {
-      setEditDeadlineDate(new Date().toISOString().split('T')[0]);
+      setEditDeadlineDate(getLocalDateString());
       setEditDeadlineTime('17:00');
     }
     setEditMaxMark(String(asg.maxMark || (asg.assignmentType === 'MCQ' ? 20 : 100)));

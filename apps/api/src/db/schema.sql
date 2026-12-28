@@ -485,14 +485,14 @@ CREATE TABLE IF NOT EXISTS term_reports (
 );
 
 -- ------------------------------------------------------------------------------
--- 7. Attendance & External RFID Ingestion
+-- 7. Attendance & Digital QR Code Tracking (US-075: replaces legacy RFID)
 -- ------------------------------------------------------------------------------
 
--- Attendance Student Mappings (US-075: Maps RFID Card UID to LPF Student ID)
+-- Attendance Student Mappings (US-075: Maps Student Digital ID QR token to LPF Student ID)
 CREATE TABLE IF NOT EXISTS attendance_student_mappings (
     id VARCHAR(36) PRIMARY KEY,
     student_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider VARCHAR(100) NOT NULL DEFAULT 'COMMERCIAL_RFID',
+    provider VARCHAR(100) NOT NULL DEFAULT 'DIGITAL_QR',
     external_student_id VARCHAR(100),
     rfid_card_uid VARCHAR(100) NOT NULL UNIQUE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -515,7 +515,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     CONSTRAINT uq_student_date UNIQUE (student_id, date)
 );
 
--- Attendance Integration Logs (US-075: Webhook retry, event audit & failure logging)
+-- Attendance Integration Logs (US-075: Attendance event audit & failure logging)
 CREATE TABLE IF NOT EXISTS attendance_integration_logs (
     id VARCHAR(36) PRIMARY KEY,
     provider VARCHAR(100) NOT NULL,

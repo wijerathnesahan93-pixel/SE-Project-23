@@ -133,13 +133,14 @@ export class TeacherMarksController extends BaseController {
   );
 
   public listExaminations = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const teacherId = await resolveTeacherId(req);
     const { academicYearId, academicTermId, academicGroupId } = req.query as Record<
       string,
       string | undefined
     >;
     this.ok(
       res,
-      await this.service.listExaminations({
+      await this.service.listExaminations(teacherId, req.user?.role, {
         academicYearId,
         academicTermId,
         academicGroupId,

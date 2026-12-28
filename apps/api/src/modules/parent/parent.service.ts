@@ -316,6 +316,9 @@ export class ParentService {
 
     const data = await this.repository.fetchChildDashboardData(studentId);
     const sUser = data.student;
+    if (!sUser) {
+      throw new NotFoundError('Student profile not found.');
+    }
     const childProfile = {
       id: sUser.id,
       firstName: sUser.first_name,

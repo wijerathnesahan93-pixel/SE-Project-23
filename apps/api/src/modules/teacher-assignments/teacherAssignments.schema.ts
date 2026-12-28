@@ -1,11 +1,20 @@
 import { z } from 'zod';
+import {
+  safeMcqImageUrlSchema,
+  safeUploadOrHttpsUrlSchema,
+} from '../../core/validationSchemas';
 
-const questionPaperFileSchema = z.object({
-  fileName: z.string('File name is required.').trim().min(1, 'File name is required.'),
-  fileUrl: z.string().trim().optional(),
-  fileSizeBytes: z.coerce.number().nonnegative().optional(),
-  base64Data: z.string().optional(),
-});
+const questionPaperFileSchema = z
+  .object({
+    fileName: z.string('File name is required.').trim().min(1, 'File name is required.'),
+    fileUrl: safeUploadOrHttpsUrlSchema.optional(),
+    fileSizeBytes: z.coerce.number().nonnegative().optional(),
+    base64Data: z.string().optional(),
+  })
+  .refine(
+    (data) => Boolean(data.fileUrl || (data.base64Data && data.base64Data.trim().length > 0)),
+    'Question paper must include either file content or a valid file URL.'
+  );
 
 const mcqQuestionInputSchema = z.object({
   id: z.string().trim().optional(),
@@ -18,7 +27,7 @@ const mcqQuestionInputSchema = z.object({
   optionD: z.string(),
   correctOption: z.enum(['A', 'B', 'C', 'D', 'a', 'b', 'c', 'd']),
   allocatedMarks: z.coerce.number().positive().optional(),
-  imageUrl: z.string().trim().nullable().optional(),
+  imageUrl: safeMcqImageUrlSchema.nullable().optional(),
   solutionRationale: z.string().nullable().optional(),
   explanation: z.string().nullable().optional(),
   sortOrder: z.number().int().positive().optional(),

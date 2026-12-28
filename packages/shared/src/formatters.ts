@@ -43,3 +43,40 @@ export function buildCsvContent(
   const dataLines = rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(','));
   return [headerLine, ...dataLines].join('\r\n');
 }
+
+export function isSafeHttpOrUploadUrl(raw?: string | null): boolean {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/uploads/')) {
+    return !trimmed.includes('..') && !trimmed.includes('\\') && !trimmed.includes('\0');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export const DEFAULT_INSTITUTE_TIMEZONE = 'Asia/Colombo';
+
+/**
+ * Formats a Date/timestamp as YYYY-MM-DD in the academy's local timezone (Asia/Colombo, UTC+05:30)
+ * to avoid UTC midnight drift between 00:00 and 05:29 local time.
+ */
+export function getLocalDateString(
+  input: Date | number | string = new Date(),
+  timeZone: string = DEFAULT_INSTITUTE_TIMEZONE
+): string {
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) {
+    return getLocalDateString(new Date(), timeZone);
+  }
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(date);
+}

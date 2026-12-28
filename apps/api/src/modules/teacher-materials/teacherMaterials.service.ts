@@ -5,6 +5,10 @@ import {
   ForbiddenError,
   NotFoundError,
 } from '../../core/AppError';
+import {
+  isSafeBucketOrAllowlistedHttpsUrl,
+  isSafeRelativeUploadPath,
+} from '../../core/validationSchemas';
 import { storageService } from '../../services/storage.service';
 import type { UploadedMultipartFile } from '../../core/ports';
 import { generateId } from '../../lib/id';
@@ -28,12 +32,17 @@ export class TeacherMaterialsService {
     teacherId: string,
     requesterRole: string | undefined,
     subjectId: string,
-    errorMessage: string
+    errorMessage: string,
+    academicGroupId?: string | null
   ): Promise<void> {
     if (requesterRole === USER_ROLES.ADMIN) {
       return;
     }
-    const isAssigned = await this.repository.isTeacherAssignedToSubject(teacherId, subjectId);
+    const isAssigned = await this.repository.isTeacherAssignedToSubject(
+      teacherId,
+      subjectId,
+      academicGroupId || undefined
+    );
     if (!isAssigned) {
       throw new ForbiddenError(errorMessage);
     }
@@ -118,6 +127,11 @@ export class TeacherMaterialsService {
 
       const cleanSubjectId = subjectId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const safeFileName = `${generateId(`subject_${cleanSubjectId}`)}.${ext}`;
+      storageService.validateUploadFile({
+        bucket: 'subjects',
+        fileName: safeFileName,
+        base64Data: body.imageBase64,
+      });
       const saved = await storageService.saveBase64File(
         'subjects',
         safeFileName,
@@ -129,7 +143,20 @@ export class TeacherMaterialsService {
       typeof body.coverImageUrl === 'string' &&
       body.coverImageUrl.trim()
     ) {
-      resolvedCoverUrl = body.coverImageUrl.trim();
+      const rawCover = body.coverImageUrl.trim();
+      const safeCover =
+        !rawCover.includes('..') &&
+        !rawCover.includes('\\') &&
+        (rawCover.startsWith('https://') ||
+          rawCover.startsWith('http://') ||
+          rawCover.startsWith('/uploads/subjects/'));
+      if (!safeCover) {
+        throw new BadRequestError(
+          'Insecure cover image URL. Only HTTP(S) or /uploads/subjects/ paths are permitted.',
+          'INVALID_COVER_URL'
+        );
+      }
+      resolvedCoverUrl = rawCover;
     } else {
       throw new BadRequestError('Either imageBase64 or coverImageUrl is required.');
     }
@@ -290,7 +317,7 @@ export class TeacherMaterialsService {
       const rawBase64 = String(file.base64Data || '').trim();
       const matchedMultipart =
         uploadedFiles.find((u) => u.fileName === file.fileName) || uploadedFiles[idx];
-      const { fileName, sizeBytes: fileSizeBytes } = storageService.validateUploadFile({
+      const { fileName, sizeBytes: fileSizeBytes, decodedBuffer } = storageService.validateUploadFile({
         bucket: 'materials',
         fileName: String(file.fileName || matchedMultipart?.fileName || 'Document.pdf'),
         reportedSizeBytes: matchedMultipart?.sizeBytes || Number(file.fileSizeBytes) || 1048576,
@@ -301,60 +328,124 @@ export class TeacherMaterialsService {
         file.mimeType || matchedMultipart?.mimeType || 'application/pdf'
       ).replace(/[^a-zA-Z0-9\/\-+.]/g, '');
       const rawUrl = String(file.fileUrl || '').trim();
-      return { fileId, fileName, fileSizeBytes, mimeType, rawBase64, matchedMultipart, rawUrl };
+      const hasBinary = Boolean(
+        (matchedMultipart?.buffer && matchedMultipart.buffer.length > 0) || rawBase64
+      );
+      if (rawUrl && !isSafeBucketOrAllowlistedHttpsUrl(rawUrl, 'materials')) {
+        throw new BadRequestError(
+          'Insecure or unapproved material URL provided. Upload the file directly or use an approved HTTPS storage URL.',
+          'INVALID_FILE_URL'
+        );
+      }
+      if (!hasBinary && !rawUrl) {
+        throw new BadRequestError(
+          'Material file content is required for each uploaded file.',
+          'FILE_PAYLOAD_REQUIRED'
+        );
+      }
+      return {
+        fileId,
+        fileName,
+        fileSizeBytes,
+        mimeType,
+        rawBase64,
+        decodedBuffer,
+        matchedMultipart,
+        rawUrl,
+        hasBinary,
+      };
     });
 
     for (const item of validatedEntries) {
-      const { fileId, fileName, fileSizeBytes, mimeType, rawBase64, matchedMultipart, rawUrl } =
-        item;
-      const isSafe =
-        !rawUrl ||
-        rawUrl.startsWith('https://') ||
-        rawUrl.startsWith('http://') ||
-        rawUrl.startsWith('/uploads/');
-      let fileUrl = isSafe && rawUrl ? rawUrl : `/uploads/materials/${fileName}`;
-      let storageKey = `materials/${fileName}`;
-
-      if (matchedMultipart?.buffer && matchedMultipart.buffer.length > 0) {
-        const stored = await storageService.saveBufferFile(
-          'materials',
-          fileName,
-          matchedMultipart.buffer,
-          mimeType
-        );
-        storageKey = stored.storageKey;
-        if (!rawUrl || !isSafe) {
-          fileUrl = stored.publicUrl;
-        }
-      } else if (rawBase64) {
-        const stored = await storageService.saveBase64File('materials', fileName, rawBase64);
-        storageKey = stored.storageKey;
-        if (!rawUrl || !isSafe) {
-          fileUrl = stored.publicUrl;
+      if (!item.hasBinary && isSafeRelativeUploadPath(item.rawUrl, 'materials')) {
+        const refName = decodeURIComponent(item.rawUrl.slice('/uploads/materials/'.length));
+        const exists = await storageService.fileExists('materials', refName);
+        if (!exists) {
+          throw new BadRequestError(
+            'Referenced material file does not exist in storage. Please upload the file content.',
+            'FILE_NOT_FOUND'
+          );
         }
       }
-
-      filesToInsert.push({
-        id: fileId,
-        fileName,
-        fileUrl,
-        fileSizeBytes,
-        mimeType,
-        storageKey,
-      });
     }
 
-    const { topicId, subtopicId } = await this.repository.createMaterialTransaction({
-      materialId,
-      subjectId,
-      academicGroupId: academicGroupId || null,
-      topicName: cleanTopicName,
-      subtopicName: cleanSubtopicName,
-      title: cleanTitle,
-      description: cleanDesc,
-      teacherId,
-      filesToInsert,
-    });
+    const writtenFileNames: string[] = [];
+    let topicId: string;
+    let subtopicId: string;
+    try {
+      for (const item of validatedEntries) {
+        const {
+          fileId,
+          fileName,
+          fileSizeBytes,
+          mimeType,
+          rawBase64,
+          decodedBuffer,
+          matchedMultipart,
+          rawUrl,
+        } = item;
+        const objectFileName = `${fileId}_${fileName}`;
+        let fileUrl = rawUrl || `/uploads/materials/${objectFileName}`;
+        let storageKey = `materials/${objectFileName}`;
+
+        if (matchedMultipart?.buffer && matchedMultipart.buffer.length > 0) {
+          const stored = await storageService.saveBufferFile(
+            'materials',
+            objectFileName,
+            matchedMultipart.buffer,
+            mimeType
+          );
+          writtenFileNames.push(stored.fileName);
+          storageKey = stored.storageKey;
+          fileUrl = stored.publicUrl;
+        } else if (decodedBuffer && decodedBuffer.length > 0) {
+          const stored = await storageService.saveBufferFile(
+            'materials',
+            objectFileName,
+            decodedBuffer,
+            mimeType
+          );
+          writtenFileNames.push(stored.fileName);
+          storageKey = stored.storageKey;
+          fileUrl = stored.publicUrl;
+        } else if (rawBase64) {
+          const stored = await storageService.saveBase64File('materials', objectFileName, rawBase64);
+          writtenFileNames.push(stored.fileName);
+          storageKey = stored.storageKey;
+          fileUrl = stored.publicUrl;
+        }
+
+        filesToInsert.push({
+          id: fileId,
+          fileName,
+          fileUrl,
+          fileSizeBytes,
+          mimeType,
+          storageKey,
+        });
+      }
+
+      const persisted = await this.repository.createMaterialTransaction({
+        materialId,
+        subjectId,
+        academicGroupId: academicGroupId || null,
+        topicName: cleanTopicName,
+        subtopicName: cleanSubtopicName,
+        title: cleanTitle,
+        description: cleanDesc,
+        teacherId,
+        filesToInsert,
+      });
+      topicId = persisted.topicId;
+      subtopicId = persisted.subtopicId;
+    } catch (err) {
+      if (writtenFileNames.length > 0) {
+        await Promise.allSettled(
+          writtenFileNames.map((name) => storageService.deleteFile('materials', name))
+        );
+      }
+      throw err;
+    }
 
     return {
       materialId,
@@ -590,7 +681,8 @@ export class TeacherMaterialsService {
         teacherId,
         requesterRole,
         meta.subject_id,
-        'You are not authorized to modify this learning material.'
+        'You are not authorized to modify this learning material.',
+        meta.academic_group_id
       );
     }
 
@@ -617,7 +709,8 @@ export class TeacherMaterialsService {
         teacherId,
         requesterRole,
         meta.subject_id,
-        'You are not authorized to delete this learning material.'
+        'You are not authorized to delete this learning material.',
+        meta.academic_group_id
       );
     }
 
@@ -635,7 +728,8 @@ export class TeacherMaterialsService {
         teacherId,
         requesterRole,
         meta.subject_id,
-        'You are not authorized to delete this file.'
+        'You are not authorized to delete this file.',
+        meta.academic_group_id
       );
     }
 

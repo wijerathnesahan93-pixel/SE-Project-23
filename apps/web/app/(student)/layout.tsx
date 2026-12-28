@@ -7,6 +7,38 @@ import { getStoredToken, getStoredUser } from '@/lib/auth';
 import { fetchAPI } from '@/lib/api';
 import { useAuthSession } from '@/hooks/useAuthSession';
 import { AcademicTermProvider } from '@/context/AcademicTermContext';
+import {
+  StudentAcademicYearProvider,
+  useStudentAcademicYear,
+} from '@/context/StudentAcademicYearContext';
+import { History } from 'lucide-react';
+
+function StudentArchiveBanner() {
+  const { isReadOnlyArchive, selectedYear, resetToCurrentYear } = useStudentAcademicYear();
+  if (!isReadOnlyArchive || !selectedYear) return null;
+
+  return (
+    <div className="bg-amber-50 border-b border-amber-200 px-6 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+      <div className="flex items-center gap-2 font-medium">
+        <History size={14} className="text-amber-600 shrink-0" />
+        <span>
+          Viewing past archive:{' '}
+          <strong className="font-bold">
+            {selectedYear.yearName} · {selectedYear.className}
+          </strong>{' '}
+          (Read-only)
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={resetToCurrentYear}
+        className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-bold hover:bg-amber-700 transition-colors cursor-pointer"
+      >
+        Back to Current Year
+      </button>
+    </div>
+  );
+}
 
 export default function StudentLayout({
   children,
@@ -96,23 +128,26 @@ export default function StudentLayout({
 
   return (
     <AcademicTermProvider>
-      <StudentLayoutContext.Provider value={layoutContextValue}>
-        <div className={`bg-[#F8F9FC] flex select-none ${isAiChat ? 'h-screen overflow-hidden' : 'min-h-screen'}`}>
-          {/* Student Sidebar */}
-          <StudentSidebar
-            student={student}
-            mobileOpen={mobileOpen}
-            onCloseMobile={() => setMobileOpen(false)}
-            isExamLocked={isExamLocked}
-            pendingAssignmentsCount={pendingCount}
-          />
+      <StudentAcademicYearProvider>
+        <StudentLayoutContext.Provider value={layoutContextValue}>
+          <div className={`bg-[#F8F9FC] flex select-none ${isAiChat ? 'h-screen overflow-hidden' : 'min-h-screen'}`}>
+            {/* Student Sidebar */}
+            <StudentSidebar
+              student={student}
+              mobileOpen={mobileOpen}
+              onCloseMobile={() => setMobileOpen(false)}
+              isExamLocked={isExamLocked}
+              pendingAssignmentsCount={pendingCount}
+            />
 
-          {/* Main Content Area (Offset by 240px on desktop for fixed sidebar) */}
-          <div className={`flex-1 lg:pl-[240px] flex flex-col min-w-0 ${isAiChat ? 'h-screen overflow-hidden' : ''}`}>
-            {children}
+            {/* Main Content Area (Offset by 240px on desktop for fixed sidebar) */}
+            <div className={`flex-1 lg:pl-[240px] flex flex-col min-w-0 ${isAiChat ? 'h-screen overflow-hidden' : ''}`}>
+              <StudentArchiveBanner />
+              {children}
+            </div>
           </div>
-        </div>
-      </StudentLayoutContext.Provider>
+        </StudentLayoutContext.Provider>
+      </StudentAcademicYearProvider>
     </AcademicTermProvider>
   );
 }

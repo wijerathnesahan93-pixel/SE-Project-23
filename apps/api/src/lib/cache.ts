@@ -160,10 +160,23 @@ export class RedisRestCacheBackend implements DistributedCacheBackend {
   }
 
   public async deletePrefix(prefix: string): Promise<void> {
-    const keys = await this.runCommand<string[]>(['KEYS', `${prefix}*`]);
-    if (Array.isArray(keys) && keys.length > 0) {
-      await this.runCommand(['DEL', ...keys]);
-    }
+    let cursor = '0';
+    do {
+      const res = await this.runCommand<[string, string[]]>([
+        'SCAN',
+        cursor,
+        'MATCH',
+        `${prefix}*`,
+        'COUNT',
+        100,
+      ]);
+      if (!Array.isArray(res) || res.length < 2) break;
+      cursor = String(res[0] || '0');
+      const keys = Array.isArray(res[1]) ? res[1] : [];
+      if (keys.length > 0) {
+        await this.runCommand(['DEL', ...keys]);
+      }
+    } while (cursor !== '0');
   }
 }
 

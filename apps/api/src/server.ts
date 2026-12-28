@@ -39,6 +39,7 @@ import { parentModuleRouter } from './modules/parent/parent.routes';
 import { aiModuleRouter } from './modules/ai/ai.routes';
 import { notificationsModuleRouter } from './modules/notifications/notifications.routes';
 import { errorHandler } from './middleware/error.middleware';
+import { ForbiddenError, NotFoundError } from './core/AppError';
 import { uploadsAuthGuard } from './middleware/uploadsAuth.middleware';
 import { generalApiRateLimiter } from './middleware/rateLimit.middleware';
 import { pool, warmUpDatabase } from './db';
@@ -79,12 +80,12 @@ app.use((req, res, next) => {
   next();
 });
 
-// Resilient CORS configuration for localhost & 127.0.0.1
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  process.env.CORS_ORIGIN,
-].filter(Boolean) as string[];
+// Resilient CORS configuration: only allow local dev origins outside production
+const allowedOrigins = (
+  process.env.NODE_ENV === 'production'
+    ? [process.env.CORS_ORIGIN]
+    : ['http://localhost:3000', 'http://127.0.0.1:3000', process.env.CORS_ORIGIN]
+).filter(Boolean) as string[];
 
 app.use(
   cors({
@@ -96,7 +97,7 @@ app.use(
       if (allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS blocked request from origin: ${origin}`));
+      return callback(new ForbiddenError(`CORS blocked request from origin: ${origin}`, 'CORS_BLOCKED'));
     },
     credentials: true,
     maxAge: 86400, // Cache preflight OPTIONS requests for 24 hours
@@ -104,21 +105,54 @@ app.use(
 );
 
 app.use(generalApiRateLimiter);
+
+// CSRF origin defense-in-depth for cookie-authenticated state-changing requests
+app.use((req, res, next) => {
+  if (
+    process.env.NODE_ENV === 'test' ||
+    ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ||
+    req.headers.authorization?.startsWith('Bearer ')
+  ) {
+    return next();
+  }
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'same-site' && fetchSite !== 'none') {
+    res.status(403).json({
+      success: false,
+      error: { code: 'CSRF_BLOCKED', message: 'Cross-site mutation blocked.' },
+    });
+    return;
+  }
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.includes(origin)) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Untrusted request origin.' },
+    });
+    return;
+  }
+  next();
+});
+
 const largePayloadParser = express.json({ limit: '50mb' });
-app.use(`${API_PREFIX}/teacher/materials`, largePayloadParser);
-app.use(`${API_PREFIX}/teacher/subjects`, largePayloadParser);
-app.use(`${API_PREFIX}/teacher/assignments`, largePayloadParser);
-app.use(`${API_PREFIX}/student/assignments`, largePayloadParser);
+const largeUploadJsonRoutes = [
+  `${API_PREFIX}/teacher/materials`,
+  `${API_PREFIX}/teacher/subjects`,
+  `${API_PREFIX}/teacher/assignments`,
+  `${API_PREFIX}/student/assignments`,
+];
+app.use(largeUploadJsonRoutes, (req, res, next) => {
+  if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
+    largePayloadParser(req, res, next);
+    return;
+  }
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Subject cover images remain accessible for UI cards; materials & coursework require authentication + authorization
 const uploadsRouter = express.Router();
-uploadsRouter.use(express.static(storageService.getRootDir()));
-const legacyUploadsDir = storageService.getLegacyWebUploadsDir();
-if (legacyUploadsDir) {
-  uploadsRouter.use(express.static(legacyUploadsDir));
-}
 uploadsRouter.get('/:bucket/:fileName', async (req, res, next) => {
   try {
     const bucket = String(req.params.bucket || '');
@@ -132,7 +166,9 @@ uploadsRouter.get('/:bucket/:fileName', async (req, res, next) => {
       next();
       return;
     }
-    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    const disposition = bucket === 'subjects' ? 'inline' : 'attachment';
+    res.setHeader('Content-Disposition', `${disposition}; filename="${fileName}"`);
     stream.pipe(res);
   } catch (err) {
     next(err);
@@ -156,6 +192,11 @@ app.use(`${API_PREFIX}/student`, studentAnalyticsModuleRouter);
 app.use(`${API_PREFIX}/student`, studentAssignmentsModuleRouter);
 app.use(`${API_PREFIX}/parent`, parentModuleRouter);
 app.use(`${API_PREFIX}/notifications`, notificationsModuleRouter);
+
+// JSON 404 fallback for unmatched API routes
+app.use((req, _res, next) => {
+  next(new NotFoundError(`Endpoint not found: ${req.method} ${req.originalUrl}`, 'ROUTE_NOT_FOUND'));
+});
 
 // Centralized Error Handling
 app.use(errorHandler);

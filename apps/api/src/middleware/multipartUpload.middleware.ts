@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
+import { FILE_UPLOAD_LIMITS } from '@lpf/shared';
 import { BadRequestError } from '../core/AppError';
 import type { UploadedMultipartFile } from '../core/ports';
 
@@ -32,7 +33,8 @@ function parseContentDisposition(headerLine: string): {
  */
 export function parseMultipartPayloadBuffer(
   rawBody: Buffer,
-  boundary: string
+  boundary: string,
+  maxFiles: number = FILE_UPLOAD_LIMITS.MAX_BATCH_COUNT
 ): { fields: Record<string, string>; files: UploadedMultipartFile[] } {
   const fields: Record<string, string> = {};
   const files: UploadedMultipartFile[] = [];
@@ -81,13 +83,18 @@ export function parseMultipartPayloadBuffer(
 
       if (fieldName) {
         if (fileName !== undefined) {
-          const bufferCopy = Buffer.from(bodySlice);
+          if (files.length >= maxFiles) {
+            throw new BadRequestError(
+              `Upload batch exceeds the maximum limit of ${maxFiles} files.`,
+              'TOO_MANY_FILES'
+            );
+          }
           files.push({
             fieldName,
             fileName: fileName || 'upload.bin',
             mimeType,
-            buffer: bufferCopy,
-            sizeBytes: bufferCopy.length,
+            buffer: bodySlice,
+            sizeBytes: bodySlice.length,
           });
         } else {
           fields[fieldName] = bodySlice.toString('utf8');
@@ -105,8 +112,12 @@ export function parseMultipartPayloadBuffer(
  * Optional Express middleware enabling streaming `multipart/form-data` uploads
  * alongside existing JSON/base64 upload requests without breaking backward compatibility.
  */
-export function createMultipartUploadMiddleware(options?: { maxTotalBytes?: number }) {
+export function createMultipartUploadMiddleware(options?: {
+  maxTotalBytes?: number;
+  maxFiles?: number;
+}) {
   const maxTotalBytes = options?.maxTotalBytes ?? DEFAULT_MAX_MULTIPART_BYTES;
+  const maxFiles = options?.maxFiles ?? FILE_UPLOAD_LIMITS.MAX_BATCH_COUNT;
 
   return (req: Request, _res: Response, next: NextFunction): void => {
     const contentType = String(req.headers['content-type'] || '');
@@ -131,7 +142,8 @@ export function createMultipartUploadMiddleware(options?: { maxTotalBytes?: numb
       totalBytes += chunk.length;
       if (totalBytes > maxTotalBytes) {
         aborted = true;
-        req.pause();
+        chunks.length = 0;
+        req.resume();
         next(
           new BadRequestError(
             'Multipart upload exceeds the maximum allowed payload size.',
@@ -147,7 +159,8 @@ export function createMultipartUploadMiddleware(options?: { maxTotalBytes?: numb
       if (aborted) return;
       try {
         const rawBody = Buffer.concat(chunks);
-        const { fields, files } = parseMultipartPayloadBuffer(rawBody, boundary);
+        chunks.length = 0;
+        const { fields, files } = parseMultipartPayloadBuffer(rawBody, boundary, maxFiles);
 
         const hydratedBody: Record<string, unknown> = {
           ...(typeof req.body === 'object' && req.body ? req.body : {}),

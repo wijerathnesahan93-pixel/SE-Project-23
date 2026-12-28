@@ -1,3 +1,4 @@
+import { getLocalDateString } from '@lpf/shared';
 import { query } from './index';
 
 const PASSWORD_HASH = '$2a$10$nr7xZyS6QIXcf8pJlxSpa.9YYLHvAtinEpAOYfhQzpizKOfdecbNK'; // Password123!
@@ -731,13 +732,13 @@ export async function seedLargeSystem() {
   console.log('11. Generating High-Density Attendance Records for all 50 Students...');
   const pastDays = [0, 1, 2, 3, 4]; // Weekdays
   for (const d of pastDays) {
-    const dateStr = new Date(Date.now() - (d * 86400000)).toISOString().split('T')[0];
+    const dateStr = getLocalDateString(Date.now() - (d * 86400000));
 
     for (let i = 0; i < studentUserIds.length; i++) {
       const stu = studentUserIds[i];
       const attId = `att_${stu.padNum}_d${d}`;
       let status = 'PRESENT';
-      let remarks = 'On-time morning arrival via RFID turnstile gate.';
+      let remarks = 'On-time morning arrival via Digital QR scanner.';
 
       if ((i + d) % 23 === 0) {
         status = 'ABSENT';
@@ -749,7 +750,7 @@ export async function seedLargeSystem() {
 
       await query(`
         INSERT INTO attendance_records (id, student_id, date, status, remarks, source, recorded_at)
-        VALUES ($1, $2, $3, $4, $5, 'BIOMETRIC_DEVICE', NOW() - ($6 * INTERVAL '1 day'))
+        VALUES ($1, $2, $3, $4, $5, 'DIGITAL_QR', NOW() - ($6 * INTERVAL '1 day'))
         ON CONFLICT (id) DO NOTHING;
       `, [attId, stu.id, dateStr, status, remarks, d]);
     }

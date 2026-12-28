@@ -35,5 +35,8 @@ COPY --from=builder /app/apps/web/next.config.ts ./apps/web/next.config.ts
 COPY --from=builder /app/apps/web/lib ./apps/web/lib
 COPY --from=builder /app/apps/web/package.json ./apps/web/package.json
 
+RUN chown -R node:node /app
+USER node
+
 EXPOSE 3000
 CMD ["npm", "run", "start:web"]
