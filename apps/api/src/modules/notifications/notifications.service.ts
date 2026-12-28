@@ -86,6 +86,24 @@ export class NotificationsService {
     return this.repository.listRecentBroadcasts();
   }
 
+  private async runNonBlocking(action: string, task: () => Promise<void>) {
+    try {
+      await task();
+    } catch (err) {
+      console.error(`[NotificationsService] ${action} error:`, err);
+    }
+  }
+
+  private async resolveStudentsAndParentsBatch(studentIds: string[]): Promise<string[]> {
+    if (typeof this.repository.findStudentsAndParentsBatch === 'function') {
+      return Array.from(new Set(await this.repository.findStudentsAndParentsBatch(studentIds)));
+    }
+    const perStudent = await Promise.all(
+      studentIds.map((sid) => this.repository.findStudentAndParents(sid))
+    );
+    return Array.from(new Set(perStudent.flat()));
+  }
+
   // Non-blocking domain event producers (US-091, US-092, US-093)
   async notifyAssignmentPublished(params: {
     teacherId: string;
@@ -93,7 +111,7 @@ export class NotificationsService {
     academicGroupId: string;
     title: string;
   }) {
-    try {
+    await this.runNonBlocking('notifyAssignmentPublished', async () => {
       const recipientIds = await this.repository.findStudentsAndParentsForGroupSubject(
         params.academicGroupId,
         params.subjectId
@@ -106,9 +124,7 @@ export class NotificationsService {
         createdBy: params.teacherId,
         recipientIds,
       });
-    } catch (err) {
-      console.error('[NotificationsService] notifyAssignmentPublished error:', err);
-    }
+    });
   }
 
   async notifySubmissionReceived(params: {
@@ -117,7 +133,7 @@ export class NotificationsService {
     assignmentTitle: string;
     submissionType: 'MCQ' | 'ESSAY';
   }) {
-    try {
+    await this.runNonBlocking('notifySubmissionReceived', async () => {
       const teacherId = await this.repository.findAssignmentTeacherId(params.assignmentId);
       if (!teacherId) return;
       await this.repository.createNotificationWithRecipients({
@@ -128,9 +144,7 @@ export class NotificationsService {
         createdBy: params.studentId,
         recipientIds: [teacherId],
       });
-    } catch (err) {
-      console.error('[NotificationsService] notifySubmissionReceived error:', err);
-    }
+    });
   }
 
   async notifyResultAvailable(params: {
@@ -139,7 +153,7 @@ export class NotificationsService {
     title: string;
     percentage: number;
   }) {
-    try {
+    await this.runNonBlocking('notifyResultAvailable', async () => {
       const recipientIds = await this.repository.findStudentAndParents(params.studentId);
       await this.repository.createNotificationWithRecipients({
         title: `Academic Result Released: ${params.title}`,
@@ -149,9 +163,7 @@ export class NotificationsService {
         createdBy: params.actorId,
         recipientIds,
       });
-    } catch (err) {
-      console.error('[NotificationsService] notifyResultAvailable error:', err);
-    }
+    });
   }
 
   async notifyAttendanceRecorded(params: {
@@ -160,7 +172,7 @@ export class NotificationsService {
     status: string;
     date: string;
   }) {
-    try {
+    await this.runNonBlocking('notifyAttendanceRecorded', async () => {
       const recipientIds = await this.repository.findStudentAndParents(params.studentId);
       await this.repository.createNotificationWithRecipients({
         title: `Attendance Update (${params.status})`,
@@ -170,9 +182,7 @@ export class NotificationsService {
         createdBy: params.actorId,
         recipientIds,
       });
-    } catch (err) {
-      console.error('[NotificationsService] notifyAttendanceRecorded error:', err);
-    }
+    });
   }
 
   async notifyTermReportsReleased(params: {
@@ -180,26 +190,17 @@ export class NotificationsService {
     studentIds: string[];
     termId: string;
   }) {
-    try {
-      const allRecipients =
-        typeof this.repository.findStudentsAndParentsBatch === 'function'
-          ? await this.repository.findStudentsAndParentsBatch(params.studentIds)
-          : (
-              await Promise.all(
-                params.studentIds.map((sid) => this.repository.findStudentAndParents(sid))
-              )
-            ).flat();
+    await this.runNonBlocking('notifyTermReportsReleased', async () => {
+      const recipientIds = await this.resolveStudentsAndParentsBatch(params.studentIds);
       await this.repository.createNotificationWithRecipients({
         title: 'Official Term Academic Report Released',
         message: 'Your certified Term Academic Report is now ready to view and download.',
         type: 'REPORT',
         linkUrl: '/student/reports',
         createdBy: params.adminId,
-        recipientIds: Array.from(new Set(allRecipients)),
+        recipientIds,
       });
-    } catch (err) {
-      console.error('[NotificationsService] notifyTermReportsReleased error:', err);
-    }
+    });
   }
 
   async notifyRemedialAssigned(params: {
@@ -209,27 +210,14 @@ export class NotificationsService {
     studentIds?: string[];
     title: string;
   }) {
-    try {
-      let recipientIds: string[] = [];
-      if (Array.isArray(params.studentIds) && params.studentIds.length > 0) {
-        recipientIds =
-          typeof this.repository.findStudentsAndParentsBatch === 'function'
-            ? await this.repository.findStudentsAndParentsBatch(params.studentIds)
-            : Array.from(
-                new Set(
-                  (
-                    await Promise.all(
-                      params.studentIds.map((sid) => this.repository.findStudentAndParents(sid))
-                    )
-                  ).flat()
-                )
-              );
-      } else {
-        recipientIds = await this.repository.findStudentsAndParentsForGroupSubject(
-          params.academicGroupId,
-          params.subjectId
-        );
-      }
+    await this.runNonBlocking('notifyRemedialAssigned', async () => {
+      const recipientIds =
+        Array.isArray(params.studentIds) && params.studentIds.length > 0
+          ? await this.resolveStudentsAndParentsBatch(params.studentIds)
+          : await this.repository.findStudentsAndParentsForGroupSubject(
+              params.academicGroupId,
+              params.subjectId
+            );
 
       await this.repository.createNotificationWithRecipients({
         title: `Remedial Practice Assigned: ${params.title}`,
@@ -239,9 +227,7 @@ export class NotificationsService {
         createdBy: params.teacherId,
         recipientIds,
       });
-    } catch (err) {
-      console.error('[NotificationsService] notifyRemedialAssigned error:', err);
-    }
+    });
   }
 }
 
