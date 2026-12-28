@@ -13,35 +13,35 @@ export function computeBlendedTermScore(
   exams: PhysicalExamScoreRow[]
 ) {
   const asgCount = subs.length;
-  const asg =
+  const rawAsg =
     asgCount > 0
-      ? Math.round(
-          subs.reduce((sum: number, r) => sum + Number(r.final_percentage || 0), 0) / asgCount
-        )
+      ? subs.reduce((sum: number, r) => sum + Number(r.final_percentage || 0), 0) / asgCount
       : 0;
 
   const examCount = exams.length;
-  const exam =
+  const rawExam =
     examCount > 0
-      ? Math.round(
-          exams.reduce(
-            (sum: number, r) =>
-              sum + (Number(r.awarded_mark || 0) / (Number(r.max_mark) || 100)) * 100,
-            0
-          ) / examCount
-        )
+      ? exams.reduce(
+          (sum: number, r) =>
+            sum + (Number(r.awarded_mark || 0) / (Number(r.max_mark) || 100)) * 100,
+          0
+        ) / examCount
       : 0;
 
-  let blendedScore = 0;
+  let rawBlended = 0;
   if (examCount > 0 && asgCount > 0) {
-    blendedScore = Math.round(exam * 0.6 + asg * 0.4);
+    rawBlended = rawExam * 0.6 + rawAsg * 0.4;
   } else if (asgCount > 0) {
-    blendedScore = asg;
+    rawBlended = rawAsg;
   } else if (examCount > 0) {
-    blendedScore = exam;
+    rawBlended = rawExam;
   }
 
-  return { asg, exam, blendedScore };
+  return {
+    asg: Math.round(rawAsg),
+    exam: Math.round(rawExam),
+    blendedScore: Math.round(rawBlended),
+  };
 }
 
 export function mapTopicEvidence(rows: TopicPerformanceRow[]) {
@@ -91,6 +91,7 @@ export function buildSubjectProgressions(params: {
       const termScores: TermProgressionScore[] = [];
       let currentExamMark = 0;
       let currentAsgMark = 0;
+      let currentActiveTermScore = 0;
 
       for (const t of terms) {
         const tStart = new Date(t.start_date).getTime();
@@ -119,6 +120,7 @@ export function buildSubjectProgressions(params: {
         if (t.id === activeTerm?.id) {
           currentAsgMark = asg;
           currentExamMark = exam;
+          currentActiveTermScore = blendedScore;
         }
       }
 
@@ -137,10 +139,7 @@ export function buildSubjectProgressions(params: {
         growth,
         examMark: currentExamMark,
         assignmentMark: currentAsgMark,
-        activeTermScore:
-          currentExamMark > 0 && currentAsgMark > 0
-            ? Math.round(currentExamMark * 0.6 + currentAsgMark * 0.4)
-            : currentAsgMark || currentExamMark || 0,
+        activeTermScore: currentActiveTermScore,
         termScores,
       });
     }

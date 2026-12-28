@@ -314,13 +314,15 @@ test('API-H04: submitEssay and createMaterial reject ghost/unapproved URLs and c
   );
 
   // Confirm uploaded coursework file is removed if DB transaction fails
-  const origSaveBase64 = storageService.saveBase64File.bind(storageService);
+  const origSaveBuffer = storageService.saveBufferFile.bind(storageService);
   const origDeleteFile = storageService.deleteFile.bind(storageService);
   const deletedFiles: Array<{ bucket: string; name: string }> = [];
   let createdEssayFile = '';
-  storageService.saveBase64File = async (bucket, rawFileName, rawBase64) => {
-    const saved = await origSaveBase64(bucket, rawFileName, rawBase64);
-    createdEssayFile = saved.fileName;
+  storageService.saveBufferFile = async (bucket, rawFileName, buffer, contentType) => {
+    const saved = await origSaveBuffer(bucket, rawFileName, buffer, contentType);
+    if (bucket === 'coursework') {
+      createdEssayFile = saved.fileName;
+    }
     return saved;
   };
   storageService.deleteFile = async (bucket, rawFileName) => {
@@ -372,7 +374,7 @@ test('API-H04: submitEssay and createMaterial reject ghost/unapproved URLs and c
       assert.equal(existsAfter, false);
     }
   } finally {
-    storageService.saveBase64File = origSaveBase64;
+    storageService.saveBufferFile = origSaveBuffer;
     storageService.deleteFile = origDeleteFile;
   }
 });

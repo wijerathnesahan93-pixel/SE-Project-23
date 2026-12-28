@@ -57,16 +57,56 @@ function escapePdfText(text: string): string {
  * Computes exact byte offsets for the xref table so all PDF viewers render cleanly without third-party native deps.
  */
 export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput): Buffer {
-  const ops: string[] = [];
+  const hasNonAscii = [
+    input.institute.name,
+    input.institute.address,
+    input.student.fullName,
+    input.student.academicLevel,
+    input.student.academicGroup,
+    input.institute.signatoryName,
+    input.institute.signatoryTitle,
+    ...input.subjects.map((s) => s.name),
+  ].some((val) => typeof val === 'string' && /[^\x20-\x7E]/.test(val));
 
-  // Top brand header bar
-  ops.push('0.46 0.33 0.79 rg');
-  ops.push('40 725 532 42 re f');
+  const pageOpsList: string[][] = [];
+  let ops: string[] = [];
 
-  // Institute Title in header
-  ops.push('1 1 1 rg');
-  ops.push('BT /F2 15 Tf 52 746 Td (' + escapePdfText(input.institute.name || 'LPF Academy') + ') Tj ET');
-  ops.push('BT /F1 9 Tf 52 733 Td (OFFICIAL TERM ACADEMIC REPORT) Tj ET');
+  const pushHeader = (isContinuation: boolean) => {
+    ops.push('0.46 0.33 0.79 rg');
+    ops.push('40 725 532 42 re f');
+    ops.push('1 1 1 rg');
+    ops.push('BT /F2 15 Tf 52 746 Td (' + escapePdfText(input.institute.name || 'LPF Academy') + ') Tj ET');
+    ops.push(
+      `BT /F1 9 Tf 52 733 Td (OFFICIAL TERM ACADEMIC REPORT${isContinuation ? ' (CONTINUED)' : ''}) Tj ET`
+    );
+  };
+
+  const pushTableHeader = (yPos: number) => {
+    ops.push('0.94 0.93 0.98 rg 40 ' + (yPos - 6) + ' 532 22 re f');
+    ops.push('0.14 0.13 0.18 rg');
+    ops.push(`BT /F2 9 Tf 46 ${yPos} Td (SUBJECT) Tj ET`);
+    ops.push(`BT /F2 9 Tf 255 ${yPos} Td (CODE) Tj ET`);
+    ops.push(`BT /F2 9 Tf 310 ${yPos} Td (ASSIGNMENT %) Tj ET`);
+    ops.push(`BT /F2 9 Tf 395 ${yPos} Td (TERM EXAM %) Tj ET`);
+    ops.push(`BT /F2 9 Tf 475 ${yPos} Td (OVERALL %) Tj ET`);
+    ops.push(`BT /F2 9 Tf 538 ${yPos} Td (GRADE) Tj ET`);
+  };
+
+  const startContinuationPage = (): number => {
+    pageOpsList.push(ops);
+    ops = [];
+    pushHeader(true);
+    ops.push('0.14 0.13 0.18 rg');
+    ops.push(
+      `BT /F1 9 Tf 40 704 Td (Student: ${escapePdfText(input.student.fullName)}   |   ID: ${escapePdfText(input.student.studentCode)}   |   Ref: ${escapePdfText(input.term.serialNumber)}) Tj ET`
+    );
+    const headerY = 678;
+    pushTableHeader(headerY);
+    return headerY - 24;
+  };
+
+  // Page 1 header & metadata
+  pushHeader(false);
 
   // Institute contact line below header
   ops.push('0.25 0.23 0.31 rg');
@@ -99,22 +139,18 @@ export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput)
 
   // Subjects Table Header
   let y = 608;
-  ops.push('0.94 0.93 0.98 rg 40 ' + (y - 6) + ' 532 22 re f');
-  ops.push('0.14 0.13 0.18 rg');
-  ops.push(`BT /F2 9 Tf 46 ${y} Td (SUBJECT) Tj ET`);
-  ops.push(`BT /F2 9 Tf 255 ${y} Td (CODE) Tj ET`);
-  ops.push(`BT /F2 9 Tf 310 ${y} Td (ASSIGNMENT %) Tj ET`);
-  ops.push(`BT /F2 9 Tf 395 ${y} Td (TERM EXAM %) Tj ET`);
-  ops.push(`BT /F2 9 Tf 475 ${y} Td (OVERALL %) Tj ET`);
-  ops.push(`BT /F2 9 Tf 538 ${y} Td (GRADE) Tj ET`);
-
+  pushTableHeader(y);
   y -= 24;
-  const rows = input.subjects.slice(0, 14);
+
+  const rows = input.subjects;
   if (rows.length === 0) {
     ops.push(`BT /F1 9 Tf 46 ${y} Td (No enrolled subject results recorded for this term.) Tj ET`);
     y -= 20;
   } else {
     for (const subj of rows) {
+      if (y < 90) {
+        y = startContinuationPage();
+      }
       const cwText = subj.courseworkMark !== null && subj.courseworkMark !== undefined ? `${subj.courseworkMark}%` : 'N/A';
       const exText = subj.examMark !== null && subj.examMark !== undefined ? `${subj.examMark}%` : 'Pending';
       const compText = subj.compositeTotal !== null && subj.compositeTotal !== undefined ? `${subj.compositeTotal}%` : 'N/A';
@@ -129,6 +165,14 @@ export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput)
       ops.push(`0.91 0.90 0.94 RG 0.5 w 40 ${y - 6} m 572 ${y - 6} l S`);
       y -= 20;
     }
+  }
+
+  // Ensure enough space for Summary + Signatory Footer (otherwise flow to a new page)
+  if (y < 195) {
+    pageOpsList.push(ops);
+    ops = [];
+    pushHeader(true);
+    y = 690;
   }
 
   // Academic Summary & Term Attendance Section
@@ -165,17 +209,39 @@ export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput)
   ops.push(
     `BT /F1 8 Tf 320 ${sigY - 8} Td (Generated officially by LPF IntelliLearn Academic Platform) Tj ET`
   );
+  if (hasNonAscii) {
+    ops.push(
+      `BT /F1 7 Tf 40 ${Math.max(42, sigY - 26)} Td (Note: Non-ASCII characters were replaced for standard PDF compatibility.) Tj ET`
+    );
+  }
 
-  const streamContent = ops.join('\n');
-  const streamByteLen = Buffer.byteLength(streamContent, 'utf-8');
+  pageOpsList.push(ops);
+
+  // Assemble multi-page PDF object graph:
+  // 1: Catalog, 2: Pages, 3: F1 Helvetica, 4: F2 Helvetica-Bold, then (Page, Content) pairs
+  const pageCount = pageOpsList.length;
+  const kidsRefs: string[] = [];
+  const pageAndContentObjs: string[] = [];
+  for (let i = 0; i < pageCount; i++) {
+    const pageObjId = 5 + i * 2;
+    const contentObjId = pageObjId + 1;
+    kidsRefs.push(`${pageObjId} 0 R`);
+    const streamContent = pageOpsList[i].join('\n');
+    const streamByteLen = Buffer.byteLength(streamContent, 'utf-8');
+    pageAndContentObjs.push(
+      `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${contentObjId} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>\nendobj\n`
+    );
+    pageAndContentObjs.push(
+      `${contentObjId} 0 obj\n<< /Length ${streamByteLen} >>\nstream\n${streamContent}\nendstream\nendobj\n`
+    );
+  }
 
   const objects: string[] = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
-    `4 0 obj\n<< /Length ${streamByteLen} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    `2 0 obj\n<< /Type /Pages /Kids [${kidsRefs.join(' ')}] /Count ${pageCount} >>\nendobj\n`,
+    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    ...pageAndContentObjs,
   ];
 
   let pdf = '%PDF-1.4\n';
