@@ -2,19 +2,51 @@ import { query, withTransaction } from '../../db';
 import { generateId } from '../../lib/id';
 
 export class StudentAssignmentsRepository {
-  async findStudentActiveGroupIds(studentId: string): Promise<string[]> {
-    const groupRes = await query(
-      `
-        SELECT academic_group_id 
-        FROM student_group_assignments 
-        WHERE student_id = $1 AND is_active = true
-      `,
-      [studentId]
-    );
+  async findStudentActiveGroupIds(studentId: string, academicYearId?: string): Promise<string[]> {
+    const groupRes = academicYearId
+      ? await query(
+          `
+            SELECT academic_group_id 
+            FROM student_group_assignments 
+            WHERE student_id = $1 AND academic_year_id = $2
+          `,
+          [studentId, academicYearId]
+        )
+      : await query(
+          `
+            SELECT academic_group_id 
+            FROM student_group_assignments 
+            WHERE student_id = $1 AND is_active = true
+          `,
+          [studentId]
+        );
     return groupRes.rows.map((r) => r.academic_group_id);
   }
 
-  async listPublishedAssignments(studentId: string, groupIds: string[]) {
+  async listPublishedAssignments(
+    studentId: string,
+    groupIds: string[],
+    academicYearId?: string
+  ) {
+    const enrollmentPredicate = academicYearId
+      ? `(
+          EXISTS (
+            SELECT 1 FROM subject_enrollments se
+            WHERE se.student_id = $1 AND se.subject_id = a.subject_id AND se.academic_year_id = $3
+          )
+          OR EXISTS (
+            SELECT 1 FROM teacher_assignments ta
+            WHERE ta.academic_group_id = a.academic_group_id
+              AND ta.subject_id = a.subject_id
+              AND ta.academic_year_id = $3
+          )
+          OR sub.id IS NOT NULL
+        )`
+      : `EXISTS (
+          SELECT 1 FROM subject_enrollments se
+          WHERE se.student_id = $1 AND se.subject_id = a.subject_id AND se.status = 'ACTIVE'
+        )`;
+
     const sql = `
       SELECT 
         a.id, a.title, a.instructions, a.assignment_type, a.deadline, a.max_mark,
@@ -56,14 +88,14 @@ export class StudentAssignmentsRepository {
       ) latest_ver ON TRUE
       WHERE a.is_published = true
         AND a.academic_group_id = ANY($2)
-        AND EXISTS (
-          SELECT 1 FROM subject_enrollments se
-          WHERE se.student_id = $1 AND se.subject_id = a.subject_id AND se.status = 'ACTIVE'
-        )
+        AND ${enrollmentPredicate}
       ORDER BY a.deadline ASC
     `;
 
-    const res = await query(sql, [studentId || null, groupIds]);
+    const params = academicYearId
+      ? [studentId || null, groupIds, academicYearId]
+      : [studentId || null, groupIds];
+    const res = await query(sql, params);
     return res.rows;
   }
 
@@ -183,6 +215,7 @@ export class StudentAssignmentsRepository {
             final_feedback = EXCLUDED.final_feedback,
             graded_at = NOW(),
             updated_at = NOW()
+          WHERE submissions.status = 'IN_PROGRESS'
           RETURNING id
         `,
         [
@@ -405,24 +438,46 @@ export class StudentAssignmentsRepository {
     return { row, mcqRows };
   }
 
-  async isStudentEnrolledInSubject(studentId: string, subjectId: string): Promise<boolean> {
-    const enrollmentCheck = await query(
-      `
-        SELECT 1
-        FROM subject_enrollments se
-        JOIN subjects s ON s.id = se.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
-        WHERE se.student_id = $1 AND se.subject_id = $2 AND se.status = 'ACTIVE'
-        UNION
-        SELECT 1 FROM student_group_assignments sga
-        JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
-        JOIN subjects s ON s.id = ta.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
-        LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = $2
-        WHERE sga.student_id = $1 AND sga.is_active = true AND ta.subject_id = $2
-          AND (se.status IS NULL OR se.status = 'ACTIVE')
-        LIMIT 1;
-      `,
-      [studentId, subjectId]
-    );
+  async isStudentEnrolledInSubject(
+    studentId: string,
+    subjectId: string,
+    academicYearId?: string
+  ): Promise<boolean> {
+    const enrollmentCheck = academicYearId
+      ? await query(
+          `
+            SELECT 1
+            FROM subject_enrollments se
+            JOIN subjects s ON s.id = se.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
+            WHERE se.student_id = $1 AND se.subject_id = $2 AND se.academic_year_id = $3
+            UNION
+            SELECT 1 FROM student_group_assignments sga
+            JOIN teacher_assignments ta
+              ON ta.academic_group_id = sga.academic_group_id
+             AND (ta.academic_year_id = $3 OR ta.academic_year_id IS NULL)
+            JOIN subjects s ON s.id = ta.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
+            WHERE sga.student_id = $1 AND sga.academic_year_id = $3 AND ta.subject_id = $2
+            LIMIT 1;
+          `,
+          [studentId, subjectId, academicYearId]
+        )
+      : await query(
+          `
+            SELECT 1
+            FROM subject_enrollments se
+            JOIN subjects s ON s.id = se.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
+            WHERE se.student_id = $1 AND se.subject_id = $2 AND se.status = 'ACTIVE'
+            UNION
+            SELECT 1 FROM student_group_assignments sga
+            JOIN teacher_assignments ta ON ta.academic_group_id = sga.academic_group_id
+            JOIN subjects s ON s.id = ta.subject_id AND COALESCE(s.is_active, TRUE) = TRUE
+            LEFT JOIN subject_enrollments se ON se.student_id = $1 AND se.subject_id = $2
+            WHERE sga.student_id = $1 AND sga.is_active = true AND ta.subject_id = $2
+              AND (se.status IS NULL OR se.status = 'ACTIVE')
+            LIMIT 1;
+          `,
+          [studentId, subjectId]
+        );
     return enrollmentCheck.rows.length > 0;
   }
 
@@ -448,8 +503,16 @@ export class StudentAssignmentsRepository {
   async fetchSubjectMaterialsData(
     subjectId: string,
     studentId: string,
-    weekFilter: number | null
+    weekFilter: number | null,
+    academicYearId?: string
   ) {
+    const sgaJoinCond = academicYearId
+      ? 'sga_stu.student_id = $2 AND sga_stu.academic_year_id = $3'
+      : 'sga_stu.student_id = $2 AND sga_stu.is_active = true';
+    const subjParams = academicYearId
+      ? [subjectId, studentId || null, academicYearId]
+      : [subjectId, studentId || null];
+
     const [subjRes, topicsRes, activeTasksRes, sgaRes] = await Promise.all([
       query(
         `
@@ -457,7 +520,7 @@ export class StudentAssignmentsRepository {
                  COALESCE(STRING_AGG(DISTINCT CASE WHEN u.id IS NOT NULL THEN CONCAT(u.first_name, ' ', u.last_name) END, ', '), 'Unassigned') as teacher_name
           FROM subjects s
           LEFT JOIN student_group_assignments sga_stu
-            ON sga_stu.student_id = $2 AND sga_stu.is_active = true
+            ON ${sgaJoinCond}
           LEFT JOIN teacher_assignments ta
             ON ta.subject_id = s.id
            AND (sga_stu.academic_group_id IS NULL OR ta.academic_group_id = sga_stu.academic_group_id)
@@ -466,7 +529,7 @@ export class StudentAssignmentsRepository {
           GROUP BY s.id, s.name, s.code, s.description
           LIMIT 1
         `,
-        [subjectId, studentId || null]
+        subjParams
       ),
       query(
         `
@@ -489,10 +552,15 @@ export class StudentAssignmentsRepository {
         [subjectId]
       ),
       studentId
-        ? query(
-            'SELECT academic_group_id FROM student_group_assignments WHERE student_id = $1 AND is_active = true LIMIT 1',
-            [studentId]
-          )
+        ? academicYearId
+          ? query(
+              'SELECT academic_group_id FROM student_group_assignments WHERE student_id = $1 AND academic_year_id = $2 LIMIT 1',
+              [studentId, academicYearId]
+            )
+          : query(
+              'SELECT academic_group_id FROM student_group_assignments WHERE student_id = $1 AND is_active = true LIMIT 1',
+              [studentId]
+            )
         : Promise.resolve({ rows: [] as any[] }),
     ]);
 

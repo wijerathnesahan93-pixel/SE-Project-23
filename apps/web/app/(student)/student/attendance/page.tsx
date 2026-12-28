@@ -11,6 +11,7 @@ import { StudentHeader, StudentProfile } from '@/components/student';
 import type { StudentDigitalIdData } from '@/components/student/StudentDigitalIdModal';
 import { fetchAPI } from '@/lib/api';
 import { AuthUser, getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 const StudentDigitalIdModal = dynamic(
   () => import('@/components/student/StudentDigitalIdModal').then((m) => m.StudentDigitalIdModal),
@@ -115,10 +116,13 @@ export default function StudentAttendancePage() {
     }
   }, []);
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
+
   // Fetch real attendance records for selected month, year & term
   useEffect(() => {
     const termQs = selectedTermId ? `&termId=${encodeURIComponent(selectedTermId)}` : '';
-    fetchAPI<StudentAttendanceResponse>(`/student/attendance?year=${currentYear}&month=${currentMonth + 1}${termQs}`)
+    const yearQs = yearQueryParam ? `&${yearQueryParam}` : '';
+    fetchAPI<StudentAttendanceResponse>(`/student/attendance?year=${currentYear}&month=${currentMonth + 1}${termQs}${yearQs}`)
       .then((res) => {
         if (res?.success && res?.data) {
           const map: Record<number, string> = {};
@@ -166,7 +170,7 @@ export default function StudentAttendancePage() {
       .catch((err) => {
         console.error('Failed to load real attendance:', err);
       });
-  }, [currentYear, currentMonth, selectedTermId]);
+  }, [currentYear, currentMonth, selectedTermId, yearQueryParam, selectedYearId]);
 
   const prevMonth = () => {
     if (currentMonth === 0) {

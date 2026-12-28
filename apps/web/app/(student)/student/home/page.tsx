@@ -11,6 +11,7 @@ import {
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { fetchAPI, getCachedApiResponse } from '@/lib/api';
 import { AuthUser, getStoredUser } from '@/lib/auth';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 
 interface EnrolledSubject {
   id: string;
@@ -70,6 +71,8 @@ export default function StudentHomePage() {
   const [assignments, setAssignments] = useState<UpcomingAssignment[]>([]);
   const [topicPerformance, setTopicPerformance] = useState<TopicPerformance[]>([]);
 
+  const { yearQueryParam, selectedYearId } = useStudentAcademicYear();
+
   useEffect(() => {
     let isMounted = true;
 
@@ -88,7 +91,9 @@ export default function StudentHomePage() {
       }
     }
 
-    const cached = getCachedApiResponse<DashboardOverviewResponse>('/student/dashboard-overview', { allowLocalStorage: true });
+    const cached = !yearQueryParam
+      ? getCachedApiResponse<DashboardOverviewResponse>('/student/dashboard-overview', { allowLocalStorage: true })
+      : null;
     if (cached?.data) {
       const d = cached.data;
       if (Array.isArray(d.enrolledSubjects)) setSubjects(d.enrolledSubjects);
@@ -99,7 +104,8 @@ export default function StudentHomePage() {
 
     async function fetchOverview() {
       try {
-        const res = await fetchAPI<DashboardOverviewResponse>('/student/dashboard-overview');
+        const qs = yearQueryParam ? `?${yearQueryParam}` : '';
+        const res = await fetchAPI<DashboardOverviewResponse>(`/student/dashboard-overview${qs}`);
         if (isMounted && res.success && res.data) {
           const d = res.data;
           setSubjects(Array.isArray(d.enrolledSubjects) ? d.enrolledSubjects : []);
@@ -131,7 +137,7 @@ export default function StudentHomePage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [yearQueryParam, selectedYearId]);
 
   return (
     <>

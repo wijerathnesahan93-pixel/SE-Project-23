@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { computeAttendanceSummary } from '@lpf/shared';
-import { BadRequestError, NotFoundError } from '../../core/AppError';
+import { computeAttendanceSummary, escapeCsvCell } from '@lpf/shared';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../core/AppError';
 import { DomainNotificationPort } from '../../core/ports';
 import { AttendanceRepository } from './attendance.repository';
 
@@ -36,6 +36,35 @@ interface AttendanceExportDbRow {
   late_days?: number | string | null;
   attended_days?: number | string | null;
   total_days?: number | string | null;
+}
+
+interface AttendanceCountsRow {
+  present_days?: number | string | null;
+  absent_days?: number | string | null;
+  excused_days?: number | string | null;
+  late_days?: number | string | null;
+  attended_days?: number | string | null;
+  total_days?: number | string | null;
+}
+
+function formatAdmissionNo(studentId: string): string {
+  return `LPF-ST-${studentId.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`;
+}
+
+function buildRowAttendanceSummary(row: AttendanceCountsRow) {
+  const hasGranularCounts =
+    row.present_days !== undefined ||
+    row.absent_days !== undefined ||
+    row.excused_days !== undefined ||
+    row.late_days !== undefined;
+  return computeAttendanceSummary({
+    presentDays: hasGranularCounts ? Number(row.present_days) || 0 : Number(row.attended_days) || 0,
+    absentDays: hasGranularCounts
+      ? Number(row.absent_days) || 0
+      : Math.max(0, (Number(row.total_days) || 0) - (Number(row.attended_days) || 0)),
+    excusedDays: Number(row.excused_days) || 0,
+    lateDays: Number(row.late_days) || 0,
+  });
 }
 
 /**
@@ -95,20 +124,23 @@ export class AttendanceService {
       throw new NotFoundError('Class not found');
     }
 
+    let eligibleCount = 0;
+    let atRiskCount = 0;
+    let noDataCount = 0;
+    let percentageSum = 0;
+    let percentageCount = 0;
+
     const students = (roster as AttendanceRosterDbRow[]).map((s) => {
-      const hasGranularCounts =
-        s.present_days !== undefined ||
-        s.absent_days !== undefined ||
-        s.excused_days !== undefined ||
-        s.late_days !== undefined;
-      const summary = computeAttendanceSummary({
-        presentDays: hasGranularCounts ? Number(s.present_days) || 0 : Number(s.attended_days) || 0,
-        absentDays: hasGranularCounts
-          ? Number(s.absent_days) || 0
-          : Math.max(0, (Number(s.total_days) || 0) - (Number(s.attended_days) || 0)),
-        excusedDays: Number(s.excused_days) || 0,
-        lateDays: Number(s.late_days) || 0,
-      });
+      const summary = buildRowAttendanceSummary(s);
+
+      if (summary.eligibilityStatus === 'ELIGIBLE') eligibleCount++;
+      else if (summary.eligibilityStatus === 'AT_RISK') atRiskCount++;
+      else noDataCount++;
+
+      if (typeof summary.percentage === 'number') {
+        percentageSum += summary.percentage;
+        percentageCount++;
+      }
 
       return {
         ...s,
@@ -120,7 +152,7 @@ export class AttendanceService {
         eligible_days: summary.eligibleDays,
         percentage: summary.percentage,
         displayPercentage: summary.displayRate,
-        admissionNo: `LPF-ST-${s.student_id.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`,
+        admissionNo: formatAdmissionNo(s.student_id),
         eligibility: summary.eligibilityStatus,
         todayCheckInTime: s.today_recorded_at
           ? new Date(s.today_recorded_at).toLocaleTimeString('en-US', {
@@ -132,20 +164,8 @@ export class AttendanceService {
     });
 
     const totalStudents = students.length;
-    const eligibleCount = students.filter((s) => s.eligibility === 'ELIGIBLE').length;
-    const atRiskCount = students.filter((s) => s.eligibility === 'AT_RISK').length;
-    const noDataCount = students.filter((s) => s.eligibility === 'NO_DATA').length;
-    const recordedPercentages = students
-      .map((s) => s.percentage)
-      .filter((p): p is number => typeof p === 'number');
     const avgPercentage =
-      recordedPercentages.length > 0
-        ? Math.round(
-            (recordedPercentages.reduce((acc, p) => acc + p, 0) /
-              recordedPercentages.length) *
-              10
-          ) / 10
-        : null;
+      percentageCount > 0 ? Math.round((percentageSum / percentageCount) * 10) / 10 : null;
 
     return {
       classInfo: {
@@ -253,7 +273,7 @@ export class AttendanceService {
     const studentName = studentUser
       ? `${studentUser.first_name} ${studentUser.last_name}`
       : 'Student';
-    const admissionNo = `LPF-ST-${resolvedStudentId.replace(/[^0-9]/g, '').slice(-4).padStart(4, '0')}`;
+    const admissionNo = formatAdmissionNo(resolvedStudentId);
 
     const existing = await this.repository.findExistingAttendance(resolvedStudentId, targetDate);
     const alreadyMarked = Boolean(existing && existing.status === 'PRESENT' && status === 'PRESENT');
@@ -307,6 +327,9 @@ export class AttendanceService {
   }
 
   async simulateBatch(classId: string, attendanceRatio = 0.9, date?: string) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ForbiddenError('Attendance simulation is disabled in production.');
+    }
     const targetDate = date || new Date().toISOString().split('T')[0];
     const studentIds = await this.repository.getActiveStudentIdsInGroup(classId);
     const presentCount = Math.max(1, Math.round(studentIds.length * attendanceRatio));
@@ -322,47 +345,27 @@ export class AttendanceService {
   async exportClassCsv(classId: string): Promise<{ fileName: string; csvContent: string }> {
     const { className, roster } = await this.repository.getClassExportData(classId);
 
-    const sanitizeCsvField = (val: string): string => {
-      const s = String(val || '').trim();
-      const escaped = s.replace(/"/g, '""');
-      if (/^[=+\-@\t\r]/.test(escaped)) {
-        return `"'${escaped}"`;
-      }
-      return `"${escaped}"`;
-    };
-
     const header =
       'Student Name,Email,Student QR Token,Days Present,Late Days,Absent Days,Excused Days,Eligible Days,Attendance %,Eligibility Status\n';
     const rows = (roster as AttendanceExportDbRow[])
       .map((r) => {
-        const hasGranularCounts =
-          r.present_days !== undefined ||
-          r.absent_days !== undefined ||
-          r.excused_days !== undefined ||
-          r.late_days !== undefined;
-        const summary = computeAttendanceSummary({
-          presentDays: hasGranularCounts ? Number(r.present_days) || 0 : Number(r.attended_days) || 0,
-          absentDays: hasGranularCounts
-            ? Number(r.absent_days) || 0
-            : Math.max(0, (Number(r.total_days) || 0) - (Number(r.attended_days) || 0)),
-          excusedDays: Number(r.excused_days) || 0,
-          lateDays: Number(r.late_days) || 0,
-        });
+        const summary = buildRowAttendanceSummary(r);
         const eligibility =
           summary.eligibilityStatus === 'ELIGIBLE'
             ? 'ELIGIBLE'
             : summary.eligibilityStatus === 'NO_DATA'
               ? 'NO DATA'
               : 'AT-RISK (<80%)';
-        const studentName = sanitizeCsvField(`${r.first_name} ${r.last_name}`);
-        const email = sanitizeCsvField(r.email);
-        const qrToken = sanitizeCsvField(r.qr_token);
+        const studentName = escapeCsvCell(`${r.first_name} ${r.last_name}`.trim());
+        const email = escapeCsvCell(String(r.email || '').trim());
+        const qrToken = escapeCsvCell(String(r.qr_token || '').trim());
         return `${studentName},${email},${qrToken},${summary.presentDays},${summary.lateDays},${summary.absentDays},${summary.excusedDays},${summary.eligibleDays},${summary.displayRate},${eligibility}`;
       })
       .join('\n');
 
+    const safeBase = className.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Class';
     return {
-      fileName: `${className.replace(/\s+/g, '_')}_Attendance.csv`,
+      fileName: `${safeBase}_Attendance.csv`,
       csvContent: header + rows,
     };
   }

@@ -268,6 +268,9 @@ export class UsersRepository {
   }) {
     const hasSpecUpdate = params.specializationSubjectId !== undefined;
     await withTransaction(async (client) => {
+      const prevRes = await client.query(`SELECT role FROM users WHERE id = $1 LIMIT 1`, [params.id]);
+      const previousRole = prevRes.rows[0]?.role;
+
       await client.query(
         `UPDATE users 
          SET first_name = COALESCE($1, first_name),
@@ -287,6 +290,13 @@ export class UsersRepository {
           params.id,
         ]
       );
+
+      if (params.role && previousRole && params.role !== previousRole) {
+        await client.query(
+          `UPDATE user_sessions SET is_revoked = TRUE WHERE user_id = $1 AND is_revoked = FALSE`,
+          [params.id]
+        );
+      }
 
       await client.query(
         `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, details)
@@ -412,10 +422,24 @@ export class UsersRepository {
     email: string,
     passwordHash: string
   ): Promise<string> {
+    const existing = await query(
+      `SELECT id, role, is_active FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1;`,
+      [email]
+    );
+    if (existing.rows.length > 0) {
+      const row = existing.rows[0];
+      if (row.role !== 'PARENT' || !row.is_active) {
+        throw new ConflictError(
+          'Cannot link an inactive or non-parent account using this email address.',
+          'EMAIL_CONFLICT'
+        );
+      }
+      return String(row.id);
+    }
+
     const res = await query(
       `INSERT INTO users (id, first_name, last_name, email, password_hash, role, is_active)
-       VALUES ($1, $2, $3, $4, $5, 'PARENT', true)
-       ON CONFLICT (email) DO UPDATE SET is_active = true
+       VALUES ($1, $2, $3, LOWER($4), $5, 'PARENT', true)
        RETURNING id;`,
       [parentId, firstName, lastName, email, passwordHash]
     );

@@ -437,9 +437,9 @@ export class TeacherMaterialsRepository {
 
   async findMaterialAuthMeta(
     materialId: string
-  ): Promise<{ subject_id: string; uploaded_by: string } | null> {
+  ): Promise<{ subject_id: string; uploaded_by: string; academic_group_id: string | null } | null> {
     const res = await query(
-      `SELECT t.subject_id, lm.created_by AS uploaded_by
+      `SELECT t.subject_id, lm.created_by AS uploaded_by, lm.academic_group_id
        FROM learning_materials lm
        JOIN subtopics st ON st.id = lm.subtopic_id
        JOIN topics t ON t.id = st.topic_id
@@ -452,9 +452,9 @@ export class TeacherMaterialsRepository {
 
   async findMaterialFileAuthMeta(
     fileId: string
-  ): Promise<{ subject_id: string; uploaded_by: string } | null> {
+  ): Promise<{ subject_id: string; uploaded_by: string; academic_group_id: string | null } | null> {
     const res = await query(
-      `SELECT t.subject_id, lm.created_by AS uploaded_by
+      `SELECT t.subject_id, lm.created_by AS uploaded_by, lm.academic_group_id
        FROM learning_material_files lmf
        JOIN learning_materials lm ON lmf.material_id = lm.id
        JOIN subtopics st ON st.id = lm.subtopic_id

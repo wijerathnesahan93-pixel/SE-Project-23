@@ -14,7 +14,8 @@ export class StudentAssignmentsController extends BaseController {
 
   public listAssignments = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
-    this.ok(res, await this.service.listAssignments(studentId));
+    const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
+    this.ok(res, await this.service.listAssignments(studentId, academicYearId));
   });
 
   public getMcqAttempt = this.handle(async (req: Request, res: Response): Promise<void> => {
@@ -77,16 +78,23 @@ export class StudentAssignmentsController extends BaseController {
 
   public getSubjectWeeks = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
-    this.ok(res, await this.service.getSubjectWeeks(String(req.params.id), studentId));
+    const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
+    this.ok(res, await this.service.getSubjectWeeks(String(req.params.id), studentId, academicYearId));
   });
 
   public getSubjectMaterials = this.handle(
     async (req: Request, res: Response): Promise<void> => {
       const studentId = resolveTargetStudentId(req, req.query.studentId as string);
       const weekFilter = req.query.week ? parseInt(String(req.query.week), 10) : null;
+      const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
       this.ok(
         res,
-        await this.service.getSubjectMaterials(String(req.params.id), studentId, weekFilter)
+        await this.service.getSubjectMaterials(
+          String(req.params.id),
+          studentId,
+          weekFilter,
+          academicYearId
+        )
       );
     }
   );

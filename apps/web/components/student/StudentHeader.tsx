@@ -2,10 +2,11 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Search, ChevronDown, Menu, Calendar } from 'lucide-react';
+import { Search, ChevronDown, Menu, Calendar, History } from 'lucide-react';
 import { StudentProfile } from './types';
 import { useStudentLayout } from './StudentLayoutContext';
 import { useAcademicTerm } from '@/context/AcademicTermContext';
+import { useStudentAcademicYear } from '@/context/StudentAcademicYearContext';
 import { NotificationBell } from '@/components/shared/NotificationBell';
 
 interface StudentHeaderProps {
@@ -40,6 +41,7 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
   const { toggleMobileOpen } = useStudentLayout();
   const handleToggle = onToggleMobileMenu || toggleMobileOpen;
   const academicTerm = useAcademicTerm();
+  const { years, selectedYearId, setSelectedYearId, isReadOnlyArchive } = useStudentAcademicYear();
 
   return (
     <header className="h-[72px] bg-white/95 backdrop-blur-md border-b border-[#EAE7F0] px-6 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30 select-none shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
@@ -97,10 +99,40 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
       <div className="flex items-center gap-3 shrink-0">
         {rightBadge}
 
-        <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F0FF] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#7655C9] max-w-[190px]">
-          <Calendar size={13} className="shrink-0" />
-          <span className="truncate">{academicTerm}</span>
-        </div>
+        {years.length > 1 ? (
+          <label
+            className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 border rounded-xl text-xs font-bold transition-colors ${
+              isReadOnlyArchive
+                ? 'bg-amber-50 border-amber-300 text-amber-800'
+                : 'bg-[#F4F0FF] border-[#DDD6FE] text-[#7655C9]'
+            }`}
+            title="Switch academic year to view current or past classes"
+          >
+            {isReadOnlyArchive ? (
+              <History size={13} className="shrink-0" />
+            ) : (
+              <Calendar size={13} className="shrink-0" />
+            )}
+            <select
+              value={selectedYearId || ''}
+              onChange={(e) => setSelectedYearId(e.target.value)}
+              aria-label="Select academic year"
+              className="bg-transparent text-xs font-bold focus:outline-none cursor-pointer max-w-[190px] truncate"
+            >
+              {years.map((y) => (
+                <option key={y.academicYearId} value={y.academicYearId}>
+                  {y.yearName} · {y.className}
+                  {y.isActive ? '' : ' (Archive)'}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F0FF] border border-[#DDD6FE] rounded-xl text-xs font-bold text-[#7655C9] max-w-[190px]">
+            <Calendar size={13} className="shrink-0" />
+            <span className="truncate">{academicTerm}</span>
+          </div>
+        )}
 
         {/* Notifications Popover */}
         <NotificationBell />
