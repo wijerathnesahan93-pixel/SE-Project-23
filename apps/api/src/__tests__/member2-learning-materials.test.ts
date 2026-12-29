@@ -94,7 +94,8 @@ test('M2-MAT-02: createSubtopic validates parent topic existence, teacher isolat
     name: 'Acceleration',
   });
   assert.equal(res.name, 'Acceleration');
-  assert.equal(createdSubtopic?.topicId, 'top_1');
+  assert.ok(createdSubtopic);
+  assert.equal((createdSubtopic as unknown as { topicId: string }).topicId, 'top_1');
 });
 
 test('M2-MAT-03: deleteTopic and updateSubtopic enforce ownership and not-found checks', async () => {

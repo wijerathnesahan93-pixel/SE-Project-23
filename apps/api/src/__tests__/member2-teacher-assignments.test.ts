@@ -184,8 +184,10 @@ test('M2-ASG-03: gradeSubmission validates mark bounds, computes percentage, and
     feedback: 'Clear methodology',
   });
 
-  assert.equal((gradedPayload as Record<string, unknown>)?.cleanMark, 40);
-  assert.equal((gradedPayload as Record<string, unknown>)?.percentage, 80);
-  assert.equal((notifiedPayload as Record<string, unknown>)?.studentId, 'stu_1');
-  assert.equal((notifiedPayload as Record<string, unknown>)?.percentage, 80);
+  assert.ok(gradedPayload);
+  assert.ok(notifiedPayload);
+  assert.equal((gradedPayload as unknown as Record<string, unknown>).cleanMark, 40);
+  assert.equal((gradedPayload as unknown as Record<string, unknown>).percentage, 80);
+  assert.equal((notifiedPayload as unknown as Record<string, unknown>).studentId, 'stu_1');
+  assert.equal((notifiedPayload as unknown as Record<string, unknown>).percentage, 80);
 });
