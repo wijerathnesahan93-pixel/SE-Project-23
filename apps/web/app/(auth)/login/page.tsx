@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { fetchAPI } from '../../../lib/api';
-import { saveAuthSession, getStoredUser, getStoredToken, type AuthUser } from '../../../lib/auth';
+import { saveAuthSession, getStoredUser, clearAuthSession, type AuthUser } from '../../../lib/auth';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useInstitute } from '../../../context/InstituteContext';
 
@@ -23,21 +23,35 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [successRole, setSuccessRole] = useState('');
 
-  // Auto-redirect if already authenticated
+  // Verify existing session against the backend before auto-redirecting,
+  // and clear stale localStorage if the HttpOnly cookie is absent/expired.
   React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const user = getStoredUser();
-      const token = getStoredToken();
-      if (token && user?.role === 'ADMIN') {
-        router.replace('/admin');
-      } else if (token && user?.role === 'TEACHER') {
-        router.replace('/teacher');
-      } else if (token && user?.role === 'STUDENT') {
-        router.replace('/student/home');
-      } else if (token && user?.role === 'PARENT') {
-        router.replace('/parent/dashboard');
+    if (typeof window === 'undefined') return;
+    const storedUser = getStoredUser();
+    if (!storedUser) return;
+
+    let cancelled = false;
+    void fetchAPI<{ user: AuthUser }>('/auth/me', { cache: 'no-store' }).then((res) => {
+      if (cancelled) return;
+      if (res.success && res.data?.user && isSupportedRole(res.data.user.role)) {
+        const role = res.data.user.role;
+        if (role === 'ADMIN') {
+          router.replace('/admin');
+        } else if (role === 'TEACHER') {
+          router.replace('/teacher');
+        } else if (role === 'STUDENT') {
+          router.replace('/student/home');
+        } else if (role === 'PARENT') {
+          router.replace('/parent/dashboard');
+        }
+      } else {
+        clearAuthSession(true);
       }
-    }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {

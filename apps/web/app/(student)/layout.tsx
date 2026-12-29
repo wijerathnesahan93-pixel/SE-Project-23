@@ -142,8 +142,10 @@ export default function StudentLayout({
 
             {/* Main Content Area (Offset by 240px on desktop for fixed sidebar) */}
             <div className={`flex-1 lg:pl-[240px] flex flex-col min-w-0 ${isAiChat ? 'h-screen overflow-hidden' : ''}`}>
-              <StudentArchiveBanner />
-              {children}
+              <StudentArchiveBanner key="student-archive-banner" />
+              <div key="student-content" className="contents">
+                {children}
+              </div>
             </div>
           </div>
         </StudentLayoutContext.Provider>

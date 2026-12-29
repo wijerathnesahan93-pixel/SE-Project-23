@@ -82,6 +82,17 @@ export function invalidateUserSessionsCache(userId: string) {
   }
 }
 
+function clearAuthCookie(res: Response): void {
+  if (typeof res.clearCookie === 'function') {
+    res.clearCookie('lpf_auth_token', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+  }
+}
+
 export async function requireAuth(
   req: Request,
   res: Response<APIResponse>,
@@ -124,6 +135,7 @@ export async function requireAuth(
     let resolvedRole: UserRole = decoded.role;
     if (cached && now - cached.cachedAt < SESSION_CACHE_TTL_MS) {
       if (cached.isRevoked) {
+        clearAuthCookie(res);
         res.status(401).json({
           success: false,
           error: {
@@ -134,6 +146,7 @@ export async function requireAuth(
         return;
       }
       if (!cached.isActive) {
+        clearAuthCookie(res);
         res.status(403).json({
           success: false,
           error: {
@@ -144,6 +157,7 @@ export async function requireAuth(
         return;
       }
       if (cached.expiresAt < now) {
+        clearAuthCookie(res);
         res.status(401).json({
           success: false,
           error: {
@@ -169,12 +183,7 @@ export async function requireAuth(
 
       // Enforce fail-closed session existence check
       if (sessionRes.rows.length === 0) {
-        res.clearCookie('lpf_auth_token', {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          path: '/',
-        });
+        clearAuthCookie(res);
         res.status(401).json({
           success: false,
           error: {
@@ -212,12 +221,7 @@ export async function requireAuth(
       hashes.add(tokenHash);
 
       if (session.is_revoked) {
-        res.clearCookie('lpf_auth_token', {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          path: '/',
-        });
+        clearAuthCookie(res);
         res.status(401).json({
           success: false,
           error: {
@@ -229,6 +233,7 @@ export async function requireAuth(
       }
 
       if (!session.is_active) {
+        clearAuthCookie(res);
         res.status(403).json({
           success: false,
           error: {
@@ -240,6 +245,7 @@ export async function requireAuth(
       }
 
       if (expTime < now) {
+        clearAuthCookie(res);
         res.status(401).json({
           success: false,
           error: {
@@ -260,6 +266,7 @@ export async function requireAuth(
       errName === 'TokenExpiredError' ||
       errName === 'NotBeforeError'
     ) {
+      clearAuthCookie(res);
       res.status(401).json({
         success: false,
         error: {

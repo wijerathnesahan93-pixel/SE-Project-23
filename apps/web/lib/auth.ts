@@ -44,13 +44,17 @@ export function clearAuthSession(skipRemoteLogout = false): void {
     void fetch(`${resolveApiBaseUrl(true)}/auth/logout`, { method: 'POST', credentials: 'include' }).catch((err) => {
       console.warn('[auth] Remote logout request failed during session clear:', err);
     });
+    void fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch((err) => {
+      console.warn('[auth] Local cookie clear request failed during session clear:', err);
+    });
   }
 }
 
 /**
  * Reliable logout helper for all portals:
- * 1. Awaits /auth/logout (with a 3s timeout) so the HttpOnly cookie is cleared
- *    BEFORE navigation — preventing middleware.ts from bouncing the user back in.
+ * 1. Awaits both /api/v1/auth/logout (DB session revocation) and /api/auth/logout
+ *    (guaranteed same-origin HttpOnly cookie clearing) with a 3s timeout BEFORE
+ *    navigation — preventing middleware.ts from bouncing the user back in.
  * 2. Clears localStorage, API caches, and legacy cookies.
  * 3. Performs a hard navigation to /login to reset all React/Next.js router state.
  */
@@ -59,11 +63,18 @@ export async function performLogout(redirectPath = '/login'): Promise<void> {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 3000);
   try {
-    await fetch(`${resolveApiBaseUrl(true)}/auth/logout`, {
-      method: 'POST',
-      credentials: 'include',
-      signal: controller.signal,
-    });
+    await Promise.allSettled([
+      fetch(`${resolveApiBaseUrl(true)}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        signal: controller.signal,
+      }),
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        signal: controller.signal,
+      }),
+    ]);
   } catch (err) {
     console.warn('[auth] Remote logout timed out or failed, proceeding with local clear:', err);
   } finally {

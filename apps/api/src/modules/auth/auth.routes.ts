@@ -15,7 +15,9 @@ export const authModuleRouter = Router();
 authModuleRouter.post('/login', loginRateLimiter, validateRequest(loginBodySchema), authController.login);
 authModuleRouter.post('/forgot-password', loginRateLimiter, validateRequest(forgotPasswordBodySchema), authController.forgotPassword);
 authModuleRouter.post('/reset-password', loginRateLimiter, validateRequest(resetPasswordBodySchema), authController.resetPassword);
-authModuleRouter.post('/logout', requireAuth, validateRequest(optionalEmptyBodySchema), authController.logout);
+// Logout must stay idempotent and always clear the HttpOnly cookie even when the session is expired/revoked.
+// Cross-site mutations remain blocked by the global CSRF origin/Sec-Fetch-Site middleware in server.ts.
+authModuleRouter.post('/logout', validateRequest(optionalEmptyBodySchema), authController.logout);
 authModuleRouter.get('/me', requireAuth, authController.me);
 authModuleRouter.get('/current-term', requireAuth, authController.getCurrentTerm);
 authModuleRouter.get('/institute', authController.getInstitute);
