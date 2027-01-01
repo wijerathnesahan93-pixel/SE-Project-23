@@ -124,18 +124,25 @@ export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput)
   // Divider line
   ops.push('0.85 0.84 0.90 RG 1 w 40 702 m 572 702 l S');
 
-  // Student & Term Metadata Box
+  // Student & Term Metadata Box (separate BT/ET blocks so Td coordinates are absolute)
   ops.push('0.14 0.13 0.18 rg');
-  ops.push(`BT /F2 10 Tf 40 684 Td (Student Name:) Tj /F1 10 Tf 125 684 Td (${escapePdfText(input.student.fullName)}) Tj ET`);
-  ops.push(`BT /F2 10 Tf 330 684 Td (Student ID:) Tj /F1 10 Tf 410 684 Td (${escapePdfText(input.student.studentCode)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 40 684 Td (Student Name:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 125 684 Td (${escapePdfText(input.student.fullName)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 330 684 Td (Student ID:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 410 684 Td (${escapePdfText(input.student.studentCode)}) Tj ET`);
 
-  ops.push(`BT /F2 10 Tf 40 668 Td (Academic Level:) Tj /F1 10 Tf 125 668 Td (${escapePdfText(input.student.academicLevel)}) Tj ET`);
-  ops.push(`BT /F2 10 Tf 330 668 Td (Class / Group:) Tj /F1 10 Tf 410 668 Td (${escapePdfText(input.student.academicGroup)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 40 668 Td (Academic Level:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 125 668 Td (${escapePdfText(input.student.academicLevel)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 330 668 Td (Class / Group:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 410 668 Td (${escapePdfText(input.student.academicGroup)}) Tj ET`);
 
-  ops.push(`BT /F2 10 Tf 40 652 Td (Academic Period:) Tj /F1 10 Tf 125 652 Td (${escapePdfText(`${input.term.academicYearName} - ${input.term.termName}`)}) Tj ET`);
-  ops.push(`BT /F2 10 Tf 330 652 Td (Issue Date:) Tj /F1 10 Tf 410 652 Td (${escapePdfText(input.term.issueDate)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 40 652 Td (Academic Period:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 125 652 Td (${escapePdfText(`${input.term.academicYearName} - ${input.term.termName}`)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 330 652 Td (Issue Date:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 410 652 Td (${escapePdfText(input.term.issueDate)}) Tj ET`);
 
-  ops.push(`BT /F2 9 Tf 40 636 Td (Report Reference:) Tj /F1 9 Tf 125 636 Td (${escapePdfText(input.term.serialNumber)}) Tj ET`);
+  ops.push(`BT /F2 9 Tf 40 636 Td (Report Reference:) Tj ET`);
+  ops.push(`BT /F1 9 Tf 125 636 Td (${escapePdfText(input.term.serialNumber)}) Tj ET`);
 
   // Subjects Table Header
   let y = 608;
@@ -190,11 +197,13 @@ export function generateTermAcademicReportPdf(input: TermAcademicReportPdfInput)
       : 'No Data');
   const latePart =
     typeof input.attendance.lateDays === 'number' ? `   |   Late: ${input.attendance.lateDays}` : '';
+  ops.push(`BT /F2 10 Tf 48 ${y - 4} Td (Term Academic Summary:) Tj ET`);
   ops.push(
-    `BT /F2 10 Tf 48 ${y - 4} Td (Term Academic Summary:) Tj /F1 10 Tf 180 ${y - 4} Td (Overall Average: ${escapePdfText(overallAvgText)}   |   Grade: ${escapePdfText(input.overallGrade)}   |   Standing: ${escapePdfText(input.standing)}) Tj ET`
+    `BT /F1 10 Tf 180 ${y - 4} Td (Overall Average: ${escapePdfText(overallAvgText)}   |   Grade: ${escapePdfText(input.overallGrade)}   |   Standing: ${escapePdfText(input.standing)}) Tj ET`
   );
+  ops.push(`BT /F2 10 Tf 48 ${y - 24} Td (Term Attendance Summary:) Tj ET`);
   ops.push(
-    `BT /F2 10 Tf 48 ${y - 24} Td (Term Attendance Summary:) Tj /F1 10 Tf 185 ${y - 24} Td (Present: ${input.attendance.presentDays}${latePart}   |   Absent: ${input.attendance.absentDays}   |   Excused: ${input.attendance.excusedDays}   |   Total: ${input.attendance.totalDays}   |   Rate: ${escapePdfText(attRateText)}) Tj ET`
+    `BT /F1 10 Tf 185 ${y - 24} Td (Present: ${input.attendance.presentDays}${latePart}   |   Absent: ${input.attendance.absentDays}   |   Excused: ${input.attendance.excusedDays}   |   Total: ${input.attendance.totalDays}   |   Rate: ${escapePdfText(attRateText)}) Tj ET`
   );
 
   // Signatory Footer
@@ -290,19 +299,39 @@ export interface TeacherDiagnosticPdfInput {
  * Generates an official %PDF-1.4 Teacher Diagnostic Summary report (SD-04).
  */
 export function generateTeacherDiagnosticSummaryPdf(input: TeacherDiagnosticPdfInput): Buffer {
-  const ops: string[] = [];
+  const pageOpsList: string[][] = [];
+  let ops: string[] = [];
 
-  ops.push('0.46 0.33 0.79 rg');
-  ops.push('40 725 532 42 re f');
-  ops.push('1 1 1 rg');
-  ops.push(`BT /F2 14 Tf 52 746 Td (${escapePdfText(input.instituteName || 'LPF Academy')}) Tj ET`);
-  ops.push('BT /F1 9 Tf 52 733 Td (TEACHER DIAGNOSTIC PERFORMANCE SUMMARY) Tj ET');
+  const pushHeader = (isContinuation: boolean) => {
+    ops.push('0.46 0.33 0.79 rg');
+    ops.push('40 725 532 42 re f');
+    ops.push('1 1 1 rg');
+    ops.push(`BT /F2 14 Tf 52 746 Td (${escapePdfText(input.instituteName || 'LPF Academy')}) Tj ET`);
+    ops.push(
+      `BT /F1 9 Tf 52 733 Td (TEACHER DIAGNOSTIC PERFORMANCE SUMMARY${isContinuation ? ' (CONTINUED)' : ''}) Tj ET`
+    );
+  };
+
+  const pushTableHeader = (yPos: number) => {
+    ops.push(`0.94 0.93 0.98 rg 40 ${yPos - 6} 532 22 re f`);
+    ops.push('0.14 0.13 0.18 rg');
+    ops.push(`BT /F2 9 Tf 46 ${yPos} Td (SYLLABUS TOPIC) Tj ET`);
+    ops.push(`BT /F2 9 Tf 235 ${yPos} Td (MASTERY %) Tj ET`);
+    ops.push(`BT /F2 9 Tf 305 ${yPos} Td (DIAGNOSTIC TIER) Tj ET`);
+    ops.push(`BT /F2 9 Tf 430 ${yPos} Td (BELOW 50% / TOTAL) Tj ET`);
+  };
+
+  pushHeader(false);
 
   ops.push('0.14 0.13 0.18 rg');
-  ops.push(`BT /F2 10 Tf 40 698 Td (Teacher:) Tj /F1 10 Tf 110 698 Td (${escapePdfText(input.teacherName)}) Tj ET`);
-  ops.push(`BT /F2 10 Tf 320 698 Td (Generated:) Tj /F1 10 Tf 390 698 Td (${escapePdfText(input.generatedDate)}) Tj ET`);
-  ops.push(`BT /F2 10 Tf 40 682 Td (Subject:) Tj /F1 10 Tf 110 682 Td (${escapePdfText(input.subjectName)}) Tj ET`);
-  ops.push(`BT /F2 10 Tf 320 682 Td (Cohort:) Tj /F1 10 Tf 390 682 Td (${escapePdfText(input.academicGroupName)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 40 698 Td (Teacher:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 110 698 Td (${escapePdfText(input.teacherName)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 320 698 Td (Generated:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 390 698 Td (${escapePdfText(input.generatedDate)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 40 682 Td (Subject:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 110 682 Td (${escapePdfText(input.subjectName)}) Tj ET`);
+  ops.push(`BT /F2 10 Tf 320 682 Td (Cohort:) Tj ET`);
+  ops.push(`BT /F1 10 Tf 390 682 Td (${escapePdfText(input.academicGroupName)}) Tj ET`);
 
   ops.push('0.96 0.96 0.99 rg 40 644 532 28 re f');
   ops.push('0.14 0.13 0.18 rg');
@@ -311,28 +340,31 @@ export function generateTeacherDiagnosticSummaryPdf(input: TeacherDiagnosticPdfI
   );
 
   let y = 620;
-  ops.push(`0.94 0.93 0.98 rg 40 ${y - 6} 532 22 re f`);
-  ops.push('0.14 0.13 0.18 rg');
-  ops.push(`BT /F2 9 Tf 46 ${y} Td (SYLLABUS TOPIC) Tj ET`);
-  ops.push(`BT /F2 9 Tf 235 ${y} Td (MASTERY %) Tj ET`);
-  ops.push(`BT /F2 9 Tf 305 ${y} Td (DIAGNOSTIC TIER) Tj ET`);
-  ops.push(`BT /F2 9 Tf 430 ${y} Td (BELOW 50% / TOTAL) Tj ET`);
-
+  pushTableHeader(y);
   y -= 22;
-  const topics = input.topics.slice(0, 18);
+
+  const topics = input.topics || [];
   if (topics.length === 0) {
     ops.push(`BT /F1 9 Tf 46 ${y} Td (No topic assessment data matches the selected filter criteria.) Tj ET`);
     y -= 20;
   } else {
     for (const t of topics) {
-      if (y < 95) break;
+      if (y < 95) {
+        ops.push('BT /F1 8 Tf 40 52 Td (Confidential Diagnostic Summary - Continued on next page...) Tj ET');
+        pageOpsList.push(ops);
+        ops = [];
+        pushHeader(true);
+        y = 698;
+        pushTableHeader(y);
+        y -= 22;
+      }
       ops.push(`BT /F1 9 Tf 46 ${y} Td (${escapePdfText(t.name.slice(0, 34))}) Tj ET`);
       ops.push(`BT /F2 9 Tf 245 ${y} Td (${escapePdfText(`${t.masteryPercentage}%`)}) Tj ET`);
       ops.push(`BT /F1 9 Tf 305 ${y} Td (${escapePdfText(t.diagnosticTier.slice(0, 22))}) Tj ET`);
       ops.push(
         `BT /F1 9 Tf 450 ${y} Td (${escapePdfText(`${t.studentsBelow50Count} / ${t.totalStudentsAssessed}`)}) Tj ET`
       );
-      if (t.strugglingStudentNames.length > 0 && y > 115) {
+      if (t.strugglingStudentNames.length > 0 && y > 105) {
         y -= 13;
         ops.push(
           `BT /F1 8 Tf 56 ${y} Td (Priority Support: ${escapePdfText(t.strugglingStudentNames.join(', ').slice(0, 88))}) Tj ET`
@@ -344,17 +376,33 @@ export function generateTeacherDiagnosticSummaryPdf(input: TeacherDiagnosticPdfI
   }
 
   ops.push('BT /F1 8 Tf 40 52 Td (Confidential Diagnostic Summary - Strictly scoped to assigned teacher classes & subjects.) Tj ET');
+  pageOpsList.push(ops);
 
-  const streamContent = ops.join('\n');
-  const streamByteLen = Buffer.byteLength(streamContent, 'utf-8');
+  const fontRegularObjNum = 3 + pageOpsList.length * 2;
+  const fontBoldObjNum = fontRegularObjNum + 1;
+  const pageObjNums: number[] = [];
+  const pageAndStreamObjects: string[] = [];
+
+  for (let i = 0; i < pageOpsList.length; i++) {
+    const pageObjNum = 3 + i * 2;
+    const contentObjNum = pageObjNum + 1;
+    pageObjNums.push(pageObjNum);
+    const streamContent = pageOpsList[i].join('\n');
+    const streamByteLen = Buffer.byteLength(streamContent, 'utf-8');
+    pageAndStreamObjects.push(
+      `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${contentObjNum} 0 R /Resources << /Font << /F1 ${fontRegularObjNum} 0 R /F2 ${fontBoldObjNum} 0 R >> >> >>\nendobj\n`
+    );
+    pageAndStreamObjects.push(
+      `${contentObjNum} 0 obj\n<< /Length ${streamByteLen} >>\nstream\n${streamContent}\nendstream\nendobj\n`
+    );
+  }
 
   const objects: string[] = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
-    `4 0 obj\n<< /Length ${streamByteLen} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageObjNums.length} >>\nendobj\n`,
+    ...pageAndStreamObjects,
+    `${fontRegularObjNum} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`,
+    `${fontBoldObjNum} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n`,
   ];
 
   let pdf = '%PDF-1.4\n';

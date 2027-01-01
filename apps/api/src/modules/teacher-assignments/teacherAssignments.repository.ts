@@ -548,7 +548,7 @@ export class TeacherAssignmentsRepository {
     const [qRes, subsRes, ansRes] = await Promise.all([
       query(
         `
-          SELECT id, title, question_text, sort_order, option_a, option_b, option_c, option_d, correct_option
+          SELECT id, title, question_text, sort_order, allocated_marks, option_a, option_b, option_c, option_d, correct_option
           FROM mcq_questions
           WHERE assignment_id = $1
           ORDER BY sort_order ASC

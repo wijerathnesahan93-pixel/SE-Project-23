@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { FILE_UPLOAD_LIMITS } from '@lpf/shared';
 import { BadRequestError } from '../core/AppError';
 import {
   ObjectStorageAdapter,
@@ -11,7 +12,7 @@ import { generateCourseworkFallbackPdf } from './pdfReport.service';
 
 export type StorageBucket = StorageBucketName;
 
-const MAX_UPLOAD_BYTES = 52428800; // 50 MB
+const MAX_UPLOAD_BYTES = FILE_UPLOAD_LIMITS.MAX_FILE_SIZE_BYTES; // 50 MB
 
 const ALLOWED_EXTENSIONS_BY_BUCKET: Record<StorageBucket, Set<string>> = {
   materials: new Set([

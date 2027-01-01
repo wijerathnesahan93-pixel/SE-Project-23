@@ -76,6 +76,7 @@ export class UsersRepository {
     let sql = `
       SELECT 
         u.id, u.email, u.first_name, u.last_name, u.role, u.is_active, u.created_at,
+        COUNT(*) OVER()::int as total_count,
         rfid.rfid_card_uid, ag.custom_name as group_name, al.custom_name as level_name,
         (
           SELECT STRING_AGG(DISTINCT s.name, ', ')
@@ -101,7 +102,7 @@ export class UsersRepository {
       LEFT JOIN academic_levels al ON al.id = ag.academic_level_id
       WHERE 1=1
     `;
-    const params: any[] = [];
+    const params: unknown[] = [];
 
     if (filters.role && filters.role !== 'ALL') {
       params.push(filters.role);
@@ -128,9 +129,15 @@ export class UsersRepository {
       query(`SELECT role, is_active, count(*)::int as count FROM users GROUP BY role, is_active;`),
     ]);
 
+    const total =
+      result.rows.length > 0 && result.rows[0].total_count !== undefined
+        ? Number(result.rows[0].total_count)
+        : 0;
+
     return {
       users: result.rows,
       stats: statsQuery.rows,
+      total,
     };
   }
 

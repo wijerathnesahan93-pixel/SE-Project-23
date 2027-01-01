@@ -69,11 +69,11 @@ export interface InstituteBrandingDto {
 }
 
 export interface AdminDashboardStatsDto {
-  students?: { count: number };
-  teachers?: { count: number };
-  parents?: { count: number };
-  groups?: { count: number | string };
-  subjects?: { count: number };
+  students?: { count: number; statusBadge?: string };
+  teachers?: { count: number; statusBadge?: string };
+  parents?: { count: number; statusBadge?: string };
+  groups?: { count: number | string; statusBadge?: string };
+  subjects?: { count: number; statusBadge?: string };
 }
 
 export interface AdminAttendanceGroupOverviewDto {

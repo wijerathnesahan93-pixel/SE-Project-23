@@ -17,6 +17,7 @@ studentAssignmentsModuleRouter.use(
 studentAssignmentsModuleRouter.get('/assignments', studentAssignmentsController.listAssignments);
 studentAssignmentsModuleRouter.get(
   '/assignments/:id/mcq',
+  validateRequest(idParamSchema, 'params'),
   studentAssignmentsController.getMcqAttempt
 );
 studentAssignmentsModuleRouter.post(
@@ -34,17 +35,21 @@ studentAssignmentsModuleRouter.post(
 );
 studentAssignmentsModuleRouter.get(
   '/assignments/:id/download',
+  validateRequest(idParamSchema, 'params'),
   studentAssignmentsController.downloadCoursework
 );
 studentAssignmentsModuleRouter.get(
   '/assignments/:id/result',
+  validateRequest(idParamSchema, 'params'),
   studentAssignmentsController.getAssignmentResult
 );
 studentAssignmentsModuleRouter.get(
   '/subjects/:id/weeks',
+  validateRequest(idParamSchema, 'params'),
   studentAssignmentsController.getSubjectWeeks
 );
 studentAssignmentsModuleRouter.get(
   '/subjects/:id/materials',
+  validateRequest(idParamSchema, 'params'),
   studentAssignmentsController.getSubjectMaterials
 );

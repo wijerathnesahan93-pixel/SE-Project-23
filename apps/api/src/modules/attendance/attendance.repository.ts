@@ -182,7 +182,7 @@ export class AttendanceRepository {
     }
 
     const userRes = await query(
-      `SELECT id FROM users WHERE id = $1 OR UPPER(email) = UPPER($1) LIMIT 1`,
+      `SELECT id FROM users WHERE (id = $1 OR UPPER(email) = UPPER($1)) AND role = 'STUDENT' AND is_active = true LIMIT 1`,
       [rawCode]
     );
     if (userRes.rows.length > 0) {
@@ -203,7 +203,7 @@ export class AttendanceRepository {
   async findExistingAttendance(studentId: string, targetDate: string | null) {
     const existingCheck = await query(
       `
-        SELECT id, status, recorded_at 
+        SELECT id, date, status, recorded_at 
         FROM attendance_records 
         WHERE student_id = $1 AND date = COALESCE($2::date, CURRENT_DATE)
         LIMIT 1;

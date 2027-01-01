@@ -21,8 +21,6 @@ import {
   invalidateApiCache,
 } from '../../../../lib/api';
 
-const LOCAL_STORAGE_KEY = 'lpf_parent_student_relationships_cache';
-
 interface ParentStudentLinksResponse {
   relationships: ParentStudentRelationship[];
   candidateParents?: CandidateUser[];
@@ -90,11 +88,6 @@ export default function ParentStudentLinkingPage() {
         setCachedApiResponse('/admin/parent-student-links', res);
         if (Array.isArray(res.data.relationships)) {
           setRelationships(res.data.relationships);
-          try {
-            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(res.data.relationships));
-          } catch (storageErr) {
-            console.warn('[ParentStudent] Failed to cache relationships in localStorage:', storageErr);
-          }
         }
         if (Array.isArray(res.data.candidateParents)) {
           setCandidateParents(res.data.candidateParents);
@@ -106,28 +99,11 @@ export default function ParentStudentLinkingPage() {
           setAvailableGroups(res.data.availableGroups);
         }
       } else {
-        const local = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (local) {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed)) {
-            setRelationships(parsed);
-          }
-        }
+        showFeedback(res.error?.message || 'Failed to load parent-student links.', 'error');
       }
     } catch (err) {
       console.warn('[ParentStudent] Failed to fetch parent-student links:', err);
-      showFeedback('Could not refresh parent-student links from server; showing cached data.', 'error');
-      const local = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (local) {
-        try {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed)) {
-            setRelationships(parsed);
-          }
-        } catch (parseErr) {
-          console.warn('[ParentStudent] Failed to parse cached relationships:', parseErr);
-        }
-      }
+      showFeedback('Could not refresh parent-student links from server.', 'error');
     } finally {
       setLoading(false);
     }
@@ -263,11 +239,6 @@ export default function ParentStudentLinkingPage() {
       },
     });
     invalidateApiCache('/admin/dashboard-overview');
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-    } catch (storageErr) {
-      console.warn('[ParentStudent] Failed to update localStorage cache:', storageErr);
-    }
 
     showFeedback(`Successfully created verified parent-student link for ${pName}!`);
   };
@@ -339,11 +310,6 @@ export default function ParentStudentLinkingPage() {
       },
     });
     invalidateApiCache('/admin/dashboard-overview');
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newList));
-    } catch (storageErr) {
-      console.warn('[ParentStudent] Failed to update localStorage cache:', storageErr);
-    }
 
     showFeedback('Parent-student relationship updated successfully!');
   };
@@ -369,11 +335,6 @@ export default function ParentStudentLinkingPage() {
       },
     });
     invalidateApiCache('/admin/dashboard-overview');
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-    } catch (storageErr) {
-      console.warn('[ParentStudent] Failed to update localStorage cache:', storageErr);
-    }
 
     showFeedback(`Unlinked ${rel.parentName} successfully.`, 'success');
   };

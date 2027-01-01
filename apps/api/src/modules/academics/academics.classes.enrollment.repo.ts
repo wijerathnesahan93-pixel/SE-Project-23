@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { ConflictError } from '../../core/AppError';
 import { hashPassword } from '../../lib/passwordHash';
 import { withTransaction } from '../../db/index';
 import { getActiveAcademicYearIdQuery } from './academics.classes.terms.repo';
@@ -29,7 +30,10 @@ export async function enrolStudentInClassTransactionQuery(params: {
     ]);
     if (userCheck.rows.length > 0) {
       if (userCheck.rows[0].role !== 'STUDENT') {
-        throw new Error('ROLE_CONFLICT: Only STUDENT accounts can be enrolled into a class cohort.');
+        throw new ConflictError(
+          'Only STUDENT accounts can be enrolled into a class cohort.',
+          'ROLE_CONFLICT'
+        );
       }
       studentId = userCheck.rows[0].id;
     } else {
@@ -72,7 +76,10 @@ export async function enrolStudentInClassTransactionQuery(params: {
       [finalQr]
     );
     if (rfidOwner.rows.length > 0 && rfidOwner.rows[0].student_id !== studentId) {
-      throw new Error('QR_CONFLICT: This Digital QR ID is already assigned to another student.');
+      throw new ConflictError(
+        'This Digital QR ID is already assigned to another student.',
+        'QR_CONFLICT'
+      );
     }
 
     await client.query(

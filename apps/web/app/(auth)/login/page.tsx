@@ -59,7 +59,7 @@ export default function LoginPage() {
     setErrorMessage('');
     setSuccessRole('');
 
-    if (!email.trim() || !password.trim()) {
+    if (!email.trim() || !password) {
       setErrorMessage('Please enter both your email address and password.');
       return;
     }
@@ -72,7 +72,7 @@ export default function LoginPage() {
         user: { id: string; email: string; role: string; firstName: string; lastName: string };
       }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password: password.trim() }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
       });
 
       if (!response.success || !response.data) {
@@ -85,10 +85,8 @@ export default function LoginPage() {
 
       // Administrator, Teacher, Student, and Parent portals are active
       if (!isSupportedRole(user.role)) {
-        const portalNames: Record<string, string> = {};
-        const portalName = portalNames[user.role] || (user.role + ' Portal');
         setErrorMessage(
-          'The ' + portalName + ' is currently under active development.'
+          'The ' + user.role + ' Portal is currently under active development.'
         );
         setLoading(false);
         return;
@@ -97,17 +95,28 @@ export default function LoginPage() {
       saveAuthSession(token, { ...user, role: user.role });
       setSuccessRole(user.role);
 
-      // Smart role-based redirection
+      // Smart role-based redirection (honor safe same-origin ?redirect= if allowed for user's role)
+      const rolePrefixMap: Record<string, { home: string; prefix: string }> = {
+        ADMIN: { home: '/admin', prefix: '/admin' },
+        TEACHER: { home: '/teacher', prefix: '/teacher' },
+        STUDENT: { home: '/student/home', prefix: '/student' },
+        PARENT: { home: '/parent/dashboard', prefix: '/parent' },
+      };
+      const targetPortal = rolePrefixMap[user.role] || rolePrefixMap.ADMIN;
+      const rawRedirect =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('redirect')
+          : null;
+      const safeRedirect =
+        rawRedirect &&
+        rawRedirect.startsWith('/') &&
+        !rawRedirect.startsWith('//') &&
+        rawRedirect.startsWith(targetPortal.prefix)
+          ? rawRedirect
+          : targetPortal.home;
+
       setTimeout(() => {
-        if (user.role === 'TEACHER') {
-          router.push('/teacher');
-        } else if (user.role === 'STUDENT') {
-          router.push('/student/home');
-        } else if (user.role === 'PARENT') {
-          router.push('/parent/dashboard');
-        } else {
-          router.push('/admin');
-        }
+        router.push(safeRedirect);
       }, 600);
     } catch (err: unknown) {
       setErrorMessage(
@@ -673,7 +682,7 @@ export default function LoginPage() {
                     padding: '2px 0',
                   }}
                 >
-                  Forget Password
+                  Forgot Password?
                 </Link>
               </div>
 
@@ -713,7 +722,7 @@ export default function LoginPage() {
                 width: '100%',
               }}
             >
-              © 2026 {institute.name || 'LPF Academy'}. All rights reserved.
+              © {new Date().getFullYear()} {institute.name || 'LPF Academy'}. All rights reserved.
             </footer>
           </div>
         </div>

@@ -234,11 +234,15 @@ export class UsersService {
 
     const stats = this.aggregateStats(raw.stats);
     const users = (raw.users as UserDbRow[]).map((u) => this.mapUserRow(u, false));
+    const total =
+      typeof (raw as { total?: number }).total === 'number'
+        ? (raw as { total: number }).total
+        : users.length;
 
     return {
       users,
       stats,
-      total: users.length,
+      total,
     };
   }
 
@@ -414,6 +418,13 @@ export class UsersService {
       );
     }
 
+    if (id === actorUserId) {
+      throw new ForbiddenError(
+        'You cannot deactivate your own active administrator account.',
+        'SELF_ACTION_FORBIDDEN'
+      );
+    }
+
     const existing = await this.repository.findUserById(id);
     if (!existing) {
       throw new NotFoundError('User account not found.', 'USER_NOT_FOUND');
@@ -443,6 +454,13 @@ export class UsersService {
       throw new ForbiddenError(
         'Primary System Administrator cannot be deleted.',
         'PROTECTED_ACCOUNT'
+      );
+    }
+
+    if (id === actorUserId) {
+      throw new ForbiddenError(
+        'You cannot delete your own active administrator account.',
+        'SELF_ACTION_FORBIDDEN'
       );
     }
 
@@ -482,7 +500,7 @@ export class UsersService {
           parentName: pName,
           parentInitials: initials,
           parentEmail: r.parent_email,
-          parentPhone: '+94 77 123 4567',
+          parentPhone: '',
           linkedStudents: [],
           academicGroupDisplay:
             r.academic_group_name || r.academic_level_name || 'Assigned Cohort',

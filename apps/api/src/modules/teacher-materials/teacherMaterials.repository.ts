@@ -3,7 +3,7 @@ import { generateId } from '../../lib/id';
 
 export class TeacherMaterialsRepository {
   async getDashboardData(teacherId: string) {
-    const [teacherRes, assignmentsRes, groupStudentCountsRes, assignCountRes] =
+    const [teacherRes, assignmentsRes, groupStudentCountsRes, assignCountRes, pendingGradingRes] =
       await Promise.all([
         query('SELECT id, first_name, last_name, email, role FROM users WHERE id = $1', [
           teacherId,
@@ -39,6 +39,18 @@ export class TeacherMaterialsRepository {
            WHERE a.created_by = $1`,
           [teacherId]
         ),
+        query(
+          `SELECT count(DISTINCT sub.id)::int as count
+           FROM submissions sub
+           JOIN assignments a ON sub.assignment_id = a.id
+           JOIN teacher_assignments ta
+             ON ta.subject_id = a.subject_id
+            AND ta.academic_group_id = a.academic_group_id
+            AND ta.teacher_id = $1
+           WHERE sub.status = 'SUBMITTED'
+             AND a.assignment_type = 'ESSAY'`,
+          [teacherId]
+        ),
       ]);
 
     return {
@@ -46,6 +58,7 @@ export class TeacherMaterialsRepository {
       assignments: assignmentsRes.rows,
       groupStudentCounts: groupStudentCountsRes.rows,
       activeAssignmentsCount: assignCountRes.rows[0]?.count || 0,
+      pendingGradingCount: pendingGradingRes.rows[0]?.count || 0,
     };
   }
 

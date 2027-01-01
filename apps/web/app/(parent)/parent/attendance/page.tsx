@@ -458,8 +458,8 @@ export default function ParentAttendancePage() {
           <div className="p-3.5 rounded-2xl bg-[#F4F0FF]/60 border border-[#E8DEF8] text-xs text-[#5D3EA8]">
             <p className="text-gray-600 text-[11px] leading-relaxed">
               <strong>Attendance Policy Rule:</strong> Students must maintain minimum 80% attendance (
-              {summary?.totalHeld
-                ? `${Math.ceil(summary.totalHeld * 0.8)} of ${summary.totalHeld} days`
+              {(summary?.totalDaysHeld ?? summary?.totalHeld)
+                ? `${Math.ceil((summary.totalDaysHeld ?? summary.totalHeld ?? 0) * 0.8)} of ${summary.totalDaysHeld ?? summary.totalHeld} days`
                 : '80% of eligible held days'}
               ) to qualify for physical term examinations. {selectedChild?.firstName || 'Student'} is currently{' '}
               {typeof summary?.attendancePercentage === 'number' && (summary?.totalDaysHeld ?? summary?.totalHeld ?? 0) > 0

@@ -110,14 +110,14 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
           {/* Student Info Box */}
           <div className="p-3 rounded-xl bg-[#FAF9FD] border border-[#F0EDF5] flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-[var(--brand-soft,#F0EBFA)] text-[var(--brand-primary,#7655C9)] font-bold text-xs flex items-center justify-center shrink-0">
-              {student.first_name[0]}{student.last_name[0]}
+              {(student.first_name?.[0] || 'S').toUpperCase()}{(student.last_name?.[0] || '').toUpperCase()}
             </div>
             <div>
               <div className="font-bold text-xs text-[#24212D]">
                 {student.first_name} {student.last_name}
               </div>
               <div className="text-[11px] text-[#777386]">
-                {student.admissionNo} • RFID: {student.rfid_card_uid}
+                {student.admissionNo} • Digital ID: {student.rfid_card_uid}
               </div>
             </div>
           </div>

@@ -46,6 +46,7 @@ export class NotificationsService {
       type?: NotificationType;
       audience?: 'ALL' | 'STUDENTS' | 'TEACHERS' | 'PARENTS';
       academicGroupId?: string;
+      linkUrl?: string | null;
     }
   ) {
     const title = String(body.title || '').trim();
@@ -71,6 +72,7 @@ export class NotificationsService {
       title,
       message,
       type,
+      linkUrl: body.linkUrl ? String(body.linkUrl).trim() : null,
       createdBy: adminId,
       recipientIds,
     });

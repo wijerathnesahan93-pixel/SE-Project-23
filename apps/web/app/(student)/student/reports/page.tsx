@@ -516,10 +516,24 @@ export default function StudentReportsPage() {
                 </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-lg font-extrabold text-[#1F2937] truncate">
-                    {reportData.summary.overallGrade === 'A*' || reportData.summary.overallGrade === 'A' ? 'Distinction' : reportData.summary.overallGrade === 'B' ? 'Merit' : 'Good Standing'}
+                    {reportData.summary.overallGrade === 'PENDING'
+                      ? 'Pending'
+                      : reportData.summary.overallGrade === 'A*' || reportData.summary.overallGrade === 'A'
+                        ? 'Distinction'
+                        : reportData.summary.overallGrade === 'B'
+                          ? 'Merit'
+                          : reportData.summary.overallGrade === 'F' || reportData.summary.overallGrade === 'U'
+                            ? 'Needs Improvement'
+                            : 'Good Standing'}
                   </span>
                 </div>
-                <p className="text-xs text-gray-500 mt-1">Compliant for Honours Track</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {reportData.summary.overallGrade === 'PENDING'
+                    ? 'Awaiting final term marks'
+                    : reportData.summary.overallGrade === 'F' || reportData.summary.overallGrade === 'U'
+                      ? 'Academic support recommended'
+                      : 'Compliant for Honours Track'}
+                </p>
               </div>
             </div>
 

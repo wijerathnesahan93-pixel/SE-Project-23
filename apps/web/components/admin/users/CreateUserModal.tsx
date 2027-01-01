@@ -61,7 +61,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   const [customAllocation, setCustomAllocation] = useState('');
 
   const [rfidUid, setRfidUid] = useState('');
-  const [password, setPassword] = useState('Password@123');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
   // Auto-select first item when role changes if options exist

@@ -282,9 +282,10 @@ function AcademicProgressContent() {
                 <div className="space-y-2.5">
                   {coursework.map((item) => {
                     const isSelected = item.id === selectedAssessment?.id;
-                    const pct = item.percentage ?? 0;
-                    const isWeak = pct < 50;
-                    const isVeryGood = pct >= 75;
+                    const hasScore = item.percentage !== null && item.percentage !== undefined;
+                    const pct = hasScore ? item.percentage! : null;
+                    const isWeak = pct !== null && pct < 50;
+                    const isVeryGood = pct !== null && pct >= 75;
 
                     return (
                       <div
@@ -386,7 +387,10 @@ function AcademicProgressContent() {
                     </div>
 
                     <div className="text-[10px] text-gray-400 pt-1">
-                      Graded on {new Date(selectedAssessment.gradedAt || selectedAssessment.submittedAt || 0).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} • Available in student permanent record
+                      {selectedAssessment.gradedAt || selectedAssessment.submittedAt
+                        ? `Graded on ${new Date(selectedAssessment.gradedAt || selectedAssessment.submittedAt!).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`
+                        : 'Pending teacher grading'}{' '}
+                      • Available in student permanent record
                     </div>
                   </div>
                 ) : (

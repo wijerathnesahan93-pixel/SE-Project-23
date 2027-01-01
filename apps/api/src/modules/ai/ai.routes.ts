@@ -14,7 +14,13 @@ aiModuleRouter.use(requireAuth, requireRole([USER_ROLES.STUDENT, USER_ROLES.ADMI
 
 aiModuleRouter.get('/conversations', aiController.listConversations);
 aiModuleRouter.post('/conversations', validateRequest(createConversationBodySchema), aiController.createConversation);
-aiModuleRouter.get('/conversations/:id', aiController.getConversation);
-aiModuleRouter.post('/conversations/:id/messages', aiRateLimiter, validateRequest(sendAiMessageBodySchema), aiController.sendMessage);
+aiModuleRouter.get('/conversations/:id', validateRequest(idParamSchema, 'params'), aiController.getConversation);
+aiModuleRouter.post(
+  '/conversations/:id/messages',
+  validateRequest(idParamSchema, 'params'),
+  aiRateLimiter,
+  validateRequest(sendAiMessageBodySchema),
+  aiController.sendMessage
+);
 aiModuleRouter.delete('/conversations/:id', validateRequest(idParamSchema, 'params'), aiController.deleteConversation);
 aiModuleRouter.get('/suggested-prompts', aiController.getSuggestedPrompts);

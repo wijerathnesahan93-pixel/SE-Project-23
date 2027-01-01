@@ -426,7 +426,7 @@ export default function StudentSubjectMaterialsPage() {
                               href={topic.activeTask.actionUrl}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#7655C9] text-white text-xs font-bold hover:bg-[#6442B5] transition-all shrink-0 self-start sm:self-center"
                             >
-                              <span>Attempt MCQ</span>
+                              <span>{topic.activeTask.assignmentType === 'ESSAY' ? 'Submit Work' : 'Attempt MCQ'}</span>
                               <ArrowRight size={13} />
                             </Link>
                           </div>

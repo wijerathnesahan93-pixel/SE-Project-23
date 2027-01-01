@@ -80,7 +80,7 @@ export default function AdminAcademicCalendarPage() {
     try {
       const [calRes, clsRes, prmRes] = await Promise.all([
         fetchAPI<{ academicYears: AcademicYearRow[]; terms: AcademicTermRow[] }>('/admin/academic-calendar'),
-        fetchAPI<{ classes?: ClassCohortSummary[] } | ClassCohortSummary[]>('/admin/classes'),
+        fetchAPI<{ cohorts?: ClassCohortSummary[]; classes?: ClassCohortSummary[] } | ClassCohortSummary[]>('/admin/classes'),
         fetchAPI<{ promotions: PromotionRecord[] }>('/admin/promotions'),
       ]);
 
@@ -104,9 +104,11 @@ export default function AdminAcademicCalendarPage() {
       if (clsRes.success && clsRes.data) {
         const classList = Array.isArray(clsRes.data)
           ? clsRes.data
-          : Array.isArray(clsRes.data.classes)
-            ? clsRes.data.classes
-            : [];
+          : Array.isArray(clsRes.data.cohorts)
+            ? clsRes.data.cohorts
+            : Array.isArray(clsRes.data.classes)
+              ? clsRes.data.classes
+              : [];
         setClasses(classList);
         if (classList.length > 0) {
           setFromGroupId((prev) => prev || classList[0].id);
@@ -138,6 +140,10 @@ export default function AdminAcademicCalendarPage() {
   const handleCreateYear = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
+    if (!yearStart || !yearEnd || new Date(yearStart) >= new Date(yearEnd)) {
+      setNotice({ type: 'error', text: 'Academic year start date must be earlier than end date.' });
+      return;
+    }
     setSavingYear(true);
     try {
       const res = await fetchAPI('/admin/academic-years', {
@@ -189,6 +195,10 @@ export default function AdminAcademicCalendarPage() {
     e.preventDefault();
     if (!selectedYearId) return;
     setNotice(null);
+    if (!termStart || !termEnd || new Date(termStart) >= new Date(termEnd)) {
+      setNotice({ type: 'error', text: 'Term start date must be earlier than end date.' });
+      return;
+    }
     setSavingTerm(true);
     try {
       const res = await fetchAPI(`/admin/academic-years/${selectedYearId}/terms`, {

@@ -236,7 +236,8 @@ export default function StudentAttendancePage() {
     }
 
     // Trailing month days to round out 35 or 42 cells
-    const remaining = 35 - cells.length > 0 ? 35 - cells.length : 42 - cells.length;
+    const totalSlots = cells.length <= 35 ? 35 : 42;
+    const remaining = totalSlots - cells.length;
     for (let d = 1; d <= remaining; d++) {
       cells.push({ dayNumber: d, isCurrentMonth: false });
     }
@@ -460,8 +461,8 @@ export default function StudentAttendancePage() {
             fullName: student.fullName,
             studentCode: student.studentCode,
             email: student.email,
-            className: student.academicGroup || 'Year 12-A (AL)',
-            rfidCardUid: 'QR-2026-ST-5577-0QA',
+            className: student.academicGroup || 'Assigned Class',
+            rfidCardUid: '',
           }}
         />
       </main>

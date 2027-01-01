@@ -164,7 +164,7 @@ export class TeacherAssignmentsService {
 
     let items = (raw.assignments as AssignmentSummaryRow[]).map((row) => {
       const metrics = subsMap[row.id] || { total: 0, graded: 0 };
-      const totalEnrolled = groupCountMap[row.group_id] || 42;
+      const totalEnrolled = groupCountMap[row.group_id] ?? 0;
       const pendingGrading = Math.max(0, metrics.total - metrics.graded);
       const now = new Date();
       const deadlineDate = new Date(row.deadline);
@@ -259,6 +259,7 @@ export class TeacherAssignmentsService {
       topicName,
       instructions,
       assignmentType,
+      type,
       deadline,
       maxMark,
       isPublished,
@@ -296,6 +297,11 @@ export class TeacherAssignmentsService {
       );
     }
 
+    let persistedPaperName: string | null = questionPaperFile?.fileName || null;
+    let persistedPaperUrl: string | null = questionPaperFile?.fileUrl || null;
+    let persistedPaperSize: number | null = questionPaperFile?.fileSizeBytes || null;
+    let uploadedPaperStorageName: string | null = null;
+
     if (questionPaperFile) {
       const paperUrl = String(questionPaperFile.fileUrl || '').trim();
       const paperBase64 = String(questionPaperFile.base64Data || '').trim();
@@ -311,6 +317,25 @@ export class TeacherAssignmentsService {
           'FILE_PAYLOAD_REQUIRED'
         );
       }
+      if (!paperUrl && paperBase64) {
+        const validated = storageService.validateUploadFile({
+          bucket: 'materials',
+          fileName: String(questionPaperFile.fileName || 'question-paper.pdf'),
+          base64Data: paperBase64,
+        });
+        if (!validated.decodedBuffer) {
+          throw new BadRequestError('Invalid question paper file content.', 'INVALID_FILE_CONTENT');
+        }
+        const saved = await storageService.saveBufferFile(
+          'materials',
+          validated.fileName,
+          validated.decodedBuffer
+        );
+        persistedPaperName = validated.fileName;
+        persistedPaperUrl = saved.publicUrl;
+        persistedPaperSize = saved.sizeBytes;
+        uploadedPaperStorageName = saved.fileName;
+      }
     }
 
     const resolvedTopicId =
@@ -319,30 +344,44 @@ export class TeacherAssignmentsService {
     const deadlineVal = deadline
       ? new Date(deadline)
       : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    if (Number.isNaN(deadlineVal.getTime())) {
+      if (uploadedPaperStorageName) {
+        await storageService.deleteFile('materials', uploadedPaperStorageName).catch(() => {});
+      }
+      throw new BadRequestError('Assignment deadline must be a valid date.', 'VALIDATION_ERROR');
+    }
     const cleanMaxMark = Number(maxMark) || 100.0;
-    const cleanType = assignmentType === 'MCQ' ? 'MCQ' : 'ESSAY';
+    const resolvedType = assignmentType || type;
+    const cleanType = resolvedType === 'MCQ' ? 'MCQ' : 'ESSAY';
     const cleanPublished = Boolean(isPublished);
 
-    await this.repository.createAssignment({
-      assignmentId,
-      subjectId,
-      academicGroupId,
-      termId,
-      topicId: resolvedTopicId,
-      title: String(title).trim(),
-      instructions: instructions
-        ? String(instructions).trim()
-        : 'Complete all questions according to guidelines.',
-      assignmentType: cleanType,
-      deadline: deadlineVal,
-      maxMark: cleanMaxMark,
-      isPublished: cleanPublished,
-      publishedAt: cleanPublished ? new Date() : null,
-      teacherId,
-      questionPaperName: questionPaperFile?.fileName || null,
-      questionPaperUrl: questionPaperFile?.fileUrl || null,
-      questionPaperSize: questionPaperFile?.fileSizeBytes || null,
-    });
+    try {
+      await this.repository.createAssignment({
+        assignmentId,
+        subjectId,
+        academicGroupId,
+        termId,
+        topicId: resolvedTopicId,
+        title: String(title).trim(),
+        instructions: instructions
+          ? String(instructions).trim()
+          : 'Complete all questions according to guidelines.',
+        assignmentType: cleanType,
+        deadline: deadlineVal,
+        maxMark: cleanMaxMark,
+        isPublished: cleanPublished,
+        publishedAt: cleanPublished ? new Date() : null,
+        teacherId,
+        questionPaperName: persistedPaperName,
+        questionPaperUrl: persistedPaperUrl,
+        questionPaperSize: persistedPaperSize,
+      });
+    } catch (err) {
+      if (uploadedPaperStorageName) {
+        await storageService.deleteFile('materials', uploadedPaperStorageName).catch(() => {});
+      }
+      throw err;
+    }
 
     if (cleanPublished) {
       void this.notifier?.notifyAssignmentPublished({
@@ -713,6 +752,13 @@ export class TeacherAssignmentsService {
       'You are not authorized to grade submissions for this assignment.'
     );
 
+    if (asg.assignment_type && asg.assignment_type !== 'ESSAY') {
+      throw new BadRequestError(
+        'Only Essay / File Submission assignments can be manually graded.',
+        'INVALID_ASSIGNMENT_TYPE'
+      );
+    }
+
     const sub = await this.repository.findSubmissionForAssignment(submissionId, assignmentId);
     if (!sub) {
       throw new NotFoundError(
@@ -776,7 +822,15 @@ export class TeacherAssignmentsService {
 
     const { questions, submissions, answers } = await this.repository.getMcqAnalyticsData(assignmentId);
 
-    const attempts = buildMcqAttemptSummaries(submissions, questions.length);
+    const totalPossibleMarks =
+      questions.length > 0
+        ? questions.reduce(
+            (sum: number, q: { allocated_marks?: number | string | null }) =>
+              sum + (parseFloat(String(q.allocated_marks ?? 1)) || 1),
+            0
+          )
+        : 0;
+    const attempts = buildMcqAttemptSummaries(submissions, totalPossibleMarks || questions.length);
     const questionAnalytics = buildQuestionAnalytics(questions, answers);
 
     return {
