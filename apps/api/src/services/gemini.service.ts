@@ -113,10 +113,11 @@ export async function callGeminiApi(
         timeout: timeoutMs,
       },
       (res) => {
+        res.setEncoding('utf8');
         let body = '';
         let abortedSize = false;
         const MAX_GEMINI_RESPONSE_BYTES = 2 * 1024 * 1024;
-        res.on('data', (chunk) => {
+        res.on('data', (chunk: string) => {
           if (abortedSize) return;
           body += chunk;
           if (Buffer.byteLength(body, 'utf8') > MAX_GEMINI_RESPONSE_BYTES) {
@@ -235,10 +236,12 @@ export async function generateGeminiTutoringReply(
       }
 
       const cooldownMs =
-        res.statusCode === 404 || res.statusCode === 400
+        res.statusCode === 404
           ? UNAVAILABLE_COOLDOWN_MS
           : TRANSIENT_COOLDOWN_MS;
-      modelCooldownUntil.set(model, Date.now() + cooldownMs);
+      if (res.statusCode !== 400) {
+        modelCooldownUntil.set(model, Date.now() + cooldownMs);
+      }
 
       console.warn(`[Gemini Service] Model ${model} returned error: ${res.error}. Trying fallback...`);
       lastError = res.error || `Model ${model} failed`;

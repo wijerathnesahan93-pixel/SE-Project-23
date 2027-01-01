@@ -1,4 +1,4 @@
-import { formatStudentCode, getDiagnosticTier } from '@lpf/shared';
+import { formatStudentCode, getDiagnosticTier, PERFORMANCE_THRESHOLDS } from '@lpf/shared';
 
 export interface DiagnosticTopicDbRow {
   topic_id: string;
@@ -124,13 +124,20 @@ export function filterDiagnosticTopics(
 
   if (filters.diagnosticStatus && filters.diagnosticStatus !== 'ALL') {
     if (filters.diagnosticStatus === 'WEAK') {
-      result = result.filter((t) => t.hasSubmissions && t.masteryPercentage < 50);
+      result = result.filter(
+        (t) => t.hasSubmissions && t.masteryPercentage < PERFORMANCE_THRESHOLDS.GOOD_MIN
+      );
     } else if (filters.diagnosticStatus === 'GOOD') {
       result = result.filter(
-        (t) => t.hasSubmissions && t.masteryPercentage >= 50 && t.masteryPercentage < 75
+        (t) =>
+          t.hasSubmissions &&
+          t.masteryPercentage >= PERFORMANCE_THRESHOLDS.GOOD_MIN &&
+          t.masteryPercentage < PERFORMANCE_THRESHOLDS.VERY_GOOD_MIN
       );
     } else if (filters.diagnosticStatus === 'VERY_GOOD') {
-      result = result.filter((t) => t.hasSubmissions && t.masteryPercentage >= 75);
+      result = result.filter(
+        (t) => t.hasSubmissions && t.masteryPercentage >= PERFORMANCE_THRESHOLDS.VERY_GOOD_MIN
+      );
     }
   }
   return result;
@@ -148,7 +155,9 @@ export function summarizeDiagnosticInsights(allTopics: DiagnosticTopicCard[]) {
           ).toFixed(1)
         )
       : 0;
-  const weakTopics = allTopics.filter((t) => t.hasSubmissions && t.masteryPercentage < 50);
+  const weakTopics = allTopics.filter(
+    (t) => t.hasSubmissions && t.masteryPercentage < PERFORMANCE_THRESHOLDS.GOOD_MIN
+  );
   const weakTopicsCount = weakTopics.length;
   const weakTopic = weakTopics[0];
   const distinctWeakStudentIds = new Set<string>();

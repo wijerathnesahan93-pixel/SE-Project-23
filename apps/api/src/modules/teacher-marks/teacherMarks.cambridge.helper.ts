@@ -120,7 +120,9 @@ export function formatCambridgeMarksRoster(params: {
       currentSeriesDate: series.series_date || null,
     });
 
-    const isLocked = entry?.result_status === 'RELEASED';
+    const isSeriesLocked =
+      series.status === 'LOCKED' || series.status === 'PUBLISHED';
+    const isLocked = entry?.result_status === 'RELEASED' || isSeriesLocked;
     return {
       studentId: stu.student_id,
       fullName: `${stu.first_name || ''} ${stu.last_name || ''}`.trim(),

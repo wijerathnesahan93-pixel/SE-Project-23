@@ -1,3 +1,4 @@
+import { BadRequestError } from '../../core/AppError';
 import { query, withTransaction } from '../../db';
 import { generateId } from '../../lib/id';
 
@@ -198,8 +199,8 @@ export class StudentAssignmentsRepository {
     percentageFormatted: string;
     feedbackNote: string;
     validRecords: Array<{ questionId: string; selectedOption: string; isCorrect: boolean }>;
-  }) {
-    await withTransaction(async (client) => {
+  }): Promise<string> {
+    return withTransaction(async (client) => {
       const upsertRes = await client.query(
         `
           INSERT INTO submissions (
@@ -227,13 +228,19 @@ export class StudentAssignmentsRepository {
           params.feedbackNote,
         ]
       );
-      const effectiveSubId = upsertRes.rows[0]?.id || params.subId;
+      if (!upsertRes.rowCount || !upsertRes.rows[0]?.id) {
+        throw new BadRequestError(
+          'You have already completed and submitted this MCQ assessment.',
+          'ALREADY_SUBMITTED'
+        );
+      }
+      const effectiveSubId = String(upsertRes.rows[0].id);
 
       if (params.validRecords.length > 0) {
         await client.query(`DELETE FROM mcq_submission_answers WHERE submission_id = $1`, [
           effectiveSubId,
         ]);
-        const values: any[] = [];
+        const values: unknown[] = [];
         const valueClauses = params.validRecords.map((rec, i) => {
           const offset = i * 5;
           const ansId = generateId('ans');
@@ -247,6 +254,8 @@ export class StudentAssignmentsRepository {
           values
         );
       }
+
+      return effectiveSubId;
     });
   }
 
@@ -544,7 +553,7 @@ export class StudentAssignmentsRepository {
       ),
       query(
         `
-          SELECT a.id, a.title, a.assignment_type, a.deadline, a.topic_id
+          SELECT a.id, a.title, a.assignment_type, a.deadline, a.topic_id, a.academic_group_id
           FROM assignments a
           WHERE a.subject_id = $1 AND a.is_published = true
           ORDER BY a.deadline ASC
@@ -599,10 +608,17 @@ export class StudentAssignmentsRepository {
       files = filesRes.rows;
     }
 
+    const scopedActiveTasks = studentGroupId
+      ? activeTasksRes.rows.filter(
+          (t: { academic_group_id?: string | null }) =>
+            !t.academic_group_id || t.academic_group_id === studentGroupId
+        )
+      : activeTasksRes.rows;
+
     return {
       subject: subjRes.rows[0],
       topics: topicsRes.rows,
-      activeTasks: activeTasksRes.rows,
+      activeTasks: scopedActiveTasks,
       subtopics,
       files,
     };

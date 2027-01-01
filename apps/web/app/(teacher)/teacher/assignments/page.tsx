@@ -49,7 +49,7 @@ interface AssignmentItem {
   gradedCount: number;
   pendingGradingCount: number;
   autoMarked: boolean;
-  status: 'Active' | 'Draft' | 'Done';
+  status: 'Active' | 'Draft' | 'Closed' | 'Done';
 }
 
 function TeacherAssignmentsContent() {
@@ -495,6 +495,10 @@ function TeacherAssignmentsContent() {
                     {asg.status === 'Active' ? (
                       <span className="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#ECFDF5] text-emerald-700">
                         Active
+                      </span>
+                    ) : asg.status === 'Closed' ? (
+                      <span className="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#FEF3C7] text-[#D97706]">
+                        Closed
                       </span>
                     ) : asg.status === 'Done' ? (
                       <span className="inline-block px-3.5 py-1 rounded-full text-xs font-bold bg-[#F3F4F6] text-[#6B7280]">

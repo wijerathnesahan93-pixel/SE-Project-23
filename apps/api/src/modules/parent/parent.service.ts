@@ -2,7 +2,15 @@ import {
   computeAttendanceSummary,
   formatStudentCode,
   getDiagnosticTier,
+  PERFORMANCE_THRESHOLDS,
 } from '@lpf/shared';
+import {
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+} from '../../core/AppError';
+import { StudentReportGeneratorPort } from '../../core/ports';
+import { ParentRepository } from './parent.repository';
 
 interface ParentCambridgeResultRow {
   id: string;
@@ -154,13 +162,6 @@ interface ParentNotificationDbRow {
   is_read?: boolean;
   created_at: string;
 }
-import {
-  BadRequestError,
-  ForbiddenError,
-  NotFoundError,
-} from '../../core/AppError';
-import { StudentReportGeneratorPort } from '../../core/ports';
-import { ParentRepository } from './parent.repository';
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -394,8 +395,8 @@ export class ParentService {
 
     (data.topicSummary as Array<{ avg_percentage?: number | string | null }>).forEach((r) => {
       const pct = Number(r.avg_percentage) || 0;
-      if (pct < 50) weakTopicsCount++;
-      else if (pct >= 75) veryGoodTopicsCount++;
+      if (pct < PERFORMANCE_THRESHOLDS.GOOD_MIN) weakTopicsCount++;
+      else if (pct >= PERFORMANCE_THRESHOLDS.VERY_GOOD_MIN) veryGoodTopicsCount++;
       else goodTopicsCount++;
     });
 
@@ -600,6 +601,9 @@ export class ParentService {
 
     const data = await this.repository.fetchChildReportsData(studentId);
     const stu = data.student;
+    if (!stu) {
+      throw new NotFoundError('Linked student profile not found.', 'STUDENT_NOT_FOUND');
+    }
     const studentInfo = {
       id: stu.id,
       fullName: `${stu.first_name || ''} ${stu.last_name || ''}`.trim(),

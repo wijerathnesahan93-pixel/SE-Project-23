@@ -285,8 +285,8 @@ export class ParentRepository {
             COUNT(*)::int as total_held,
             COUNT(*) FILTER (WHERE status = 'PRESENT')::int as present_count,
             COUNT(*) FILTER (WHERE status = 'LATE')::int as late_count,
-            COUNT(*) FILTER (WHERE status = 'EXCUSED' OR (status = 'ABSENT' AND (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%')))::int as excused_count,
-            COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (remarks ILIKE '%excuse%' OR remarks ILIKE '%medical%'))::int as unexcused_count
+            COUNT(*) FILTER (WHERE status = 'EXCUSED' OR (status = 'ABSENT' AND (COALESCE(remarks, '') ILIKE '%excuse%' OR COALESCE(remarks, '') ILIKE '%medical%')))::int as excused_count,
+            COUNT(*) FILTER (WHERE status = 'ABSENT' AND NOT (COALESCE(remarks, '') ILIKE '%excuse%' OR COALESCE(remarks, '') ILIKE '%medical%'))::int as unexcused_count
           FROM attendance_records
           WHERE student_id = $1
         `,

@@ -276,14 +276,37 @@ export class AttendanceService {
     const admissionNo = formatAdmissionNo(resolvedStudentId);
 
     const existing = await this.repository.findExistingAttendance(resolvedStudentId, targetDate);
-    const alreadyMarked = Boolean(existing && existing.status === 'PRESENT' && status === 'PRESENT');
+    const isQrDuplicate =
+      source === 'QR_WEBCAM' &&
+      Boolean(existing && (existing.status === 'PRESENT' || existing.status === 'LATE') && status === 'PRESENT');
+    const alreadyMarked =
+      isQrDuplicate || Boolean(existing && existing.status === 'PRESENT' && status === 'PRESENT');
     const firstCheckInTime =
-      alreadyMarked && existing.recorded_at
+      alreadyMarked && existing?.recorded_at
         ? new Date(existing.recorded_at).toLocaleTimeString('en-US', {
             hour: '2-digit',
             minute: '2-digit',
           })
         : null;
+
+    if (alreadyMarked && existing) {
+      return {
+        alreadyMarked: true,
+        message: `${studentName} was already checked in for today (${firstCheckInTime})`,
+        data: {
+          recordId: existing.id || 'existing',
+          studentId: resolvedStudentId,
+          studentName,
+          admissionNo,
+          date: existing.date || targetDate || getLocalDateString(),
+          status: existing.status || status,
+          source,
+          remarks: params.remarks,
+          alreadyMarked: true,
+          firstCheckInTime,
+        },
+      };
+    }
 
     const recordId = `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
     const record = await this.repository.upsertAttendanceWithAudit({
@@ -294,23 +317,19 @@ export class AttendanceService {
       source,
       remarks: params.remarks || null,
       actorUserId: params.actorUserId,
-      alreadyMarked,
+      alreadyMarked: false,
     });
 
-    if (!alreadyMarked) {
-      void this.notifier?.notifyAttendanceRecorded({
-        actorId: params.actorUserId,
-        studentId: resolvedStudentId,
-        status,
-        date: String(record.date || targetDate || getLocalDateString()),
-      });
-    }
+    void this.notifier?.notifyAttendanceRecorded({
+      actorId: params.actorUserId,
+      studentId: resolvedStudentId,
+      status,
+      date: String(record.date || targetDate || getLocalDateString()),
+    });
 
     return {
-      alreadyMarked,
-      message: alreadyMarked
-        ? `${studentName} was already checked in for today (${firstCheckInTime})`
-        : 'Attendance record updated successfully',
+      alreadyMarked: false,
+      message: 'Attendance record updated successfully',
       data: {
         recordId: record.id,
         studentId: resolvedStudentId,
@@ -320,8 +339,8 @@ export class AttendanceService {
         status,
         source,
         remarks: params.remarks,
-        alreadyMarked,
-        firstCheckInTime,
+        alreadyMarked: false,
+        firstCheckInTime: null,
       },
     };
   }
@@ -332,7 +351,10 @@ export class AttendanceService {
     }
     const targetDate = date || getLocalDateString();
     const studentIds = await this.repository.getActiveStudentIdsInGroup(classId);
-    const presentCount = Math.max(1, Math.round(studentIds.length * attendanceRatio));
+    const presentCount =
+      studentIds.length === 0
+        ? 0
+        : Math.max(1, Math.round(studentIds.length * attendanceRatio));
 
     await this.repository.batchSimulateAttendance(studentIds, presentCount, targetDate);
 

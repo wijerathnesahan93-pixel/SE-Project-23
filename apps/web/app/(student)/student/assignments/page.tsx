@@ -353,6 +353,7 @@ function StudentAssignmentsContent() {
               const sub = asg.submission;
               const isEvaluated = asg.status === 'Evaluated' && !!sub;
               const isSubmitted = asg.status === 'Submitted' && !!sub;
+              const isOverdue = asg.status === 'Overdue';
 
               const deadlineDate = new Date(asg.deadline);
               const formattedDeadline = deadlineDate.toLocaleDateString('en-GB', {
@@ -421,6 +422,10 @@ function StudentAssignmentsContent() {
                             Awaiting Grade
                           </span>
                         </>
+                      ) : isOverdue ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">
+                          Overdue
+                        </span>
                       ) : (
                         <>
                           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700">

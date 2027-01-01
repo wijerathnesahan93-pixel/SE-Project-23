@@ -287,12 +287,15 @@ export function compileAnnualReportSummary(params: {
       }
     }
 
-    if (
-      rep.summary?.attendancePresent !== undefined &&
-      rep.summary?.attendanceTotal !== undefined
-    ) {
-      totalAttendancePresent += Number(rep.summary.attendancePresent) || 0;
-      totalAttendanceDays += Number(rep.summary.attendanceTotal) || 0;
+    const presentDays =
+      rep.summary?.presentDays ?? rep.summary?.attendancePresent;
+    const totalDays =
+      rep.summary?.eligibleAttendanceDays ??
+      rep.summary?.totalAttendanceDays ??
+      rep.summary?.attendanceTotal;
+    if (presentDays !== undefined && totalDays !== undefined) {
+      totalAttendancePresent += Number(presentDays) || 0;
+      totalAttendanceDays += Number(totalDays) || 0;
     }
   });
 

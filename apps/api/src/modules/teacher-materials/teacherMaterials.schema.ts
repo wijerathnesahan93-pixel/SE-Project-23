@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FILE_UPLOAD_LIMITS } from '@lpf/shared';
 import { nonEmptyIdSchema } from '../../core/validationSchemas';
 
 export const fileIdParamSchema = z.object({
@@ -23,7 +24,10 @@ export const createMaterialBodySchema = z.object({
   files: z
     .array(materialFileInputSchema)
     .min(1, 'At least one learning material file is required.')
-    .max(20, 'Maximum 20 files allowed per upload.'),
+    .max(
+      FILE_UPLOAD_LIMITS.MAX_BATCH_COUNT,
+      `Maximum ${FILE_UPLOAD_LIMITS.MAX_BATCH_COUNT} files allowed per upload.`
+    ),
 });
 
 export const updateMaterialBodySchema = z.object({

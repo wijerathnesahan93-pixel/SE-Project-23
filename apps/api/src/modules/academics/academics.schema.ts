@@ -72,19 +72,37 @@ export const enrollmentBodySchema = z.object({
   subjectId: z.string('Subject ID is required.').trim().min(1, 'Subject ID is required.'),
 });
 
-export const createAcademicYearBodySchema = z.object({
-  yearName: z.string('Academic year name is required.').trim().min(1, 'Academic year name is required.'),
-  startDate: z.string('Start date is required.').trim().min(1, 'Start date is required.'),
-  endDate: z.string('End date is required.').trim().min(1, 'End date is required.'),
-});
+const isoDateStringSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => /^\d{4}-\d{2}-\d{2}/.test(val) && !Number.isNaN(new Date(val).getTime()),
+    'Date must be a valid ISO date (YYYY-MM-DD).'
+  );
 
-export const createTermForYearBodySchema = z.object({
-  name: z.string('Term name is required.').trim().min(1, 'Term name is required.'),
-  startDate: z.string('Start date is required.').trim().min(1, 'Start date is required.'),
-  endDate: z.string('End date is required.').trim().min(1, 'End date is required.'),
-  cycleCode: z.string().trim().nullable().optional(),
-  dateNote: z.string().trim().nullable().optional(),
-});
+export const createAcademicYearBodySchema = z
+  .object({
+    yearName: z.string('Academic year name is required.').trim().min(1, 'Academic year name is required.'),
+    startDate: isoDateStringSchema,
+    endDate: isoDateStringSchema,
+  })
+  .refine(
+    (data) => new Date(data.startDate) < new Date(data.endDate),
+    { message: 'Academic year start date must be earlier than end date.', path: ['endDate'] }
+  );
+
+export const createTermForYearBodySchema = z
+  .object({
+    name: z.string('Term name is required.').trim().min(1, 'Term name is required.'),
+    startDate: isoDateStringSchema,
+    endDate: isoDateStringSchema,
+    cycleCode: z.string().trim().nullable().optional(),
+    dateNote: z.string().trim().nullable().optional(),
+  })
+  .refine(
+    (data) => new Date(data.startDate) < new Date(data.endDate),
+    { message: 'Term start date must be earlier than end date.', path: ['endDate'] }
+  );
 
 export const createClassBodySchema = z.object({
   name: z.string('Class name is required.').trim().min(1, 'Class name is required.'),

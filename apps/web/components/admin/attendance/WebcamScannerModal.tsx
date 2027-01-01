@@ -64,6 +64,8 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const scanAnimFrameRef = useRef<number | null>(null);
   const isScanningRef = useRef(false);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
   const [hasCamera, setHasCamera] = useState(true);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
   // Scan error feedback state
   const [scanError, setScanError] = useState<string | null>(null);
 
-  // Reset scan locking and states whenever modal is opened
+  // Reset scan locking and states whenever modal is opened or closed
   useEffect(() => {
     if (isOpen) {
       isScanningRef.current = false;
@@ -96,7 +98,22 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
       setScanError(null);
       setManualCode('');
     }
+    return () => {
+      if (resetTimerRef.current) {
+        clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+    };
   }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, []);
 
   // Play audio chime using Web Audio API (Zero external assets needed)
   const playSuccessBeep = useCallback(() => {
@@ -104,7 +121,13 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
     try {
       const AudioCtx = window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
@@ -170,7 +193,8 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
         onAttendanceMarked();
 
         // Keep success badge visible for 2.5 seconds then resume scanning
-        setTimeout(() => {
+        if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = setTimeout(() => {
           setScannedStudent(null);
           setIsScanning(false);
           isScanningRef.current = false;
@@ -179,7 +203,8 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
         const errorMsg = res.error?.message || res.message || 'Invalid or unregistered QR code.';
         console.warn('QR attendance rejected:', errorMsg);
         setScanError(errorMsg);
-        setTimeout(() => {
+        if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = setTimeout(() => {
           setScanError(null);
           setIsScanning(false);
           isScanningRef.current = false;
@@ -188,7 +213,8 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
     } catch (err: unknown) {
       console.error('Failed to post attendance scan:', err);
       setScanError(err instanceof Error && err.message ? err.message : 'Connection failed while recording attendance.');
-      setTimeout(() => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = setTimeout(() => {
         setScanError(null);
         setIsScanning(false);
         isScanningRef.current = false;
@@ -565,29 +591,31 @@ export const WebcamScannerModal: React.FC<WebcamScannerModalProps> = ({
                 )}
               </div>
 
-              {/* Quick Sample Students for Viva demonstration */}
-              <div className="pt-2 border-t border-[#F0EDF5]">
-                <span className="text-[11px] font-bold text-[#777386] block mb-2">
-                  Quick Select for Viva Demo (Click to Scan):
-                </span>
-                <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto">
-                  {students.slice(0, 6).map((s) => (
-                    <button
-                      key={s.student_id}
-                      type="button"
-                      onClick={() => handleCodeDetected(s.rfid_card_uid)}
-                      className="p-2 text-left rounded-xl border border-[#EAE7F0] hover:border-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-soft,#F0EBFA)] transition-all text-xs"
-                    >
-                      <div className="font-bold text-[#24212D] truncate">
-                        {s.first_name} {s.last_name}
-                      </div>
-                      <div className="text-[10px] text-[#777386] font-mono">
-                        QR: {s.rfid_card_uid}
-                      </div>
-                    </button>
-                  ))}
+              {/* Quick Sample Students (Development / Demo only) */}
+              {process.env.NODE_ENV !== 'production' && (
+                <div className="pt-2 border-t border-[#F0EDF5]">
+                  <span className="text-[11px] font-bold text-[#777386] block mb-2">
+                    Quick Select Student (Click to Scan):
+                  </span>
+                  <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto">
+                    {students.slice(0, 6).map((s) => (
+                      <button
+                        key={s.student_id}
+                        type="button"
+                        onClick={() => handleCodeDetected(s.rfid_card_uid)}
+                        className="p-2 text-left rounded-xl border border-[#EAE7F0] hover:border-[var(--brand-primary,#7655C9)] hover:bg-[var(--brand-soft,#F0EBFA)] transition-all text-xs"
+                      >
+                        <div className="font-bold text-[#24212D] truncate">
+                          {s.first_name} {s.last_name}
+                        </div>
+                        <div className="text-[10px] text-[#777386] font-mono">
+                          QR: {s.rfid_card_uid}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </div>

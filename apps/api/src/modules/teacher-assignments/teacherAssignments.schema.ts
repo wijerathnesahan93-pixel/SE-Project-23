@@ -43,7 +43,7 @@ export const createAssignmentBodySchema = z.object({
   assignmentType: z.enum(['MCQ', 'ESSAY']).optional(),
   type: z.enum(['MCQ', 'ESSAY']).optional(),
   deadline: z.string().trim().nullable().optional(),
-  maxMark: z.coerce.number().positive().optional(),
+  maxMark: z.coerce.number().positive().max(999.99, 'Maximum mark cannot exceed 999.99.').optional(),
   isPublished: z.boolean().optional(),
   questionPaperFile: questionPaperFileSchema.nullable().optional(),
 });
@@ -52,7 +52,7 @@ export const updateAssignmentBodySchema = z.object({
   title: z.string().trim().min(1).optional(),
   instructions: z.string().nullable().optional(),
   deadline: z.string().trim().nullable().optional(),
-  maxMark: z.coerce.number().positive().optional(),
+  maxMark: z.coerce.number().positive().max(999.99, 'Maximum mark cannot exceed 999.99.').optional(),
   isPublished: z.boolean().optional(),
 });
 

@@ -228,17 +228,19 @@ export class AuthRepository {
     tokenHash: string;
     expiresAt: Date;
   }): Promise<void> {
-    await query(
-      `UPDATE password_reset_tokens
-       SET used_at = CURRENT_TIMESTAMP
-       WHERE user_id = $1 AND used_at IS NULL`,
-      [params.userId]
-    );
-    await query(
-      `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, attempt_count)
-       VALUES ($1, $2, $3, $4, 0)`,
-      [params.id, params.userId, params.tokenHash, params.expiresAt]
-    );
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE password_reset_tokens
+         SET used_at = CURRENT_TIMESTAMP
+         WHERE user_id = $1 AND used_at IS NULL`,
+        [params.userId]
+      );
+      await client.query(
+        `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, attempt_count)
+         VALUES ($1, $2, $3, $4, 0)`,
+        [params.id, params.userId, params.tokenHash, params.expiresAt]
+      );
+    });
   }
 
   async deletePasswordResetTokenById(id: string): Promise<void> {

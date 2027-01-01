@@ -240,6 +240,7 @@ export class AcademicsStructureService {
       throw new NotFoundError('Academic year not found.');
     }
     await this.repository.activateAcademicYear(id);
+    clearCurrentTermCache();
     return { message: 'Active academic year updated successfully.' };
   }
 

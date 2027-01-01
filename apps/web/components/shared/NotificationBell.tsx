@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, Send, Plus, X } from 'lucide-react';
 import { BroadcastAudience, NotificationSummaryDto } from '@lpf/shared';
 import { fetchAPI } from '@/lib/api';
@@ -10,6 +11,7 @@ interface NotificationBellProps {
 }
 
 export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadcast = false }) => {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationSummaryDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -38,6 +40,12 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
 
   useEffect(() => {
     loadNotifications();
+    const intervalId = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void loadNotifications();
+      }
+    }, 60_000);
+    return () => clearInterval(intervalId);
   }, [loadNotifications]);
 
   useEffect(() => {
@@ -54,10 +62,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
 
   const handleMarkRead = async (notificationId?: string, markAll = false) => {
     try {
-      await fetchAPI('/notifications/read', {
+      const res = await fetchAPI('/notifications/read', {
         method: 'POST',
         body: JSON.stringify({ notificationId, markAll }),
       });
+      if (!res.success) return;
       if (markAll) {
         setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
         setUnreadCount(0);
@@ -219,7 +228,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ allowBroadca
                 <div
                   key={item.id}
                   onClick={() => {
-                    if (!item.isRead) handleMarkRead(item.id, false);
+                    if (!item.isRead) void handleMarkRead(item.id, false);
+                    if (item.linkUrl && item.linkUrl.startsWith('/') && !item.linkUrl.startsWith('//')) {
+                      setOpen(false);
+                      router.push(item.linkUrl);
+                    }
                   }}
                   className={`px-4 py-3 text-left transition-colors cursor-pointer hover:bg-gray-50 ${
                     !item.isRead ? 'bg-[#F8F5FF]/70' : 'bg-white'

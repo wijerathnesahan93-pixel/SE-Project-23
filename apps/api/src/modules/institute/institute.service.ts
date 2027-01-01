@@ -103,21 +103,7 @@ export class InstituteService {
 
     return {
       message: 'Institute Profile and Letterhead details updated successfully across all portals.',
-      data: {
-        name,
-        logoUrl,
-        primaryColor,
-        address,
-        telephone,
-        hotline,
-        email,
-        website,
-        registrationNumber,
-        signatoryName,
-        signatoryTitle,
-        motto,
-        activeAcademicYearId,
-      },
+      data: normalized,
     };
   }
 }

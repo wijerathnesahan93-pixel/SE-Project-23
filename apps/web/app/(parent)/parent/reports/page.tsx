@@ -505,7 +505,12 @@ export default function ParentReportsPage() {
               <div className="p-4 rounded-xl bg-purple-50/60 border border-purple-100 text-xs text-purple-900 space-y-1">
                 <span className="font-bold text-xs text-purple-950 block">Examination Board Certification:</span>
                 <p className="text-[11px] text-purple-800 leading-relaxed">
-                  This official academic transcript is released under the authority of the LPF Examination Board. The student has fulfilled all course obligations and maintained verified attendance exceeding the mandatory 80% threshold.
+                  This official academic transcript is released under the authority of the LPF Examination Board.{' '}
+                  {typeof selectedReport.attendancePercentage === 'number'
+                    ? selectedReport.attendancePercentage >= 80
+                      ? `The student has maintained verified attendance of ${selectedReport.attendancePercentage}%, meeting the mandatory 80% threshold.`
+                      : `Recorded attendance is ${selectedReport.attendancePercentage}%, which is currently below the mandatory 80% threshold.`
+                    : 'Attendance verification is pending recorded term attendance data.'}
                 </p>
               </div>
             </div>

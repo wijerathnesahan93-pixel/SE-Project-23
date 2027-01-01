@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { BadRequestError } from '../../core/AppError';
 import { BaseController } from '../../core/BaseController';
 import { studentAssignmentsService } from '../../core/composition';
 import { resolveTargetStudentId } from '../../core/studentContext';
@@ -85,7 +86,14 @@ export class StudentAssignmentsController extends BaseController {
   public getSubjectMaterials = this.handle(
     async (req: Request, res: Response): Promise<void> => {
       const studentId = resolveTargetStudentId(req, req.query.studentId as string);
-      const weekFilter = req.query.week ? parseInt(String(req.query.week), 10) : null;
+      let weekFilter: number | null = null;
+      if (req.query.week !== undefined && String(req.query.week).trim() !== '') {
+        const parsedWeek = Number(req.query.week);
+        if (!Number.isInteger(parsedWeek) || parsedWeek <= 0) {
+          throw new BadRequestError('Week filter must be a positive integer.', 'INVALID_WEEK');
+        }
+        weekFilter = parsedWeek;
+      }
       const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
       this.ok(
         res,

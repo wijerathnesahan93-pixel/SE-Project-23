@@ -546,15 +546,18 @@ export class StudentAnalyticsService {
     };
   }
 
-  async getAnnualReport(studentId: string, _requestedYearId?: string) {
+  async getAnnualReport(studentId: string, requestedYearId?: string) {
     if (!studentId) {
       throw new UnauthorizedError();
     }
 
-    const { stUser, terms } = await this.repository.fetchStudentProfileAndTerms(studentId);
+    const { stUser, terms } = await this.repository.fetchStudentProfileAndTerms(
+      studentId,
+      requestedYearId
+    );
     const termList = terms as TermMetaRow[];
     const termReports = await Promise.all(
-      termList.map((t) => this.getReports(studentId, t.id))
+      termList.map((t) => this.getReports(studentId, t.id, requestedYearId))
     );
 
     return compileAnnualReportSummary({

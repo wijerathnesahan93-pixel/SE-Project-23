@@ -369,15 +369,16 @@ export class StudentAssignmentsService {
     const subId = generateId('sub');
     const validRecords = evaluationRecords.filter((r) => r.selectedOption !== 'NONE');
 
-    await this.repository.persistMcqSubmissionTransaction({
-      subId,
-      assignmentId,
-      studentId,
-      earnedMarks,
-      percentageFormatted: percentage.toFixed(2),
-      feedbackNote,
-      validRecords,
-    });
+    const persistedSubId =
+      (await this.repository.persistMcqSubmissionTransaction({
+        subId,
+        assignmentId,
+        studentId,
+        earnedMarks,
+        percentageFormatted: percentage.toFixed(2),
+        feedbackNote,
+        validRecords,
+      })) || subId;
 
     void this.notifier?.notifySubmissionReceived({
       studentId,
@@ -393,7 +394,7 @@ export class StudentAssignmentsService {
     });
 
     return {
-      submissionId: subId,
+      submissionId: persistedSubId,
       score: earnedMarks,
       totalMarks,
       percentage: parseFloat(percentage.toFixed(1)),
@@ -430,6 +431,13 @@ export class StudentAssignmentsService {
     );
     if (!assignment) {
       throw new NotFoundError('Assignment not found');
+    }
+
+    if (assignment.assignment_type && assignment.assignment_type !== 'ESSAY') {
+      throw new BadRequestError(
+        'File coursework uploads are only allowed for Essay/File Submission assignments.',
+        'INVALID_ASSIGNMENT_TYPE'
+      );
     }
 
     await this.assertStudentAccessToAssignment(

@@ -165,7 +165,11 @@ academicsModuleRouter.patch(
   validateRequest(toggleStatusBodySchema),
   academicsController.setSubjectStatus
 );
-academicsModuleRouter.get('/subjects/:id/enrollments', academicsController.getSubjectEnrollments);
+academicsModuleRouter.get(
+  '/subjects/:id/enrollments',
+  validateRequest(idParamSchema, 'params'),
+  academicsController.getSubjectEnrollments
+);
 academicsModuleRouter.post(
   '/subjects/:id/assign-teacher',
   validateRequest(idParamSchema, 'params'),

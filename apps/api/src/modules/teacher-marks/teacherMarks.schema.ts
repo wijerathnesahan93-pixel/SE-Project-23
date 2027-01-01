@@ -3,18 +3,41 @@ import { nonEmptyIdSchema } from '../../core/validationSchemas';
 
 const physicalMarkEntrySchema = z.object({
   studentId: nonEmptyIdSchema,
-  mark: z.union([z.number().min(0), z.string().trim().min(1)]),
+  mark: z.coerce.number().min(0, 'Mark cannot be negative.'),
 });
 
-export const savePhysicalMarksBodySchema = z.object({
-  academicYearId: nonEmptyIdSchema,
-  academicTermId: nonEmptyIdSchema,
-  academicGroupId: nonEmptyIdSchema,
-  subjectId: nonEmptyIdSchema,
-  examinationId: z.string().trim().min(1).nullable().optional(),
-  maxMark: z.coerce.number().positive().max(1000).optional(),
-  marks: z.array(physicalMarkEntrySchema).min(1, 'At least one student mark is required.'),
-});
+const optionalIsoDateSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => !val || (/^\d{4}-\d{2}-\d{2}/.test(val) && !Number.isNaN(new Date(val).getTime())),
+    'Date must be a valid ISO date (YYYY-MM-DD).'
+  )
+  .nullable()
+  .optional();
+
+export const savePhysicalMarksBodySchema = z
+  .object({
+    academicYearId: nonEmptyIdSchema,
+    academicTermId: nonEmptyIdSchema,
+    academicGroupId: nonEmptyIdSchema,
+    subjectId: nonEmptyIdSchema,
+    examinationId: z.string().trim().min(1).nullable().optional(),
+    maxMark: z.coerce.number().positive().max(999.99, 'Maximum mark cannot exceed 999.99.').optional(),
+    marks: z.array(physicalMarkEntrySchema).min(1, 'At least one student mark is required.'),
+  })
+  .superRefine((data, ctx) => {
+    const cap = data.maxMark ?? 100;
+    for (let i = 0; i < data.marks.length; i++) {
+      if (data.marks[i].mark > cap) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['marks', i, 'mark'],
+          message: `Mark cannot exceed maximum mark (${cap}).`,
+        });
+      }
+    }
+  });
 
 export const createExaminationBodySchema = z.object({
   academicYearId: nonEmptyIdSchema,
@@ -24,8 +47,8 @@ export const createExaminationBodySchema = z.object({
   examType: z
     .enum(['MONTHLY_TEST', 'MID_TERM', 'END_TERM', 'MOCK_EXAM', 'PRACTICAL', 'OTHER'])
     .default('END_TERM'),
-  maxMark: z.coerce.number().positive().max(1000).default(100),
-  examDate: z.string().trim().nullable().optional(),
+  maxMark: z.coerce.number().positive().max(999.99, 'Maximum mark cannot exceed 999.99.').default(100),
+  examDate: optionalIsoDateSchema,
 });
 
 export const assignRemedialBodySchema = z.object({
@@ -36,8 +59,8 @@ export const assignRemedialBodySchema = z.object({
   topicName: z.string().trim().optional(),
   assignmentType: z.enum(['MCQ', 'ESSAY']).default('ESSAY'),
   instructions: z.string().max(2000).optional(),
-  deadline: z.string().trim().optional(),
-  maxMark: z.coerce.number().positive().max(1000).optional(),
+  deadline: optionalIsoDateSchema,
+  maxMark: z.coerce.number().positive().max(999.99, 'Maximum mark cannot exceed 999.99.').optional(),
   studentIds: z.array(nonEmptyIdSchema).optional(),
 });
 

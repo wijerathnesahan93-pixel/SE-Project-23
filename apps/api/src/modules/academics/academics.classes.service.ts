@@ -9,6 +9,7 @@ import {
   ConflictError,
   NotFoundError,
 } from '../../core/AppError';
+import { clearCurrentTermCache } from '../../lib/cache';
 import { checkTeacherSuitability } from '../../lib/teacher-suitability';
 import { generateId } from '../../lib/id';
 import {
@@ -379,6 +380,7 @@ export class AcademicsClassesService {
       termStatus,
       isCurrent,
     });
+    clearCurrentTermCache();
 
     return {
       message: 'Term added successfully.',
@@ -414,6 +416,7 @@ export class AcademicsClassesService {
     if (!updated) {
       throw new NotFoundError('The term was not found for this class.', 'TERM_NOT_FOUND');
     }
+    clearCurrentTermCache();
 
     return { message: 'Term updated successfully.' };
   }

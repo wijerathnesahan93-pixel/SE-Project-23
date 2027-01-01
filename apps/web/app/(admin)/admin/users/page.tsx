@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
+import { UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
+import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
 import { UserTable } from '@/components/admin/users/UserTable';
 import { UserFilterBar } from '@/components/admin/users/UserFilterBar';
 import { UserStatsCards } from '@/components/admin/users/UserStatsCards';
@@ -20,8 +22,6 @@ const DeleteUserConfirmModal = dynamic(
   () => import('@/components/admin/users/DeleteUserConfirmModal').then((m) => m.DeleteUserConfirmModal),
   { ssr: false }
 );
-import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '@/lib/api';
-import { UserPlus, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface SubjectOption extends DropdownSubjectOption {
   key_stage?: string;
@@ -146,7 +146,7 @@ export default function UserManagementPage() {
     classId?: string;
     subjectId?: string;
     linkedStudentId?: string;
-  }) => {
+  }): Promise<boolean> => {
     try {
       const res = await fetchAPI<UserAccount>('/admin/users', {
         method: 'POST',
@@ -154,17 +154,20 @@ export default function UserManagementPage() {
       });
 
       if (res.success && res.data) {
-        showFeedback(`User account ${res.data.firstName} ${res.data.lastName} (${res.data.userCode}) successfully created and saved in PostgreSQL!`);
+        showFeedback(`User account ${res.data.firstName} ${res.data.lastName} (${res.data.userCode}) created successfully.`);
         setIsCreateModalOpen(false);
         await loadUsers();
+        return true;
       } else {
-        showFeedback(res.error?.message || 'Failed to create user in database.', 'error');
+        showFeedback(res.error?.message || 'Failed to create user account.', 'error');
+        return false;
       }
     } catch (err: unknown) {
       showFeedback(
         err instanceof Error && err.message ? err.message : 'Connection error with API server.',
         'error'
       );
+      return false;
     }
   };
 

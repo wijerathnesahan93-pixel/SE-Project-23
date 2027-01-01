@@ -7,6 +7,7 @@ import { usersController } from './users.controller';
 import {
   createParentStudentLinkBodySchema,
   createUserBodySchema,
+  listUsersQuerySchema,
   parentIdParamSchema,
   updateParentStudentLinkBodySchema,
   updateUserBodySchema,
@@ -17,7 +18,7 @@ export const usersModuleRouter = Router();
 usersModuleRouter.use(requireAuth, requireRole([USER_ROLES.ADMIN]));
 
 usersModuleRouter.get('/users-init-data', usersController.getUsersInitData);
-usersModuleRouter.get('/users', usersController.listUsers);
+usersModuleRouter.get('/users', validateRequest(listUsersQuerySchema, 'query'), usersController.listUsers);
 usersModuleRouter.post('/users', validateRequest(createUserBodySchema), usersController.createUser);
 usersModuleRouter.put(
   '/users/:id',

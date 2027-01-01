@@ -712,6 +712,7 @@ export default function StudentAiAssistantPage() {
                 <textarea
                   ref={textareaRef}
                   value={inputPrompt}
+                  maxLength={4000}
                   onChange={(e) => {
                     setInputPrompt(e.target.value);
                     e.target.style.height = 'auto';
@@ -738,9 +739,12 @@ export default function StudentAiAssistantPage() {
                 </button>
               </form>
 
-              <p className="text-[10px] text-gray-400 text-center mt-2">
-                LPF IntelliLearn Cambridge AI Assistant • Answers are verified against the official CAIE syllabus.
-              </p>
+              <div className="flex items-center justify-between text-[10px] text-gray-400 mt-2 px-1">
+                <span>LPF IntelliLearn Cambridge AI Assistant • Answers are verified against the official CAIE syllabus.</span>
+                <span className={inputPrompt.length > 3600 ? 'text-amber-600 font-bold' : ''}>
+                  {inputPrompt.length}/4000
+                </span>
+              </div>
             </div>
           </div>
         </main>

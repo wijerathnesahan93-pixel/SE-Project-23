@@ -690,13 +690,6 @@ export class TeacherMarksService {
       }
     }
 
-    if (meta.series?.status === 'LOCKED' || meta.series?.status === 'PUBLISHED') {
-      throw new ConflictError(
-        `Examination series is ${meta.series.status} and cannot be modified.`,
-        'SERIES_LOCKED'
-      );
-    }
-
     const raw = await this.repository.fetchCambridgeRosterAndThresholds(
       params.seriesId,
       params.optionId,

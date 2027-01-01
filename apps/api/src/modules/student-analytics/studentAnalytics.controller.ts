@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { BadRequestError } from '../../core/AppError';
 import { BaseController } from '../../core/BaseController';
 import { studentAnalyticsService } from '../../core/composition';
 import { resolveTargetStudentId } from '../../core/studentContext';
@@ -35,8 +36,15 @@ export class StudentAnalyticsController extends BaseController {
 
   public getAttendance = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
-    const year = parseInt(req.query.year as string, 10) || new Date().getFullYear();
-    const month = parseInt(req.query.month as string, 10) || new Date().getMonth() + 1;
+    const now = new Date();
+    const year = req.query.year !== undefined ? Number(req.query.year) : now.getFullYear();
+    const month = req.query.month !== undefined ? Number(req.query.month) : now.getMonth() + 1;
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new BadRequestError('Year must be a valid integer between 2000 and 2100.', 'INVALID_YEAR');
+    }
+    if (!Number.isInteger(month) || month < 1 || month > 12) {
+      throw new BadRequestError('Month must be an integer between 1 and 12.', 'INVALID_MONTH');
+    }
     const termId = req.query.termId ? String(req.query.termId) : undefined;
     const academicYearId = req.query.academicYearId ? String(req.query.academicYearId) : undefined;
     this.ok(res, await this.service.getAttendance(studentId, year, month, termId, academicYearId));

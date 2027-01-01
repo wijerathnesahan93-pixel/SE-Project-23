@@ -15,10 +15,12 @@ import {
 import { fetchAPI, getCachedApiResponse, setCachedApiResponse } from '../../../lib/api';
 
 function parseOverviewData(d: AdminDashboardOverviewDto) {
-  let period = '2026 - Term 1';
-  let badge = 'LPF Academy - Academic Year 2026 Active';
+  const currentYear = String(new Date().getFullYear());
+  let period = `${currentYear} - Term 1`;
+  let badge = `LPF Academy - Academic Year ${currentYear} Active`;
   if (d.activePeriod) {
-    period = `2026 - ${d.activePeriod.termName || 'Term 1'}`;
+    const yearLabel = d.activePeriod.yearName || currentYear;
+    period = `${yearLabel} - ${d.activePeriod.termName || 'Term 1'}`;
     if (d.activePeriod.instituteName && d.activePeriod.yearName) {
       badge = `${d.activePeriod.instituteName} - ${d.activePeriod.yearName} Active`;
     }
@@ -38,7 +40,7 @@ function parseOverviewData(d: AdminDashboardOverviewDto) {
         id: 'kpi-students',
         label: 'Students',
         value: studentCount,
-        badgeText: studentCount > 0 ? '100% Active' : '0 Active',
+        badgeText: d.stats.students?.statusBadge || (studentCount > 0 ? 'Active' : '0 Active'),
         badgeType: studentCount > 0 ? 'success' : 'brand',
         iconType: 'students',
       },
@@ -46,15 +48,15 @@ function parseOverviewData(d: AdminDashboardOverviewDto) {
         id: 'kpi-teachers',
         label: 'Teachers',
         value: teacherCount,
-        badgeText: teacherCount > 0 ? 'All Allocated' : '0 Allocated',
-        badgeType: teacherCount > 0 ? 'warning' : 'warning',
+        badgeText: d.stats.teachers?.statusBadge || (teacherCount > 0 ? 'Allocated' : '0 Allocated'),
+        badgeType: teacherCount > 0 ? 'success' : 'warning',
         iconType: 'teachers',
       },
       {
         id: 'kpi-parents',
         label: 'Parents',
         value: parentCount,
-        badgeText: parentCount > 0 ? '100% Linked' : '0% Linked',
+        badgeText: d.stats.parents?.statusBadge || (parentCount > 0 ? 'Linked' : '0% Linked'),
         badgeType: parentCount > 0 ? 'success' : 'brand',
         iconType: 'parents',
       },
@@ -62,7 +64,7 @@ function parseOverviewData(d: AdminDashboardOverviewDto) {
         id: 'kpi-groups',
         label: 'Academic Levels and Groups',
         value: `${groupsCount} Groups`,
-        badgeText: groupsCount > 0 ? 'Configured' : 'Not Configured',
+        badgeText: d.stats.groups?.statusBadge || (groupsCount > 0 ? 'Configured' : 'Not Configured'),
         badgeType: 'brand',
         iconType: 'groups',
       },
@@ -169,8 +171,8 @@ export default function AdminDashboardPage() {
             groups={attendanceGroups}
             totalGroupsCount={totalGroupsCount}
             loading={isLoading && !hasData}
-            onViewDetails={(group) => {
-              console.log('Viewing details for:', group.groupName);
+            onViewDetails={() => {
+              router.push('/admin/classes');
             }}
             onManageGroups={() => {
               router.push('/admin/classes');

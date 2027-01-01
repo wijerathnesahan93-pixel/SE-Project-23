@@ -130,6 +130,12 @@ export const CambridgeMarksPanel: React.FC = () => {
         setRoster(null);
         showNotice(res.error?.message || 'Unable to load Cambridge candidate roster.', 'err');
       }
+    } catch (err) {
+      setRoster(null);
+      showNotice(
+        err instanceof Error ? err.message : 'Network error loading Cambridge candidate roster.',
+        'err'
+      );
     } finally {
       setLoading(false);
     }
@@ -145,6 +151,22 @@ export const CambridgeMarksPanel: React.FC = () => {
     if (unlockedStudents.length === 0) {
       showNotice('All candidates in this roster have locked/released results.', 'err');
       return;
+    }
+
+    for (const s of unlockedStudents) {
+      const stuDraft = draftMarks[s.studentId] || {};
+      for (const c of roster.components) {
+        const cell = stuDraft[c.id];
+        if (!cell || cell.isAbsent || cell.rawMark.trim() === '') continue;
+        const parsed = Number(cell.rawMark);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > c.maxRawMark) {
+          showNotice(
+            `${s.fullName} (${c.componentCode}): mark must be between 0 and ${c.maxRawMark}.`,
+            'err'
+          );
+          return;
+        }
+      }
     }
 
     const entries = unlockedStudents
@@ -196,6 +218,11 @@ export const CambridgeMarksPanel: React.FC = () => {
       } else {
         showNotice(res.error?.message || 'Failed to save Cambridge component marks.', 'err');
       }
+    } catch (err) {
+      showNotice(
+        err instanceof Error ? err.message : 'Network error saving Cambridge component marks.',
+        'err'
+      );
     } finally {
       setSaving(false);
     }

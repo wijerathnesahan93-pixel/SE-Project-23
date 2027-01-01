@@ -194,7 +194,9 @@ function TeacherEssayMarkingContent() {
                   }
                 : null,
               submittedAt: `${dateStr}, ${timeStr}`,
-              onTime: true,
+              onTime: asgRes.data?.deadline
+                ? dateObj.getTime() <= new Date(asgRes.data.deadline).getTime()
+                : true,
               awardedMark: markVal,
               maxMark: maxVal,
               percentage: pct !== null ? parseFloat(pct.toFixed(1)) : null,
@@ -291,13 +293,16 @@ function TeacherEssayMarkingContent() {
       : null;
 
   let liveTier = 'Weak';
+  let liveTierColor: 'green' | 'amber' | 'red' = 'red';
   let liveTierClass = 'text-rose-700 bg-rose-50 border-rose-200';
   if (livePercentage !== null) {
     if (livePercentage >= 75) {
       liveTier = 'Very Good';
+      liveTierColor = 'green';
       liveTierClass = 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]';
     } else if (livePercentage >= 50) {
       liveTier = 'Good';
+      liveTierColor = 'amber';
       liveTierClass = 'text-[#D97706] bg-[#FEF3C7] border-[#FDE68A]';
     }
   }
@@ -307,6 +312,11 @@ function TeacherEssayMarkingContent() {
 
   const handleSaveGrade = async (advanceNext: boolean) => {
     if (!activeSubmission) return;
+    const maxAllowed = assignment?.maxMark || activeSubmission.maxMark || 100;
+    if (!Number.isFinite(parsedMark) || parsedMark < 0 || parsedMark > maxAllowed) {
+      showToast(`Please enter a valid mark between 0 and ${maxAllowed}.`, 'error', 4000);
+      return;
+    }
     try {
       setSavingGrade(true);
       const res = await fetchAPI(`/teacher/assignments/${assignmentId}/grade`, {
@@ -314,7 +324,7 @@ function TeacherEssayMarkingContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           submissionId: activeSubmission.id,
-          awardedMark: parsedMark || 0,
+          awardedMark: parsedMark,
           feedback: feedbackText,
         }),
       });
@@ -330,8 +340,9 @@ function TeacherEssayMarkingContent() {
                 ...s,
                 status: 'GRADED',
                 awardedMark: parsedMark,
-                percentage: livePercentage,
+                percentage: livePercentage !== null ? parseFloat(livePercentage.toFixed(1)) : null,
                 tierLabel: liveTier,
+                tierColor: liveTierColor,
                 feedback: feedbackText,
               }
             : s

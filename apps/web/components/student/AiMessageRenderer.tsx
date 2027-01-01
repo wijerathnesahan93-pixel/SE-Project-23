@@ -38,10 +38,10 @@ export function cleanLatexMath(str: string): string {
 }
 
 export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({ content, onFollowUpClick }) => {
-  // Pre-process: Clean up raw single digit dollar signs like $0$ and $1$
+  // Pre-process: Clean up inline single-variable/math dollar delimiters without corrupting currency ($50 to $100)
   const preProcessed = content
     .replace(/\$([0-1])\$/g, '$1')
-    .replace(/\$([a-zA-Z0-9_\-+*/=<>]+)\$/g, '$1');
+    .replace(/\$([a-zA-Z][a-zA-Z0-9_\-+*/=<>]*)\$/g, '$1');
 
   // Split into code block tokens vs normal text
   const tokens = splitCodeBlocks(preProcessed);
@@ -423,7 +423,7 @@ function parseInlineText(text: string): React.ReactNode[] {
 // ============================================================================
 function splitCodeBlocks(text: string): Array<{ type: 'text' | 'code'; language: string; content: string }> {
   const result: Array<{ type: 'text' | 'code'; language: string; content: string }> = [];
-  const regex = /```([a-zA-Z0-9_\-+]*)\n([\s\S]*?)```/g;
+  const regex = /```([a-zA-Z0-9_\-+]*)\r?\n([\s\S]*?)```/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;

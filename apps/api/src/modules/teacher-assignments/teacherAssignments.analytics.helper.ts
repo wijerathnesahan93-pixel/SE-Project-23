@@ -1,4 +1,4 @@
-import { getDiagnosticTier } from '@lpf/shared';
+import { getDiagnosticTier, PERFORMANCE_THRESHOLDS } from '@lpf/shared';
 
 export interface McqSubmissionSummaryInput {
   submission_id: string;
@@ -112,12 +112,12 @@ export function buildQuestionAnalytics(
     let statusComment = `High mastery (${correctCount}/${qAnswers.length} correct)`;
     let barColor = 'green';
 
-    if (successRate < 50) {
+    if (successRate < PERFORMANCE_THRESHOLDS.GOOD_MIN) {
       statusComment = topWrong
         ? `Highest error rate • Most chose Option ${topWrong}`
         : `Low mastery (${correctCount}/${qAnswers.length} correct)`;
       barColor = 'red';
-    } else if (successRate < 75) {
+    } else if (successRate < PERFORMANCE_THRESHOLDS.VERY_GOOD_MIN) {
       statusComment = topWrong
         ? `Moderate error rate • Common distractor: Option ${topWrong}`
         : `Moderate mastery (${correctCount}/${qAnswers.length} correct)`;

@@ -204,7 +204,7 @@ export function buildTeacherDashboardPayload(
     kpis: {
       totalStudents: totalStudentsSum,
       activeAssignments: raw.activeAssignmentsCount,
-      pendingGrading: 0,
+      pendingGrading: (raw as { pendingGradingCount?: number }).pendingGradingCount ?? 0,
     },
     subjects,
     academicGroups: Object.values(allGroupsMap),

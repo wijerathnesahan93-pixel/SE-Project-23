@@ -98,7 +98,7 @@ export class TeacherMaterialsService {
     teacherId: string,
     requesterRole: string | undefined,
     subjectId: string,
-    body: { imageBase64?: string; coverImageUrl?: string; fileName?: string }
+    body: { imageBase64?: string; base64Data?: string; coverImageUrl?: string; fileName?: string }
   ) {
     if (requesterRole !== USER_ROLES.ADMIN) {
       const assigned = await this.repository.isTeacherAssignedToSubject(teacherId, subjectId);
@@ -108,14 +108,15 @@ export class TeacherMaterialsService {
     }
 
     let resolvedCoverUrl = '';
-    if (body.imageBase64 && typeof body.imageBase64 === 'string') {
+    const coverBase64 = body.imageBase64 || body.base64Data;
+    if (coverBase64 && typeof coverBase64 === 'string') {
       let ext = 'png';
       if (
-        body.imageBase64.includes('image/jpeg') ||
-        body.imageBase64.includes('image/jpg')
+        coverBase64.includes('image/jpeg') ||
+        coverBase64.includes('image/jpg')
       ) {
         ext = 'jpg';
-      } else if (body.imageBase64.includes('image/webp')) {
+      } else if (coverBase64.includes('image/webp')) {
         ext = 'webp';
       } else if (body.fileName && typeof body.fileName === 'string') {
         const parts = body.fileName.split('.');
@@ -130,12 +131,12 @@ export class TeacherMaterialsService {
       storageService.validateUploadFile({
         bucket: 'subjects',
         fileName: safeFileName,
-        base64Data: body.imageBase64,
+        base64Data: coverBase64,
       });
       const saved = await storageService.saveBase64File(
         'subjects',
         safeFileName,
-        body.imageBase64
+        coverBase64
       );
       resolvedCoverUrl = saved.publicUrl;
     } else if (

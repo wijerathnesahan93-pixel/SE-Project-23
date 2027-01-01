@@ -13,6 +13,14 @@ export const parentIdParamSchema = z.object({
   parentId: nonEmptyIdSchema,
 });
 
+export const listUsersQuerySchema = z.object({
+  role: z.enum(['ALL', USER_ROLES.ADMIN, USER_ROLES.TEACHER, USER_ROLES.STUDENT, USER_ROLES.PARENT]).optional(),
+  status: z.enum(['ALL', 'ACTIVE', 'INACTIVE']).optional(),
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  page: z.coerce.number().int().min(1).max(10000).optional(),
+});
+
 export const createUserBodySchema = z.object({
   firstName: z.string('First name is required.').trim().min(1, 'First name is required.'),
   lastName: z.string('Last name is required.').trim().min(1, 'Last name is required.'),
