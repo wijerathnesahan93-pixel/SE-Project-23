@@ -36,10 +36,16 @@ export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 export type TopicPerformanceCategory =
   (typeof TOPIC_PERFORMANCE_CATEGORIES)[keyof typeof TOPIC_PERFORMANCE_CATEGORIES];
 
+/**
+ * Half-open Topic Performance Thresholds (US-056):
+ * - Weak:      percentage < 50.0
+ * - Good:      50.0 <= percentage < 75.0
+ * - Very Good: percentage >= 75.0
+ */
 export const PERFORMANCE_THRESHOLDS = {
-  WEAK_MAX: 49.99,
+  WEAK_UPPER_EXCLUSIVE: 50.0,
   GOOD_MIN: 50.0,
-  GOOD_MAX: 74.99,
+  GOOD_UPPER_EXCLUSIVE: 75.0,
   VERY_GOOD_MIN: 75.0,
 } as const;
 
