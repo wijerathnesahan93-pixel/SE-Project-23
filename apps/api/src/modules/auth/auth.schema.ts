@@ -7,7 +7,8 @@ export const loginBodySchema = z.object({
     .email('Please provide a valid email address.'),
   password: z
     .string('Password is required.')
-    .min(1, 'Password is required.'),
+    .min(1, 'Password is required.')
+    .max(128, 'Password cannot exceed 128 characters.'),
 });
 
 export const forgotPasswordBodySchema = z.object({
@@ -28,5 +29,6 @@ export const resetPasswordBodySchema = z.object({
     .regex(/^\d{6}$/, 'Verification code must be a 6-digit number.'),
   newPassword: z
     .string('New password is required.')
-    .min(8, 'New password must be at least 8 characters long.'),
+    .min(8, 'New password must be at least 8 characters long.')
+    .max(128, 'New password cannot exceed 128 characters.'),
 });

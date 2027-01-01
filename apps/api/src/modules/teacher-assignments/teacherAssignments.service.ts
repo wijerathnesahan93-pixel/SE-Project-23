@@ -355,6 +355,26 @@ export class TeacherAssignmentsService {
     const cleanType = resolvedType === 'MCQ' ? 'MCQ' : 'ESSAY';
     const cleanPublished = Boolean(isPublished);
 
+    if (cleanType === 'MCQ' && cleanPublished) {
+      if (uploadedPaperStorageName) {
+        await storageService.deleteFile('materials', uploadedPaperStorageName).catch(() => {});
+      }
+      throw new BadRequestError(
+        'Add at least one MCQ question before publishing an MCQ assignment.',
+        'EMPTY_MCQ_PUBLISH'
+      );
+    }
+
+    if (cleanPublished && deadlineVal.getTime() <= Date.now()) {
+      if (uploadedPaperStorageName) {
+        await storageService.deleteFile('materials', uploadedPaperStorageName).catch(() => {});
+      }
+      throw new BadRequestError(
+        'Cannot publish an assignment with an already-expired deadline.',
+        'PAST_DEADLINE'
+      );
+    }
+
     try {
       await this.repository.createAssignment({
         assignmentId,

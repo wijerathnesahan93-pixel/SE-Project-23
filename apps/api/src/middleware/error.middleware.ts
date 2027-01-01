@@ -4,6 +4,8 @@ import { APIResponse } from '@lpf/shared';
 interface HttpOrPgError {
   message?: string;
   code?: string;
+  type?: string;
+  status?: number;
   statusCode?: number;
   stack?: string;
   details?: unknown;
@@ -26,12 +28,22 @@ export function errorHandler(
     stack: process.env.NODE_ENV === 'development' && err instanceof Error ? err.stack : undefined,
   });
 
-  let statusCode: number = errorObj.statusCode || 500;
+  let statusCode: number = errorObj.statusCode || errorObj.status || 500;
   let errorCode: string = errorObj.code || 'SERVER_ERROR';
   let errorMessage: string =
     statusCode === 500 && process.env.NODE_ENV !== 'development'
       ? 'Internal server error occurred. Please try again later.'
       : errMessage || 'An unexpected error occurred.';
+
+  // Map Express JSON body-parser syntax failures cleanly without exposing raw V8 parser text
+  if (
+    errorObj.type === 'entity.parse.failed' ||
+    (err instanceof SyntaxError && statusCode === 400)
+  ) {
+    statusCode = 400;
+    errorCode = 'INVALID_JSON';
+    errorMessage = 'Malformed JSON request body.';
+  }
 
   // Map raw PostgreSQL constraint/format codes when no explicit HTTP status was attached
   if (!errorObj.statusCode && typeof errorObj.code === 'string') {
@@ -47,7 +59,16 @@ export function errorHandler(
       statusCode = 400;
       errorCode = 'CONSTRAINT_VIOLATION';
       errorMessage = 'One or more values violate academic integrity constraints.';
-    } else if (errorObj.code === '22P02' || errorObj.code === '22007' || errorObj.code === '22008') {
+    } else if (errorObj.code === '22001') {
+      statusCode = 400;
+      errorCode = 'VALUE_TOO_LONG';
+      errorMessage = 'One or more text fields exceed the maximum allowed length.';
+    } else if (
+      errorObj.code === '22P02' ||
+      errorObj.code === '22007' ||
+      errorObj.code === '22008' ||
+      errorObj.code === '22021'
+    ) {
       statusCode = 400;
       errorCode = 'INVALID_FORMAT';
       errorMessage = 'Invalid identifier, date, or input format.';

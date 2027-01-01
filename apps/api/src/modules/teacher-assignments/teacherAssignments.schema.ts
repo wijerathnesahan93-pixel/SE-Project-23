@@ -33,8 +33,26 @@ const mcqQuestionInputSchema = z.object({
   sortOrder: z.number().int().positive().optional(),
 });
 
+const strictNonNegativeNumberSchema = z.preprocess(
+  (val) => {
+    if (val === undefined) return undefined;
+    if (val === null || typeof val === 'boolean') return Number.NaN;
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) return Number.NaN;
+      return Number(trimmed);
+    }
+    return val;
+  },
+  z.number('Awarded mark must be a valid number.').min(0, 'Too small: expected number to be >=0')
+);
+
 export const createAssignmentBodySchema = z.object({
-  title: z.string('Assignment title is required.').trim().min(1, 'Assignment title is required.'),
+  title: z
+    .string('Assignment title is required.')
+    .trim()
+    .min(1, 'Assignment title is required.')
+    .max(255, 'Assignment title cannot exceed 255 characters.'),
   subjectId: z.string('Subject ID is required.').trim().min(1, 'Subject ID is required.'),
   academicGroupId: z.string('Class group ID is required.').trim().min(1, 'Class group ID is required.'),
   topicId: z.string().trim().nullable().optional(),
@@ -49,7 +67,7 @@ export const createAssignmentBodySchema = z.object({
 });
 
 export const updateAssignmentBodySchema = z.object({
-  title: z.string().trim().min(1).optional(),
+  title: z.string().trim().min(1).max(255, 'Assignment title cannot exceed 255 characters.').optional(),
   instructions: z.string().nullable().optional(),
   deadline: z.string().trim().nullable().optional(),
   maxMark: z.coerce.number().positive().max(999.99, 'Maximum mark cannot exceed 999.99.').optional(),
@@ -64,8 +82,8 @@ export const saveQuestionsBodySchema = z.object({
 export const gradeSubmissionBodySchema = z
   .object({
     submissionId: z.string('Submission ID is required.').trim().min(1, 'Submission ID is required.'),
-    awardedMark: z.coerce.number().min(0).optional(),
-    score: z.coerce.number().min(0).optional(),
+    awardedMark: strictNonNegativeNumberSchema.optional(),
+    score: strictNonNegativeNumberSchema.optional(),
     feedback: z.string().nullable().optional(),
   })
   .refine(

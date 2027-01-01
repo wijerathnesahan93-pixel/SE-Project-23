@@ -17,16 +17,22 @@ export const listUsersQuerySchema = z.object({
   role: z.enum(['ALL', USER_ROLES.ADMIN, USER_ROLES.TEACHER, USER_ROLES.STUDENT, USER_ROLES.PARENT]).optional(),
   status: z.enum(['ALL', 'ACTIVE', 'INACTIVE']).optional(),
   q: z.string().trim().max(200).optional(),
+  search: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   page: z.coerce.number().int().min(1).max(10000).optional(),
 });
 
 export const createUserBodySchema = z.object({
-  firstName: z.string('First name is required.').trim().min(1, 'First name is required.'),
-  lastName: z.string('Last name is required.').trim().min(1, 'Last name is required.'),
-  email: z.string('Email address is required.').trim().email('Please provide a valid email address.'),
+  firstName: z.string('First name is required.').trim().min(1, 'First name is required.').max(100, 'First name cannot exceed 100 characters.'),
+  lastName: z.string('Last name is required.').trim().min(1, 'Last name is required.').max(100, 'Last name cannot exceed 100 characters.'),
+  email: z.string('Email address is required.').trim().email('Please provide a valid email address.').max(255, 'Email address cannot exceed 255 characters.'),
   role: roleEnum,
-  password: z.string().min(8, 'Password must be at least 8 characters.').optional().or(z.literal('')),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters.')
+    .max(128, 'Password cannot exceed 128 characters.')
+    .optional()
+    .or(z.literal('')),
   allocationPrimary: z.string().trim().nullable().optional(),
   allocationSecondary: z.string().trim().nullable().optional(),
   classId: z.string().trim().nullable().optional(),

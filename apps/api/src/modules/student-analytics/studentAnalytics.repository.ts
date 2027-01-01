@@ -188,7 +188,7 @@ export class StudentAnalyticsRepository {
           )
           SELECT
             t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
-            ROUND(AVG(te.topic_pct))::int AS avg_percentage
+            ROUND(AVG(te.topic_pct)::numeric, 2)::float8 AS avg_percentage
           FROM topic_evidence te
           JOIN topics t ON t.id = te.topic_id
           JOIN subjects s ON s.id = te.subject_id
@@ -731,7 +731,7 @@ export class StudentAnalyticsRepository {
             )
             SELECT
               t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
-              ROUND(AVG(te.topic_pct))::int AS percentage,
+              ROUND(AVG(te.topic_pct)::numeric, 2)::float8 AS percentage,
               COUNT(DISTINCT te.submission_id)::int AS assessments_count
             FROM topic_evidence te
             JOIN topics t ON t.id = te.topic_id
