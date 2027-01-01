@@ -296,10 +296,21 @@ export class StudentAssignmentsService {
   async submitMcq(
     assignmentId: string,
     studentId: string,
-    answers: Record<string, string> | undefined
+    answers: Record<string, string> | undefined,
+    confirmBlankSubmission = false
   ) {
     if (!studentId) {
       throw new BadRequestError('Student ID could not be identified', 'INVALID_INPUT');
+    }
+
+    const answerEntries = Object.entries(answers || {}).filter(
+      ([, v]) => typeof v === 'string' && v.trim().length > 0
+    );
+    if (answerEntries.length === 0 && !confirmBlankSubmission) {
+      throw new BadRequestError(
+        'Please answer at least one question before submitting (or explicitly confirm a blank submission).',
+        'EMPTY_SUBMISSION'
+      );
     }
 
     const assignment = await this.repository.findPublishedMcqForSubmission(assignmentId);

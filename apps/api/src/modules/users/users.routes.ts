@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { USER_ROLES } from '@lpf/shared';
 import { requireAuth, requireRole } from '../../middleware/auth.middleware';
 import { validateRequest } from '../../middleware/validate.middleware';
-import { idParamSchema, optionalEmptyBodySchema } from '../../core/validationSchemas';
+import { idParamSchema } from '../../core/validationSchemas';
 import { usersController } from './users.controller';
 import {
   createParentStudentLinkBodySchema,
@@ -11,6 +11,7 @@ import {
   parentIdParamSchema,
   updateParentStudentLinkBodySchema,
   updateUserBodySchema,
+  updateUserStatusBodySchema,
 } from './users.schema';
 
 export const usersModuleRouter = Router();
@@ -29,7 +30,7 @@ usersModuleRouter.put(
 usersModuleRouter.patch(
   '/users/:id/status',
   validateRequest(idParamSchema, 'params'),
-  validateRequest(optionalEmptyBodySchema),
+  validateRequest(updateUserStatusBodySchema),
   usersController.toggleUserStatus
 );
 usersModuleRouter.delete(

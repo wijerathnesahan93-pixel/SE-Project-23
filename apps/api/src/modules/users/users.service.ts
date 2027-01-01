@@ -381,9 +381,6 @@ export class UsersService {
     }
 
     const nextRole = role ? String(role).toUpperCase() : existing.role;
-    if (nextRole !== existing.role) {
-      (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
-    }
 
     await this.repository.updateUserWithAudit({
       id,
@@ -398,6 +395,10 @@ export class UsersService {
       actorUserId,
     });
 
+    if (nextRole !== existing.role) {
+      (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
+    }
+
     return {
       id,
       firstName,
@@ -410,7 +411,7 @@ export class UsersService {
     };
   }
 
-  async toggleUserStatus(id: string, actorUserId: string) {
+  async toggleUserStatus(id: string, actorUserId: string, explicitIsActive?: boolean) {
     if (id === 'usr_admin_01') {
       throw new ForbiddenError(
         'Primary System Administrator cannot be deactivated.',
@@ -430,9 +431,18 @@ export class UsersService {
       throw new NotFoundError('User account not found.', 'USER_NOT_FOUND');
     }
 
-    const newStatus = !existing.is_active;
-    if (!newStatus) {
-      (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
+    const newStatus =
+      typeof explicitIsActive === 'boolean' ? explicitIsActive : !existing.is_active;
+
+    if (newStatus === Boolean(existing.is_active)) {
+      if (!newStatus) {
+        (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
+      }
+      return {
+        id,
+        isActive: newStatus,
+        status: newStatus ? 'ACTIVE' : 'INACTIVE',
+      };
     }
 
     await this.repository.toggleUserStatusWithAudit({
@@ -441,6 +451,10 @@ export class UsersService {
       newStatus,
       actorUserId,
     });
+
+    // Invalidate session cache AFTER PostgreSQL commit so concurrent in-flight requests
+    // cannot repopulate the cache with stale pre-commit is_active state (P4-BUG-001).
+    (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
 
     return {
       id,
@@ -476,8 +490,8 @@ export class UsersService {
       );
     }
 
-    (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
     await this.repository.deleteUserWithAudit(id, existing.email, actorUserId);
+    (this.securityPorts.invalidateUserSessionsCache ?? invalidateUserSessionsCache)(String(id));
 
     return { message: 'User account permanently deleted from database.' };
   }

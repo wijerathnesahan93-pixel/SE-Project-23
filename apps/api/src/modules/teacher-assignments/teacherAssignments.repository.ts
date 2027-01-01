@@ -1,3 +1,4 @@
+import { ConflictError } from '../../core/AppError';
 import { query, withTransaction } from '../../db/index';
 import { generateId } from '../../lib/id';
 
@@ -484,7 +485,7 @@ export class TeacherAssignmentsRepository {
 
   async findSubmissionForAssignment(submissionId: string, assignmentId: string) {
     const res = await query(
-      'SELECT id, assignment_id, student_id FROM submissions WHERE id = $1 AND assignment_id = $2',
+      'SELECT id, assignment_id, student_id, updated_at FROM submissions WHERE id = $1 AND assignment_id = $2',
       [submissionId, assignmentId]
     );
     return res.rows[0] || null;
@@ -497,8 +498,30 @@ export class TeacherAssignmentsRepository {
     percentage: number;
     feedback: string;
     teacherId: string;
-  }): Promise<boolean> {
+    expectedUpdatedAt?: string;
+  }): Promise<{ updatedAt: string | Date } | boolean> {
     return withTransaction(async (client) => {
+      if (params.expectedUpdatedAt) {
+        const lockRes = await client.query(
+          'SELECT updated_at FROM submissions WHERE id = $1 AND assignment_id = $2 FOR UPDATE',
+          [params.submissionId, params.assignmentId]
+        );
+        if (lockRes.rows.length === 0) {
+          return false;
+        }
+        const currentUpdatedAt = lockRes.rows[0].updated_at;
+        if (currentUpdatedAt) {
+          const expectedTs = Date.parse(params.expectedUpdatedAt);
+          const currentTs = new Date(currentUpdatedAt).getTime();
+          if (Math.abs(currentTs - expectedTs) > 1) {
+            throw new ConflictError(
+              'This submission was modified by another grader. Please refresh and try again.',
+              'STALE_SUBMISSION_VERSION'
+            );
+          }
+        }
+      }
+
       const subUpd = await client.query(
         `
           UPDATE submissions
@@ -506,7 +529,7 @@ export class TeacherAssignmentsRepository {
               final_feedback = $3, graded_by = $4, graded_at = CURRENT_TIMESTAMP,
               updated_at = CURRENT_TIMESTAMP
           WHERE id = $5 AND assignment_id = $6
-          RETURNING current_attempt_number
+          RETURNING current_attempt_number, updated_at
         `,
         [
           params.cleanMark,
@@ -540,7 +563,7 @@ export class TeacherAssignmentsRepository {
         ]
       );
 
-      return true;
+      return { updatedAt: subUpd.rows[0].updated_at };
     });
   }
 

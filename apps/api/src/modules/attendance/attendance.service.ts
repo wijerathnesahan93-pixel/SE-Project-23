@@ -320,6 +320,31 @@ export class AttendanceService {
       alreadyMarked: false,
     });
 
+    if ((record as { alreadyMarked?: boolean }).alreadyMarked) {
+      const recordedCheckInTime = record.recorded_at
+        ? new Date(record.recorded_at).toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : null;
+      return {
+        alreadyMarked: true,
+        message: `${studentName} was already checked in for today (${recordedCheckInTime})`,
+        data: {
+          recordId: record.id || 'existing',
+          studentId: resolvedStudentId,
+          studentName,
+          admissionNo,
+          date: record.date || targetDate || getLocalDateString(),
+          status: record.status || status,
+          source,
+          remarks: params.remarks,
+          alreadyMarked: true,
+          firstCheckInTime: recordedCheckInTime,
+        },
+      };
+    }
+
     void this.notifier?.notifyAttendanceRecorded({
       actorId: params.actorUserId,
       studentId: resolvedStudentId,
