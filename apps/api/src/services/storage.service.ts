@@ -306,7 +306,14 @@ export class StorageService {
 
   public sanitizeFileName(rawName: string): string {
     const base = path.basename(String(rawName || 'file'));
-    return base.replace(/\.\.+/g, '_').replace(/[^a-zA-Z0-9._\-]/g, '_');
+    const cleaned = base.replace(/\.\.+/g, '_').replace(/[^a-zA-Z0-9._\-]/g, '_');
+    const MAX_SANITIZED_FILENAME_LEN = 120;
+    if (cleaned.length <= MAX_SANITIZED_FILENAME_LEN) {
+      return cleaned;
+    }
+    const ext = path.extname(cleaned).slice(0, 16);
+    const stemLimit = Math.max(1, MAX_SANITIZED_FILENAME_LEN - ext.length);
+    return `${cleaned.slice(0, stemLimit)}${ext}`;
   }
 
   public validateUploadFile(params: {

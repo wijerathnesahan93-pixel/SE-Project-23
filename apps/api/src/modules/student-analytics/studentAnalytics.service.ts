@@ -3,7 +3,7 @@ import {
   formatStudentCode,
   getDiagnosticTier,
 } from '@lpf/shared';
-import { BadRequestError, UnauthorizedError } from '../../core/AppError';
+import { BadRequestError, NotFoundError, UnauthorizedError } from '../../core/AppError';
 import { DomainNotificationPort } from '../../core/ports';
 import { generateTermAcademicReportPdf } from '../../services/pdfReport.service';
 import { generateId } from '../../lib/id';
@@ -313,8 +313,18 @@ export class StudentAnalyticsService {
     });
   }
 
-  async generateReportPdf(studentId: string, requestedTermId?: string) {
+  async generateReportPdf(
+    studentId: string,
+    requestedTermId?: string,
+    options?: { requireReleased?: boolean }
+  ) {
     const report = await this.getReports(studentId, requestedTermId);
+    if (options?.requireReleased && !report.isOfficialLocked) {
+      throw new NotFoundError(
+        'Official Term Academic Report has not been released for this term yet.',
+        'REPORT_NOT_RELEASED'
+      );
+    }
     let inst = report.institute || { name: 'LPF Academy' };
     let presentDays = Number(report.summary?.presentDays) || 0;
     let lateDays = Number(report.summary?.lateDays) || 0;

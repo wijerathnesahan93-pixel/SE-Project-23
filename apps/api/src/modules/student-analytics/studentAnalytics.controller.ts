@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { USER_ROLES } from '@lpf/shared';
 import { BadRequestError } from '../../core/AppError';
 import { BaseController } from '../../core/BaseController';
 import { studentAnalyticsService } from '../../core/composition';
@@ -60,7 +61,10 @@ export class StudentAnalyticsController extends BaseController {
   public downloadReportPdf = this.handle(async (req: Request, res: Response): Promise<void> => {
     const studentId = resolveTargetStudentId(req, req.query.studentId as string);
     const termId = req.query.termId ? String(req.query.termId) : undefined;
-    const { buffer, fileName } = await this.service.generateReportPdf(studentId, termId);
+    const requireReleased = req.user?.role !== USER_ROLES.ADMIN;
+    const { buffer, fileName } = await this.service.generateReportPdf(studentId, termId, {
+      requireReleased,
+    });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     res.send(buffer);

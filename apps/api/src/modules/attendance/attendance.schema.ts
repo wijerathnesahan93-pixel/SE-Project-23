@@ -5,12 +5,21 @@ import { nonEmptyIdSchema } from '../../core/validationSchemas';
 const attendanceDateSchema = z
   .string()
   .trim()
-  .refine(
-    (val) =>
-      val === 'today' ||
-      (/^\d{4}-\d{2}-\d{2}$/.test(val) && !Number.isNaN(new Date(`${val}T00:00:00Z`).getTime())),
-    'Date must be "today" or a valid ISO date (YYYY-MM-DD).'
-  );
+  .refine((val) => {
+    if (val === 'today') return true;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+    if (!match) return false;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (year < 2000 || year > 2100) return false;
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    return (
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day
+    );
+  }, 'Date must be "today" or a valid ISO calendar date (YYYY-MM-DD) between 2000 and 2100.');
 
 export const classIdParamSchema = z.object({
   classId: nonEmptyIdSchema,

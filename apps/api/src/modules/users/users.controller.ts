@@ -16,10 +16,11 @@ export class UsersController extends BaseController {
   });
 
   public listUsers = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const searchQuery = req.query.q ?? req.query.search;
     const data = await this.service.listUsers({
       role: req.query.role ? String(req.query.role) : undefined,
       status: req.query.status ? String(req.query.status) : undefined,
-      q: req.query.q ? String(req.query.q) : undefined,
+      q: searchQuery ? String(searchQuery) : undefined,
       limit: req.query.limit ? String(req.query.limit) : undefined,
       page: req.query.page ? String(req.query.page) : undefined,
     });

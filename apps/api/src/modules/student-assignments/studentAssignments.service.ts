@@ -454,6 +454,16 @@ export class StudentAssignmentsService {
       );
     }
 
+    const existingSub = this.repository.findSubmissionByAssignmentAndStudent
+      ? await this.repository.findSubmissionByAssignmentAndStudent(assignment.id, studentId)
+      : null;
+    if (existingSub && existingSub.status === 'GRADED') {
+      throw new BadRequestError(
+        'This assignment has already been graded and can no longer be resubmitted.',
+        'ALREADY_GRADED'
+      );
+    }
+
     const {
       fileName: safeFileName,
       sizeBytes: safeSize,
