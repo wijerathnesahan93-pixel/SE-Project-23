@@ -1,0 +1,407 @@
+openapi: 3.1.0
+info:
+  title: LPF IntelliLearn REST API
+  version: 1.0.0
+  description: >
+    Authoritative REST API contract for LPF IntelliLearn (SE-Project-23), covering
+    Authentication, Administrator Governance, Teacher Coursework/Marks/Cambridge Grading,
+    Student Learning/Assessments/AI Assistant, Parent Monitoring, Notifications, and Health.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local Development API
+  - url: /api/v1
+    description: Production Reverse-Proxy Prefix
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: lpf_auth_token
+
+  schemas:
+    ApiError:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+            details:
+              nullable: true
+
+    HealthResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+              enum: [healthy, degraded]
+            platform:
+              type: string
+            database:
+              type: string
+              enum: [connected, disconnected, unavailable]
+            timestamp:
+              type: string
+              format: date-time
+            uptime:
+              type: number
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    MarkAttendanceRequest:
+      type: object
+      properties:
+        studentId:
+          type: string
+        qrCode:
+          type: string
+        date:
+          type: string
+          description: YYYY-MM-DD in Asia/Colombo timezone
+        status:
+          type: string
+          enum: [PRESENT, LATE, ABSENT, EXCUSED]
+        source:
+          type: string
+          enum: [QR_WEBCAM, DIGITAL_QR, MANUAL, SYSTEM]
+        remarks:
+          type: string
+
+    AiSendMessageRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 4000
+
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: API and PostgreSQL readiness check
+      security: []
+      responses:
+        '200':
+          description: API and database connected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Database unavailable (degraded)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user and issue HS256 JWT + HttpOnly session cookie
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated session established
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Invalid credentials or inactive account
+        '429':
+          description: Brute-force rate limit exceeded
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke active database session and clear auth cookie
+      responses:
+        '200':
+          description: Logged out successfully
+        '401':
+          description: Unauthenticated
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a 6-digit password reset OTP via email
+      security: []
+      responses:
+        '200':
+          description: Uniform acknowledgment response
+        '429':
+          description: Rate limit exceeded
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Verify 6-digit OTP and set a new password (8-128 chars)
+      security: []
+      responses:
+        '200':
+          description: Password reset and prior sessions revoked
+        '400':
+          description: Invalid, expired, or locked reset code / weak password
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Return current authenticated user profile
+      responses:
+        '200':
+          description: Authenticated user details
+        '401':
+          description: Unauthenticated
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: List user accounts (ADMIN only)
+      responses:
+        '200':
+          description: User list
+        '403':
+          description: Forbidden for non-ADMIN roles
+    post:
+      tags: [Admin]
+      summary: Create a new user account (ADMIN only)
+      responses:
+        '201':
+          description: User created
+        '409':
+          description: Duplicate email
+
+  /admin/attendance/mark:
+    post:
+      tags: [Admin - Attendance]
+      summary: Record attendance via QR code scan or manual entry (Asia/Colombo date)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkAttendanceRequest'
+      responses:
+        '200':
+          description: Attendance recorded or duplicate check-in flagged
+        '400':
+          description: Invalid studentId or QR token
+
+  /teacher/materials:
+    get:
+      tags: [Teacher - Materials]
+      summary: List learning materials for teacher's assigned subjects/groups
+      responses:
+        '200':
+          description: Scoped learning materials
+    post:
+      tags: [Teacher - Materials]
+      summary: Upload learning materials (up to 20 files, 50 MB/file, atomic rollback)
+      responses:
+        '201':
+          description: Material persisted
+        '400':
+          description: Validation error, invalid magic bytes, or >20 files (`TOO_MANY_FILES`)
+        '403':
+          description: Unassigned subject or group
+
+  /teacher/assignments:
+    get:
+      tags: [Teacher - Assignments]
+      summary: List unified MCQ & Essay assignments for assigned cohorts
+      responses:
+        '200':
+          description: Scoped assignments
+    post:
+      tags: [Teacher - Assignments]
+      summary: Create a unified MCQ or Essay assignment
+      responses:
+        '201':
+          description: Assignment created
+
+  /teacher/examinations:
+    get:
+      tags: [Teacher - Marks]
+      summary: List internal physical examinations strictly scoped to teacher's assigned cohorts
+      responses:
+        '200':
+          description: Cohort-scoped examinations
+        '403':
+          description: Unassigned academic group requested
+
+  /teacher/marks/cambridge:
+    post:
+      tags: [Teacher - Cambridge]
+      summary: Save Cambridge component marks with 13-month AS carry-forward ownership verification
+      responses:
+        '200':
+          description: Component marks saved
+        '400':
+          description: Carry-forward owner/subject/window violation
+        '403':
+          description: Unassigned subject/group
+        '409':
+          description: Examination series locked or published
+
+  /student/assignments/{id}/mcq-submit:
+    post:
+      tags: [Student - Assignments]
+      summary: Submit single-attempt MCQ answers for deterministic auto-marking
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Auto-marked MCQ results and topic percentages
+        '400':
+          description: Deadline expired (`DEADLINE_EXPIRED`) or already submitted (`ALREADY_SUBMITTED`)
+        '403':
+          description: Not enrolled in target subject/group
+
+  /student/assignments/{id}/essay-submit:
+    post:
+      tags: [Student - Assignments]
+      summary: Upload coursework file (<=50 MB) for Essay assignment before deadline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Essay submission recorded
+        '400':
+          description: Deadline expired, missing payload, or invalid file signature
+
+  /student/ai/conversations/{id}/messages:
+    post:
+      tags: [Student - AI Assistant]
+      summary: Send a study question to the scoped AI Learning Assistant (20 req/min)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiSendMessageRequest'
+      responses:
+        '200':
+          description: Assistant tutoring reply persisted
+        '403':
+          description: Blocked during active MCQ attempt (`AI_SUSPENDED_DURING_EXAM`)
+        '429':
+          description: AI rate limit exceeded
+
+  /student/reports/release:
+    post:
+      tags: [Reports]
+      summary: Release Term Academic Reports for a cohort & term (ADMIN only)
+      responses:
+        '200':
+          description: Reports released and marks locked
+        '403':
+          description: Forbidden for non-ADMIN callers
+
+  /student/reports/pdf:
+    get:
+      tags: [Reports]
+      summary: Download official multi-page Term Academic Report PDF (excludes AI & MCQ topic analytics)
+      responses:
+        '200':
+          description: Official PDF binary
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Report not released or not found
+
+  /parent/children/{studentId}/reports/{reportId}/pdf:
+    get:
+      tags: [Parent]
+      summary: Download released Term Academic Report PDF for a linked child (PARENT only)
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Official PDF binary
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Unlinked student requested
+        '404':
+          description: Unreleased or missing report
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications for the authenticated user
+      responses:
+        '200':
+          description: User notification feed

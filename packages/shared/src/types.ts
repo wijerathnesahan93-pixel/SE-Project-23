@@ -49,13 +49,15 @@ export interface AcademicTerm {
 
 export interface AcademicLevel {
   id: string;
-  customName: string; // e.g. "Grade 10", "A/L Section"
+  customName: string; // e.g. "IGCSE Foundation Cohort", "AS & A Level Cohort"
+  categoryId?: string | null;
 }
 
 export interface AcademicGroup {
   id: string;
+  academicYearId?: string;
   academicLevelId: string;
-  customName: string; // e.g. "10-A", "Bio-2026"
+  customName: string; // e.g. "Cambridge IGCSE Alpha", "AL STEM 2026"
   level?: AcademicLevel;
 }
 
@@ -78,6 +80,9 @@ export interface TeacherAssignment {
   teacherId: string;
   subjectId: string;
   academicGroupId: string;
+  academicYearId?: string;
+  academicTermId?: string | null;
+  classSubjectId?: string | null;
   subject?: Subject;
   group?: AcademicGroup;
 }
@@ -122,6 +127,7 @@ export interface Assignment {
   id: string;
   subjectId: string;
   academicGroupId: string;
+  academicTermId?: string;
   topicId: string;
   title: string;
   instructions: string;
@@ -184,7 +190,8 @@ export interface AttendanceRecord {
   studentId: string;
   date: string;
   status: 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
-  source: 'QR_WEBCAM' | 'RFID' | 'MANUAL' | 'SYSTEM' | 'TAP_SIMULATOR';
+  /** Legacy values ('RFID', 'TAP_SIMULATOR') kept only for historical record compatibility (US-075). */
+  source: 'QR_WEBCAM' | 'DIGITAL_QR' | 'MANUAL' | 'SYSTEM' | 'RFID' | 'TAP_SIMULATOR';
 }
 
 export interface AttendanceSummary {
@@ -202,16 +209,23 @@ export interface TermAcademicReport {
   academicYearId: string;
   academicTermId: string;
   studentId: string;
+  status?: 'GENERATED' | 'RELEASED';
   instituteSettings: InstituteSettings;
   student: User;
   academicGroup: AcademicGroup;
   subjects: {
     subjectName: string;
-    physicalExamMark?: number;
-    assignmentAverageMark?: number;
+    physicalExamMark?: number | null;
+    assignmentAverageMark?: number | null;
+    compositeTotal?: number | null;
+    grade?: string;
   }[];
+  overallAverage?: number | null;
+  overallGrade?: string;
+  standing?: string;
   attendance: AttendanceSummary;
   generatedAt: string;
+  releasedAt?: string | null;
 }
 
 export interface NotificationItem {

@@ -1,9 +1,9 @@
 -- ==============================================================================
 -- LPF IntelliLearn - Master Database Schema
 -- Database Name: LMS_SE_PROJECT (lms_se_project)
--- Generated for PostgreSQL 18.x
+-- Generated for PostgreSQL 16+
 -- Total Tables: 47 Normalized Tables
--- Strictly Aligned with 99 User Stories (US-001 to US-099) + Cambridge Grading Engine
+-- Strictly Aligned with User Stories (US-001 to US-108) + Cambridge Grading Engine
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
@@ -509,7 +509,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'ABSENT', 'EXCUSED', 'LATE')),
     source VARCHAR(50) NOT NULL DEFAULT 'DIGITAL_QR',
     remarks TEXT,
-    external_event_id VARCHAR(100) UNIQUE, -- Idempotency: prevents duplicate webhook inserts
+    external_event_id VARCHAR(100) UNIQUE, -- Idempotency key preventing duplicate scan/import inserts
     raw_payload JSONB,
     recorded_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_student_date UNIQUE (student_id, date)
