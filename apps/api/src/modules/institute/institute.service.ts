@@ -19,7 +19,7 @@ export class InstituteService {
     const institute = instRow || {
       id: 'inst_lpf_01',
       name: 'LPF Academy of Higher Education',
-      logo_url: 'https://lpf.lk/logo.png',
+      logo_url: '/logo.jpg',
       primary_color: '#7655C9',
       address: 'No. 45, Station Road, Colombo 03, Western Province, Sri Lanka',
       telephone: '+94 11 258 9632',

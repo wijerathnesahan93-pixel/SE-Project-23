@@ -53,10 +53,9 @@ export const updateUserBodySchema = z.object({
 
 export const updateUserStatusBodySchema = z
   .object({
-    isActive: z.boolean().optional(),
+    isActive: z.boolean('Explicit boolean isActive status is required.'),
   })
-  .strict()
-  .optional();
+  .strict();
 
 export const createParentStudentLinkBodySchema = z
   .object({
@@ -77,7 +76,9 @@ export const updateParentStudentLinkBodySchema = z.object({
   parentId: z.string().trim().optional(),
   parentPhone: z.string().trim().nullable().optional(),
   academicGroup: z.string().trim().nullable().optional(),
+  studentIds: z.array(z.string().trim().min(1)).optional(),
   unlinkStudentId: z.string().trim().min(1).nullable().optional(),
+  removeStudentIds: z.array(z.string().trim().min(1)).optional(),
   addStudentId: z.string().trim().min(1).nullable().optional(),
   addStudentIds: z.array(z.string().trim().min(1)).optional(),
 });

@@ -497,14 +497,26 @@ export class TeacherAssignmentsService {
     );
 
     const { title, instructions, deadline, maxMark, isPublished } = body;
+    const isMaxMarkChanging =
+      maxMark !== undefined &&
+      maxMark !== null &&
+      asg.max_mark !== undefined &&
+      Number(maxMark) !== parseFloat(String(asg.max_mark));
+
     if (
-      isPublished === false &&
+      (isPublished === false || isMaxMarkChanging) &&
       typeof this.repository.countSubmissionsForAssignment === 'function'
     ) {
       const subCount = await this.repository.countSubmissionsForAssignment(id);
       if (subCount > 0) {
+        if (isPublished === false) {
+          throw new ConflictError(
+            'Cannot unpublish an assignment that already has student submissions.',
+            'ACTIVE_SUBMISSIONS_EXIST'
+          );
+        }
         throw new ConflictError(
-          'Cannot unpublish an assignment that already has student submissions.',
+          'Cannot modify maximum mark after student submissions already exist.',
           'ACTIVE_SUBMISSIONS_EXIST'
         );
       }
@@ -517,6 +529,16 @@ export class TeacherAssignmentsService {
       maxMark,
       isPublished,
     });
+
+    const transitionedToPublished = asg.is_published === false && isPublished === true;
+    if (transitionedToPublished) {
+      void this.notifier?.notifyAssignmentPublished({
+        teacherId,
+        subjectId: asg.subject_id,
+        academicGroupId: asg.academic_group_id,
+        title: title ? String(title).trim() : asg.title || 'New Assignment',
+      });
+    }
 
     return { id, message: 'Assignment updated successfully.' };
   }
@@ -617,6 +639,15 @@ export class TeacherAssignmentsService {
       questions,
       isPublished
     );
+
+    if (asgRow.is_published === false && isPublished === true) {
+      void this.notifier?.notifyAssignmentPublished({
+        teacherId: requesterId,
+        subjectId: asgRow.subject_id,
+        academicGroupId: asgRow.academic_group_id,
+        title: asgRow.title || 'New Assignment',
+      });
+    }
 
     return {
       savedCount: questions.length,
@@ -809,6 +840,23 @@ export class TeacherAssignmentsService {
         'Submission not found for this assignment.',
         'SUBMISSION_NOT_FOUND'
       );
+    }
+
+    if (
+      sub.student_id &&
+      asg.academic_term_id &&
+      typeof this.repository.isTermReportReleasedForStudent === 'function'
+    ) {
+      const reportReleased = await this.repository.isTermReportReleasedForStudent(
+        sub.student_id,
+        asg.academic_term_id
+      );
+      if (reportReleased) {
+        throw new ConflictError(
+          'Cannot modify assignment marks because the Term Academic Report for this student has already been released (US-050).',
+          'REPORT_ALREADY_RELEASED'
+        );
+      }
     }
 
     const cleanExpectedUpdatedAt =

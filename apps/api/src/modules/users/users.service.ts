@@ -382,6 +382,34 @@ export class UsersService {
 
     const nextRole = role ? String(role).toUpperCase() : existing.role;
 
+    if (existing.role === 'ADMIN' && nextRole !== 'ADMIN') {
+      if (
+        id === 'usr_admin_01' ||
+        existing.email === 'admin@lpf.edu' ||
+        existing.email === 'admin@lpf.lk'
+      ) {
+        throw new ForbiddenError(
+          'Primary System Administrator cannot be demoted.',
+          'PROTECTED_ACCOUNT'
+        );
+      }
+      if (id === actorUserId) {
+        throw new ForbiddenError(
+          'You cannot demote your own active administrator account.',
+          'SELF_ACTION_FORBIDDEN'
+        );
+      }
+      if (typeof this.repository.countActiveAdminsExcluding === 'function') {
+        const remainingAdmins = await this.repository.countActiveAdminsExcluding(id);
+        if (remainingAdmins === 0) {
+          throw new ConflictError(
+            'Cannot demote the last active Administrator account.',
+            'LAST_ADMIN_PROTECTED'
+          );
+        }
+      }
+    }
+
     await this.repository.updateUserWithAudit({
       id,
       firstName,
@@ -433,6 +461,20 @@ export class UsersService {
 
     const newStatus =
       typeof explicitIsActive === 'boolean' ? explicitIsActive : !existing.is_active;
+
+    if (
+      !newStatus &&
+      existing.role === 'ADMIN' &&
+      typeof this.repository.countActiveAdminsExcluding === 'function'
+    ) {
+      const remainingAdmins = await this.repository.countActiveAdminsExcluding(id);
+      if (remainingAdmins === 0) {
+        throw new ConflictError(
+          'Cannot deactivate the last active Administrator account.',
+          'LAST_ADMIN_PROTECTED'
+        );
+      }
+    }
 
     if (newStatus === Boolean(existing.is_active)) {
       if (!newStatus) {
@@ -488,6 +530,19 @@ export class UsersService {
         'Primary System Administrator cannot be deleted.',
         'PROTECTED_ACCOUNT'
       );
+    }
+
+    if (
+      existing.role === 'ADMIN' &&
+      typeof this.repository.countActiveAdminsExcluding === 'function'
+    ) {
+      const remainingAdmins = await this.repository.countActiveAdminsExcluding(id);
+      if (remainingAdmins === 0) {
+        throw new ConflictError(
+          'Cannot delete the last active Administrator account.',
+          'LAST_ADMIN_PROTECTED'
+        );
+      }
     }
 
     await this.repository.deleteUserWithAudit(id, existing.email, actorUserId);
@@ -613,15 +668,30 @@ export class UsersService {
   }
 
   async updateParentStudentLink(parentId: string, body: Record<string, unknown>) {
-    const { unlinkStudentId, addStudentId, addStudentIds } = body;
+    const { studentIds, unlinkStudentId, removeStudentIds, addStudentId, addStudentIds } = body;
+
+    if (Array.isArray(studentIds)) {
+      await this.repository.replaceParentStudentLinks(
+        parentId,
+        studentIds.map(String).filter(Boolean)
+      );
+      return { message: 'Parent relationship updated successfully.' };
+    }
 
     if (unlinkStudentId) {
       await this.repository.unlinkStudentFromParent(parentId, String(unlinkStudentId));
     }
 
+    if (Array.isArray(removeStudentIds) && removeStudentIds.length > 0) {
+      await this.repository.unlinkStudentsFromParent(
+        parentId,
+        removeStudentIds.map(String).filter(Boolean)
+      );
+    }
+
     const studentsToAdd: string[] = [];
     if (addStudentId && typeof addStudentId === 'string') studentsToAdd.push(addStudentId);
-    if (Array.isArray(addStudentIds)) studentsToAdd.push(...addStudentIds.filter(Boolean));
+    if (Array.isArray(addStudentIds)) studentsToAdd.push(...addStudentIds.map(String).filter(Boolean));
 
     await this.repository.linkStudentsToParent(parentId, studentsToAdd);
 

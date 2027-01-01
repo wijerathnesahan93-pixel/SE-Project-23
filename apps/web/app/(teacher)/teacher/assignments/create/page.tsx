@@ -15,6 +15,7 @@ import {
 import { TeacherHeader, TeacherProfile } from '@/components/teacher';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 interface SubjectOption {
   id: string;
@@ -98,6 +99,17 @@ function TeacherCreateAssignmentContent() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const hasUnsavedChanges =
+    !submitting &&
+    (title.trim().length > 0 ||
+      instructions.trim().length > 0 ||
+      customTopicName.trim().length > 0 ||
+      attachedFile !== null);
+
+  useUnsavedChangesGuard(hasUnsavedChanges, {
+    message: 'You have unsaved assignment draft changes. Are you sure you want to leave and discard them?',
+  });
 
   // Load teacher
   useEffect(() => {

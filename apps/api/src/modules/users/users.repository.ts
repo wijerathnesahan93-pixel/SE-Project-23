@@ -466,6 +466,45 @@ export class UsersRepository {
     );
   }
 
+  async countActiveAdminsExcluding(excludeUserId: string): Promise<number> {
+    const res = await query(
+      `SELECT COUNT(*)::int AS cnt FROM users WHERE role = 'ADMIN' AND is_active = true AND id <> $1;`,
+      [excludeUserId]
+    );
+    return Number(res.rows[0]?.cnt ?? 0);
+  }
+
+  async replaceParentStudentLinks(parentId: string, studentIds: string[]) {
+    const cleanIds = Array.from(new Set(studentIds.map(String).filter(Boolean)));
+    await withTransaction(async (client) => {
+      if (cleanIds.length === 0) {
+        await client.query(`DELETE FROM parent_student_links WHERE parent_id = $1;`, [parentId]);
+        return;
+      }
+      await client.query(
+        `DELETE FROM parent_student_links WHERE parent_id = $1 AND NOT (student_id = ANY($2::text[]));`,
+        [parentId, cleanIds]
+      );
+      const linkIds = cleanIds.map(() => generateId('psl'));
+      await client.query(
+        `INSERT INTO parent_student_links (id, parent_id, student_id)
+         SELECT id, $2, student_id
+         FROM UNNEST($1::text[], $3::text[]) AS t(id, student_id)
+         ON CONFLICT (parent_id, student_id) DO NOTHING;`,
+        [linkIds, parentId, cleanIds]
+      );
+    });
+  }
+
+  async unlinkStudentsFromParent(parentId: string, studentIds: string[]) {
+    const cleanIds = Array.from(new Set(studentIds.map(String).filter(Boolean)));
+    if (cleanIds.length === 0) return;
+    await query(
+      `DELETE FROM parent_student_links WHERE parent_id = $1 AND student_id = ANY($2::text[]);`,
+      [parentId, cleanIds]
+    );
+  }
+
   async unlinkStudentFromParent(parentId: string, studentId: string) {
     await query(
       `DELETE FROM parent_student_links WHERE parent_id = $1 AND student_id = $2;`,

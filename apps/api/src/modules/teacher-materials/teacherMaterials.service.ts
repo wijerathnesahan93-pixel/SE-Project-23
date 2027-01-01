@@ -604,6 +604,36 @@ export class TeacherMaterialsService {
     return { message: 'Topic academic week assigned successfully.' };
   }
 
+  private extractStoredMaterialFileNames(
+    rows: Array<{ storage_key?: string | null; file_url?: string | null }>
+  ): string[] {
+    const names = new Set<string>();
+    for (const row of rows) {
+      const storageKey = String(row.storage_key || '').trim();
+      const fileUrl = String(row.file_url || '').trim();
+      if (storageKey.startsWith('materials/')) {
+        names.add(storageKey.slice('materials/'.length));
+      } else if (fileUrl.startsWith('/uploads/materials/')) {
+        try {
+          names.add(decodeURIComponent(fileUrl.slice('/uploads/materials/'.length)));
+        } catch {
+          names.add(fileUrl.slice('/uploads/materials/'.length));
+        }
+      }
+    }
+    return Array.from(names).filter(Boolean);
+  }
+
+  private async cleanupStoredMaterialFiles(
+    rows: Array<{ storage_key?: string | null; file_url?: string | null }>
+  ): Promise<void> {
+    const fileNames = this.extractStoredMaterialFileNames(rows);
+    if (fileNames.length === 0) return;
+    await Promise.allSettled(
+      fileNames.map((fileName) => storageService.deleteFile('materials', fileName))
+    );
+  }
+
   async deleteTopic(id: string, teacherId: string, requesterRole: string | undefined) {
     const subjectId = await this.repository.findSubjectIdByTopicId(id);
     if (!subjectId) {
@@ -616,7 +646,22 @@ export class TeacherMaterialsService {
       'You are not authorized to delete this topic.'
     );
 
+    if (typeof this.repository.countAssignmentsOrQuestionsByTopicId === 'function') {
+      const refCount = await this.repository.countAssignmentsOrQuestionsByTopicId(id);
+      if (refCount > 0) {
+        throw new ConflictError(
+          'Cannot delete a topic that is linked to existing assignments or MCQ questions.',
+          'TOPIC_IN_USE'
+        );
+      }
+    }
+
+    const storedFiles =
+      typeof this.repository.findMaterialFilesByTopicId === 'function'
+        ? await this.repository.findMaterialFilesByTopicId(id)
+        : [];
     await this.repository.deleteTopic(id);
+    await this.cleanupStoredMaterialFiles(storedFiles);
     return { message: 'Topic deleted successfully.' };
   }
 
@@ -658,7 +703,12 @@ export class TeacherMaterialsService {
       'You are not authorized to delete this subtopic.'
     );
 
+    const storedFiles =
+      typeof this.repository.findMaterialFilesBySubtopicId === 'function'
+        ? await this.repository.findMaterialFilesBySubtopicId(id)
+        : [];
     await this.repository.deleteSubtopic(id);
+    await this.cleanupStoredMaterialFiles(storedFiles);
     return { message: 'Subtopic deleted successfully.' };
   }
 
@@ -715,7 +765,12 @@ export class TeacherMaterialsService {
       );
     }
 
+    const storedFiles =
+      typeof this.repository.findMaterialFilesByMaterialId === 'function'
+        ? await this.repository.findMaterialFilesByMaterialId(id)
+        : [];
     await this.repository.deleteMaterial(id);
+    await this.cleanupStoredMaterialFiles(storedFiles);
     return { message: 'Learning material deleted successfully.' };
   }
 
@@ -734,7 +789,14 @@ export class TeacherMaterialsService {
       );
     }
 
+    const storedFile =
+      typeof this.repository.findMaterialFileById === 'function'
+        ? await this.repository.findMaterialFileById(fileId)
+        : null;
     await this.repository.deleteMaterialFile(fileId);
+    if (storedFile) {
+      await this.cleanupStoredMaterialFiles([storedFile]);
+    }
     return { message: 'File deleted successfully.' };
   }
 }

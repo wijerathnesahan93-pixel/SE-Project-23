@@ -116,9 +116,10 @@ export async function seedLargeSystem() {
 
   for (const g of groups) {
     await query(`
-      INSERT INTO academic_groups (id, class_code, custom_name, year_group, stream, badge_color, cambridge_stage, academic_level_id, created_at)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+      INSERT INTO academic_groups (id, academic_year_id, class_code, custom_name, year_group, stream, badge_color, cambridge_stage, academic_level_id, created_at)
+      VALUES ($1, 'ay_2026', $2, $3, $4, $5, $6, $7, $8, NOW())
       ON CONFLICT (id) DO UPDATE SET
+        academic_year_id = EXCLUDED.academic_year_id,
         class_code = EXCLUDED.class_code,
         custom_name = EXCLUDED.custom_name,
         year_group = EXCLUDED.year_group,
@@ -181,6 +182,28 @@ export async function seedLargeSystem() {
         start_date = EXCLUDED.start_date,
         end_date = EXCLUDED.end_date;
     `, [weekId, w, `Week ${w}: Syllabus Progression`, wStart.toISOString().split('T')[0], wEnd.toISOString().split('T')[0]]);
+  }
+
+  // 3.2 Ensure required Cambridge subjects exist before teacher assignments
+  const requiredSubjects = [
+    ['sbj_caie_0620', 'Cambridge IGCSE Chemistry', '0620', 'IGCSE Chemistry syllabus'],
+    ['sbj_caie_9701', 'Cambridge International AS & A Level Chemistry', '9701', 'A Level Chemistry syllabus'],
+    ['sbj_caie_0625', 'Cambridge IGCSE Physics', '0625', 'IGCSE Physics syllabus'],
+    ['sbj_caie_9702', 'Cambridge International AS & A Level Physics', '9702', 'A Level Physics syllabus'],
+    ['sbj_caie_0610', 'Cambridge IGCSE Biology', '0610', 'IGCSE Biology syllabus'],
+    ['sbj_caie_0580', 'Cambridge IGCSE Mathematics', '0580', 'IGCSE Mathematics syllabus'],
+    ['sbj_caie_9709', 'Cambridge International AS & A Level Mathematics', '9709', 'A Level Mathematics syllabus'],
+    ['sbj_caie_0478', 'Cambridge IGCSE Computer Science', '0478', 'IGCSE Computer Science syllabus'],
+    ['sbj_caie_0500', 'Cambridge IGCSE First Language English', '0500', 'IGCSE First Language English syllabus'],
+    ['sbj_caie_9618', 'Cambridge International AS & A Level Computer Science', '9618', 'A Level Computer Science syllabus'],
+  ] as const;
+  for (const [sId, sName, sCode, sDesc] of requiredSubjects) {
+    await query(
+      `INSERT INTO subjects (id, name, code, description)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO NOTHING;`,
+      [sId, sName, sCode, sDesc]
+    );
   }
 
   // 4. Create 5 Teachers

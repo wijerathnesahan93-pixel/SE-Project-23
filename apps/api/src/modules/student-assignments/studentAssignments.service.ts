@@ -248,6 +248,10 @@ export class StudentAssignmentsService {
       throw new NotFoundError('MCQ assessment not found or not published');
     }
 
+    let attemptStartedAt = existingSubmission?.created_at
+      ? new Date(existingSubmission.created_at).toISOString()
+      : new Date().toISOString();
+
     if (studentId) {
       await this.assertStudentAccessToAssignment(
         studentId,
@@ -260,6 +264,7 @@ export class StudentAssignmentsService {
       const notExpired = !assignment.deadline || new Date(assignment.deadline) >= new Date();
       if (notSubmittedYet && notExpired) {
         await this.repository.ensureInProgressMcqSubmission(assignmentId, studentId);
+        attemptStartedAt = new Date().toISOString();
       }
     }
 
@@ -289,6 +294,7 @@ export class StudentAssignmentsService {
       questions,
       totalQuestions: questions.length,
       isAlreadySubmitted,
+      attemptStartedAt,
       existingSubmission: isAlreadySubmitted ? existingSubmission : null,
     };
   }

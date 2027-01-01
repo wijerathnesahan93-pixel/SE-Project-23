@@ -38,6 +38,7 @@ const SESSION_KEY_PREFIX = 'session:';
 const sessionCache = createCacheStoreFromEnv(MAX_SESSION_CACHE_ENTRIES);
 const userSessionHashes = new Map<string, Set<string>>();
 const userRevokedAt = new Map<string, number>();
+const tokenRevokedAt = new Map<string, number>();
 
 function pruneExpiredUserSessionHashes(): void {
   const now = Date.now();
@@ -57,6 +58,11 @@ function pruneExpiredUserSessionHashes(): void {
       userRevokedAt.delete(userId);
     }
   }
+  for (const [tokenHash, revokedTs] of tokenRevokedAt.entries()) {
+    if (now - revokedTs > SESSION_CACHE_TTL_MS * 2) {
+      tokenRevokedAt.delete(tokenHash);
+    }
+  }
 }
 
 setInterval(pruneExpiredUserSessionHashes, SESSION_CACHE_TTL_MS * 5).unref();
@@ -64,6 +70,7 @@ setInterval(pruneExpiredUserSessionHashes, SESSION_CACHE_TTL_MS * 5).unref();
 export function invalidateSessionCache(token?: string) {
   if (token) {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    tokenRevokedAt.set(tokenHash, Date.now());
     const cached = sessionCache.get<CachedSession>(`${SESSION_KEY_PREFIX}${tokenHash}`);
     if (cached?.userId) {
       userSessionHashes.get(cached.userId)?.delete(tokenHash);
@@ -74,6 +81,7 @@ export function invalidateSessionCache(token?: string) {
     sessionCache.invalidatePrefix(SESSION_KEY_PREFIX);
     userSessionHashes.clear();
     userRevokedAt.clear();
+    tokenRevokedAt.clear();
   }
 }
 
@@ -83,6 +91,7 @@ export function invalidateUserSessionsCache(userId: string) {
   const hashes = userSessionHashes.get(userId);
   if (hashes) {
     for (const tokenHash of hashes) {
+      tokenRevokedAt.set(tokenHash, Date.now());
       sessionCache.del(`${SESSION_KEY_PREFIX}${tokenHash}`);
       void sessionCache.delAsync?.(`${SESSION_KEY_PREFIX}${tokenHash}`);
     }
@@ -136,6 +145,18 @@ export async function requireAuth(
 
     // Fast cache check (L1 memory / L2 Redis REST if configured) before PostgreSQL query
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    if (tokenRevokedAt.has(tokenHash)) {
+      clearAuthCookie(res);
+      res.status(401).json({
+        success: false,
+        error: {
+          code: 'TOKEN_REVOKED',
+          message: 'Session has been revoked. Please sign in again.',
+        },
+      });
+      return;
+    }
+
     const sessionKey = `${SESSION_KEY_PREFIX}${tokenHash}`;
     const lookupStartedAt = Date.now();
     const cached = await sessionCache.getAsync<CachedSession>(sessionKey);
@@ -145,7 +166,8 @@ export async function requireAuth(
     if (
       cached &&
       lookupStartedAt - cached.cachedAt < SESSION_CACHE_TTL_MS &&
-      cached.cachedAt > revokedBeforeLookup
+      cached.cachedAt > revokedBeforeLookup &&
+      !tokenRevokedAt.has(tokenHash)
     ) {
       if (cached.isRevoked) {
         clearAuthCookie(res);
@@ -214,10 +236,11 @@ export async function requireAuth(
         resolvedRole = session.role as UserRole;
       }
 
-      // Guard against deactivation/revocation race: if user sessions were invalidated while
-      // this DB query was in flight, never repopulate the cache with potentially pre-commit state.
+      // Guard against deactivation/logout revocation race: if user sessions or this token were
+      // invalidated while this DB query was in flight, never repopulate the cache with pre-commit state.
       const revokedAfterQuery = userRevokedAt.get(decoded.id) ?? 0;
-      const invalidatedMidFlight = revokedAfterQuery >= lookupStartedAt;
+      const invalidatedMidFlight =
+        revokedAfterQuery >= lookupStartedAt || tokenRevokedAt.has(tokenHash);
 
       if (!invalidatedMidFlight) {
         sessionCache.set(

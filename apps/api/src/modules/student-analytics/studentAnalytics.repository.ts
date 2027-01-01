@@ -624,8 +624,8 @@ export class StudentAnalyticsRepository {
               report_data_json, status, generated_at, released_at
             )
             VALUES (
-              $1, $2, $3, $4, $5, $6::jsonb, $7, CURRENT_TIMESTAMP,
-              CASE WHEN $7 = 'RELEASED' THEN CURRENT_TIMESTAMP ELSE NULL END
+              $1, $2, $3, $4, $5, $6::jsonb, $7::varchar, CURRENT_TIMESTAMP,
+              CASE WHEN $7::varchar = 'RELEASED' THEN CURRENT_TIMESTAMP ELSE NULL END
             )
             ON CONFLICT (student_id, academic_term_id)
             DO UPDATE SET

@@ -140,8 +140,10 @@ export class AuthService {
   async logout(token?: string): Promise<{ message: string }> {
     if (token) {
       const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-      (this.securityPorts.invalidateSessionCache ?? invalidateSessionCache)(token);
+      const invalidate = this.securityPorts.invalidateSessionCache ?? invalidateSessionCache;
+      invalidate(token);
       await this.repository.revokeSessionByTokenHash(tokenHash);
+      invalidate(token);
     }
 
     return {

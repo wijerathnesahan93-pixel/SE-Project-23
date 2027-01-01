@@ -116,12 +116,18 @@ async function runMigration() {
       VALUES (
         'inst_lpf_01',
         'LPF Academy Dehiwala',
-        'https://lpf.lk/logo.png',
+        '/logo.jpg',
         'No. 42, Galle Road, Dehiwala, Sri Lanka',
         '+94 11 273 4567',
         'info@lpf.lk'
       )
-      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, updated_at = CURRENT_TIMESTAMP;
+      ON CONFLICT (id) DO UPDATE SET
+        name = EXCLUDED.name,
+        logo_url = CASE
+          WHEN institute_settings.logo_url = 'https://lpf.lk/logo.png' THEN EXCLUDED.logo_url
+          ELSE institute_settings.logo_url
+        END,
+        updated_at = CURRENT_TIMESTAMP;
     `);
 
     // 4.2 Academic Year 2026 (Active)
@@ -131,13 +137,13 @@ async function runMigration() {
       ON CONFLICT (year_name) DO UPDATE SET is_active = TRUE;
     `);
 
-    // 4.3 Academic Terms
+    // 4.3 Academic Terms (Ensure exactly one term starts as active current session)
     await dbClient.query(`
-      INSERT INTO academic_terms (id, academic_year_id, name, start_date, end_date)
+      INSERT INTO academic_terms (id, academic_year_id, name, start_date, end_date, status, is_current_session)
       VALUES 
-        ('term_1_2026', 'ay_2026', 'Term 1', '2026-01-05', '2026-04-10'),
-        ('term_2_2026', 'ay_2026', 'Term 2', '2026-04-27', '2026-08-07'),
-        ('term_3_2026', 'ay_2026', 'Term 3', '2026-08-31', '2026-12-04')
+        ('term_1_2026', 'ay_2026', 'Term 1', '2026-01-05', '2026-04-10', 'in-progress', TRUE),
+        ('term_2_2026', 'ay_2026', 'Term 2', '2026-04-27', '2026-08-07', 'scheduled', FALSE),
+        ('term_3_2026', 'ay_2026', 'Term 3', '2026-08-31', '2026-12-04', 'scheduled', FALSE)
       ON CONFLICT (id) DO NOTHING;
     `);
 

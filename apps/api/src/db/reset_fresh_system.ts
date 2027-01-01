@@ -148,7 +148,7 @@ export async function resetFreshSystem() {
       VALUES (
         'inst_lpf_01',
         'LPF Academy Dehiwala',
-        'https://lpf.lk/logo.png',
+        '/logo.jpg',
         '#7655C9',
         'Inspiring Academic Excellence, Fostering Global Competence',
         'No. 42, Galle Road, Dehiwala, Sri Lanka',

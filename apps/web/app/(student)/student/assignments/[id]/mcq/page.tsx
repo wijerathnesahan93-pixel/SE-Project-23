@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
 import Link from 'next/link';
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { fetchAPI } from '@/lib/api';
 import { getStoredUser } from '@/lib/auth';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 interface QuestionItem {
   id: string;
@@ -36,6 +37,8 @@ interface AssignmentData {
   academicGroup: { id: string; name: string };
 }
 
+const DEFAULT_MCQ_DURATION_SECONDS = 1800; // 30 mins
+
 function ActiveMCQAttemptContent() {
   const router = useRouter();
   const params = useParams();
@@ -48,11 +51,12 @@ function ActiveMCQAttemptContent() {
 
   // Store selected answers: { [questionId]: 'A' | 'B' | 'C' | 'D' }
   const [answers, setAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({});
+  const [draftStorageKey, setDraftStorageKey] = useState<string | null>(null);
   const [confirmSubmitModal, setConfirmSubmitModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Timer countdown: 30 minutes demo or deadline
-  const [secondsRemaining, setSecondsRemaining] = useState(1800); // 30 mins
+  // Timer countdown derived from server-side attemptStartedAt (survives F5 reload)
+  const [secondsRemaining, setSecondsRemaining] = useState(DEFAULT_MCQ_DURATION_SECONDS);
 
   // Load questions and assignment from live API
   useEffect(() => {
@@ -62,20 +66,63 @@ function ActiveMCQAttemptContent() {
       try {
         setLoading(true);
         const user = getStoredUser();
+        const studentKey = user?.id || 'anon';
+        const storageKey = `lpf_mcq_draft_${studentKey}_${assignmentId}`;
+        setDraftStorageKey(storageKey);
+
         const studentIdParam = user?.id ? `?studentId=${user.id}` : '';
         const res = await fetchAPI<{
           assignment: AssignmentData;
           questions: QuestionItem[];
           isAlreadySubmitted: boolean;
+          attemptStartedAt?: string;
         }>(`/student/assignments/${assignmentId}/mcq${studentIdParam}`);
 
         if (res.success && res.data) {
           if (res.data.isAlreadySubmitted) {
+            try {
+              window.sessionStorage.removeItem(storageKey);
+            } catch {}
             router.push(`/student/assignments/${assignmentId}/result`);
             return;
           }
+          const loadedQuestions = res.data.questions || [];
           setAssignment(res.data.assignment);
-          setQuestions(res.data.questions || []);
+          setQuestions(loadedQuestions);
+
+          // Restore auto-saved answers from sessionStorage (valid question IDs only)
+          try {
+            const rawDraft = window.sessionStorage.getItem(storageKey);
+            if (rawDraft) {
+              const parsed = JSON.parse(rawDraft) as Record<string, 'A' | 'B' | 'C' | 'D'>;
+              const validQIds = new Set(loadedQuestions.map((q) => q.id));
+              const restored: Record<string, 'A' | 'B' | 'C' | 'D'> = {};
+              for (const [qId, opt] of Object.entries(parsed)) {
+                if (validQIds.has(qId) && ['A', 'B', 'C', 'D'].includes(opt)) {
+                  restored[qId] = opt;
+                }
+              }
+              setAnswers(restored);
+            }
+          } catch {}
+
+          // Compute remaining seconds from server-side attemptStartedAt so F5 cannot reset timer
+          const startedMs = res.data.attemptStartedAt
+            ? Date.parse(res.data.attemptStartedAt)
+            : NaN;
+          let computedRemaining = DEFAULT_MCQ_DURATION_SECONDS;
+          if (!Number.isNaN(startedMs)) {
+            const elapsedSec = Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
+            computedRemaining = Math.max(0, DEFAULT_MCQ_DURATION_SECONDS - elapsedSec);
+          }
+          if (res.data.assignment?.deadline) {
+            const deadlineMs = Date.parse(res.data.assignment.deadline);
+            if (!Number.isNaN(deadlineMs)) {
+              const untilDeadlineSec = Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
+              computedRemaining = Math.min(computedRemaining, untilDeadlineSec);
+            }
+          }
+          setSecondsRemaining(computedRemaining);
         }
       } catch (err) {
         console.error('Failed to load MCQ assessment:', err);
@@ -86,6 +133,14 @@ function ActiveMCQAttemptContent() {
 
     loadAssessment();
   }, [assignmentId, router]);
+
+  // Persist selected answers to sessionStorage whenever they change
+  useEffect(() => {
+    if (!draftStorageKey || loading) return;
+    try {
+      window.sessionStorage.setItem(draftStorageKey, JSON.stringify(answers));
+    } catch {}
+  }, [answers, draftStorageKey, loading]);
 
   // Timer countdown
   useEffect(() => {
@@ -109,6 +164,12 @@ function ActiveMCQAttemptContent() {
   const answeredCount = useMemo(() => {
     return Object.keys(answers).filter((k) => !!answers[k]).length;
   }, [answers]);
+
+  // Warn before accidental refresh or closing tab while MCQ attempt has unsubmitted answers
+  useUnsavedChangesGuard(!submitting && !loading && answeredCount > 0, {
+    message: 'Your MCQ attempt is still in progress. Are you sure you want to leave before submitting?',
+    interceptLinks: true,
+  });
 
   const progressPercentage = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
   const pendingCount = Math.max(0, totalQuestions - answeredCount);
@@ -145,6 +206,11 @@ function ActiveMCQAttemptContent() {
       });
 
       if (res.success) {
+        if (draftStorageKey) {
+          try {
+            window.sessionStorage.removeItem(draftStorageKey);
+          } catch {}
+        }
         router.push(`/student/assignments/${assignmentId}/result`);
       } else {
         alert(res.error?.message || 'Failed to submit your assessment. Please try again.');

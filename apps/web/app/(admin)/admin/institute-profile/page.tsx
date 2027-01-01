@@ -11,6 +11,7 @@ import {
 import { fetchAPI } from '@/lib/api';
 import { Save, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { useInstitute } from '@/context/InstituteContext';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 export default function InstituteProfilePage() {
   const { updateInstituteBranding } = useInstitute();
@@ -18,12 +19,13 @@ export default function InstituteProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
 
   // Form states
   const [profile, setProfile] = useState<InstituteProfile>({
     id: 'inst_lpf_01',
     name: 'LPF Academy of Higher Education',
-    logoUrl: 'https://lpf.lk/logo.png',
+    logoUrl: '/logo.jpg',
     primaryColor: '#7655C9',
     address: 'No. 45, Station Road, Colombo 03, Western Province, Sri Lanka',
     telephone: '+94 11 258 9632',
@@ -39,6 +41,13 @@ export default function InstituteProfilePage() {
   });
 
   const [academicYears, setAcademicYears] = useState<AcademicYearOption[]>([]);
+
+  const isDirty =
+    !loading && !saving && savedSnapshot !== null && JSON.stringify(profile) !== savedSnapshot;
+
+  useUnsavedChangesGuard(isDirty, {
+    message: 'You have unsaved changes to the Institute Profile. Are you sure you want to leave and discard them?',
+  });
 
   const showFeedback = (text: string, type: 'success' | 'error' = 'success') => {
     setFeedbackMessage({ text, type });
@@ -56,7 +65,7 @@ export default function InstituteProfilePage() {
       if (res.success && res.data) {
         if (res.data.institute) {
           const inst = res.data.institute;
-          setProfile({
+          const normalized: InstituteProfile = {
             ...inst,
             name: inst.name || '',
             registrationNumber: inst.registrationNumber || '',
@@ -69,7 +78,9 @@ export default function InstituteProfilePage() {
             signatoryName: inst.signatoryName || '',
             signatoryTitle: inst.signatoryTitle || '',
             activeAcademicYearId: inst.activeAcademicYearId || '',
-          });
+          };
+          setProfile(normalized);
+          setSavedSnapshot(JSON.stringify(normalized));
         }
         if (Array.isArray(res.data.academicYears)) {
           setAcademicYears(res.data.academicYears);
@@ -123,6 +134,7 @@ export default function InstituteProfilePage() {
       });
 
       if (res.success) {
+        setSavedSnapshot(JSON.stringify(profile));
         updateInstituteBranding({
           name: profile.name,
           logoUrl: profile.logoUrl,

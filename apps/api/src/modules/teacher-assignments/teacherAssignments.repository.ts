@@ -236,10 +236,23 @@ export class TeacherAssignmentsRepository {
 
   async findAssignmentAuthMeta(id: string) {
     const res = await query(
-      'SELECT id, title, topic_id, max_mark, created_by, subject_id, academic_group_id FROM assignments WHERE id = $1',
+      `SELECT id, title, topic_id, max_mark, created_by, subject_id, academic_group_id,
+              academic_term_id, assignment_type, is_published
+       FROM assignments WHERE id = $1`,
       [id]
     );
     return res.rows[0] || null;
+  }
+
+  async isTermReportReleasedForStudent(studentId: string, academicTermId?: string | null): Promise<boolean> {
+    if (!studentId || !academicTermId) return false;
+    const res = await query(
+      `SELECT 1 FROM term_reports
+       WHERE student_id = $1 AND academic_term_id = $2 AND status = 'RELEASED'
+       LIMIT 1`,
+      [studentId, academicTermId]
+    );
+    return res.rows.length > 0;
   }
 
   async isTeacherAssignedTo(

@@ -46,6 +46,7 @@ import { pool, warmUpDatabase } from './db';
 import { storageService } from './services/storage.service';
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 4000;
 const API_PREFIX = process.env.API_PREFIX || '/api/v1';

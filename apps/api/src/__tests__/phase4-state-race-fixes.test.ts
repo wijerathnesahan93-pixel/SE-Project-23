@@ -190,9 +190,9 @@ test('P4-BUG-004: TeacherAssignmentsService blocks unpublishing or deleting assi
   assert.equal(deleteCalled, true);
 });
 
-test('P4-BUG-005: PATCH /admin/users/:id/status supports idempotent explicit isActive while preserving legacy toggle', async () => {
-  assert.equal(updateUserStatusBodySchema.safeParse(undefined).success, true);
-  assert.equal(updateUserStatusBodySchema.safeParse({}).success, true);
+test('P4-BUG-005 / P4-NEW-014: PATCH /admin/users/:id/status requires explicit idempotent isActive boolean', async () => {
+  assert.equal(updateUserStatusBodySchema.safeParse(undefined).success, false);
+  assert.equal(updateUserStatusBodySchema.safeParse({}).success, false);
   assert.equal(updateUserStatusBodySchema.safeParse({ isActive: false }).success, true);
   assert.equal(updateUserStatusBodySchema.safeParse({ isActive: true }).success, true);
   assert.equal(updateUserStatusBodySchema.safeParse({ isActive: 'false' }).success, false);

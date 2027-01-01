@@ -479,6 +479,56 @@ export class TeacherMaterialsRepository {
     return res.rows[0] || null;
   }
 
+  async countAssignmentsOrQuestionsByTopicId(topicId: string): Promise<number> {
+    const res = await query(
+      `SELECT (
+         (SELECT COUNT(*)::int FROM assignments WHERE topic_id = $1) +
+         (SELECT COUNT(*)::int FROM mcq_questions WHERE topic_id = $1)
+       ) AS total_refs`,
+      [topicId]
+    );
+    return Number(res.rows[0]?.total_refs ?? 0);
+  }
+
+  async findMaterialFilesByMaterialId(materialId: string): Promise<Array<{ storage_key: string | null; file_url: string | null }>> {
+    const res = await query(
+      `SELECT storage_key, file_url FROM learning_material_files WHERE material_id = $1`,
+      [materialId]
+    );
+    return res.rows;
+  }
+
+  async findMaterialFileById(fileId: string): Promise<{ storage_key: string | null; file_url: string | null } | null> {
+    const res = await query(
+      `SELECT storage_key, file_url FROM learning_material_files WHERE id = $1 LIMIT 1`,
+      [fileId]
+    );
+    return res.rows[0] || null;
+  }
+
+  async findMaterialFilesByTopicId(topicId: string): Promise<Array<{ storage_key: string | null; file_url: string | null }>> {
+    const res = await query(
+      `SELECT lmf.storage_key, lmf.file_url
+       FROM learning_material_files lmf
+       JOIN learning_materials lm ON lm.id = lmf.material_id
+       JOIN subtopics st ON st.id = lm.subtopic_id
+       WHERE st.topic_id = $1`,
+      [topicId]
+    );
+    return res.rows;
+  }
+
+  async findMaterialFilesBySubtopicId(subtopicId: string): Promise<Array<{ storage_key: string | null; file_url: string | null }>> {
+    const res = await query(
+      `SELECT lmf.storage_key, lmf.file_url
+       FROM learning_material_files lmf
+       JOIN learning_materials lm ON lm.id = lmf.material_id
+       WHERE lm.subtopic_id = $1`,
+      [subtopicId]
+    );
+    return res.rows;
+  }
+
   async deleteMaterial(id: string) {
     await query('DELETE FROM learning_materials WHERE id = $1', [id]);
   }

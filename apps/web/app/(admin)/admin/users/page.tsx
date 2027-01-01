@@ -198,8 +198,10 @@ export default function UserManagementPage() {
   // 5. TOGGLE STATUS (PATCH /api/v1/admin/users/:id/status)
   const handleToggleStatus = async (targetUser: UserAccount) => {
     try {
+      const nextIsActive = targetUser.status !== 'ACTIVE';
       const res = await fetchAPI<{ status: 'ACTIVE' | 'INACTIVE' }>(`/admin/users/${targetUser.id}/status`, {
         method: 'PATCH',
+        body: JSON.stringify({ isActive: nextIsActive }),
       });
 
       if (res.success && res.data) {

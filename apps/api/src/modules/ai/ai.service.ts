@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { USER_ROLES } from '@lpf/shared';
 import {
+  AppError,
   BadRequestError,
   ForbiddenError,
   NotFoundError,
@@ -174,11 +175,24 @@ Core Pedagogical & Safety Directives:
    - Warm greeting, concise bullet points with bold keywords, code blocks for pseudocode/code, and end with a "🎯 Quick Practice Check:" question.
 `.trim();
 
-    const assistantReply = await generateGeminiTutoringReply({
-      systemInstruction,
-      history,
-      prompt: trimmedPrompt,
-    });
+    let assistantReply: string;
+    try {
+      assistantReply = await generateGeminiTutoringReply({
+        systemInstruction,
+        history,
+        prompt: trimmedPrompt,
+      });
+    } catch (err) {
+      console.error(
+        '[AI Service] Upstream LLM unavailable:',
+        err instanceof Error ? err.message : String(err)
+      );
+      throw new AppError(
+        'The AI Learning Assistant is temporarily unavailable. Please try again shortly.',
+        503,
+        'AI_SERVICE_UNAVAILABLE'
+      );
+    }
 
     const userMsgId = `m_${crypto.randomUUID().replace(/-/g, '').slice(0, 30)}`;
     const assistantMsgId = `m_${crypto.randomUUID().replace(/-/g, '').slice(0, 30)}`;
@@ -223,6 +237,7 @@ Core Pedagogical & Safety Directives:
   }
 
   async deleteConversation(conversationId: string, studentId: string, requesterRole: string) {
+    await this.assertNoActiveMcqAttempt(studentId, requesterRole);
     const deleted = await this.repository.deleteConversation(
       conversationId,
       studentId,

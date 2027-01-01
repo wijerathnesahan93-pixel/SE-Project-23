@@ -155,8 +155,16 @@ export function createMultipartUploadMiddleware(options?: {
       chunks.push(chunk);
     });
 
+    req.on('aborted', () => {
+      aborted = true;
+      chunks.length = 0;
+    });
+
     req.on('end', () => {
-      if (aborted) return;
+      if (aborted || req.destroyed) {
+        chunks.length = 0;
+        return;
+      }
       try {
         const rawBody = Buffer.concat(chunks);
         chunks.length = 0;
@@ -209,6 +217,7 @@ export function createMultipartUploadMiddleware(options?: {
     req.on('error', (err) => {
       if (!aborted) {
         aborted = true;
+        chunks.length = 0;
         next(err);
       }
     });

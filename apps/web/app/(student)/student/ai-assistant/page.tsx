@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import {
   Sparkles,
   Plus,
@@ -14,6 +15,7 @@ import {
   ArrowRight,
   Menu,
   X,
+  Lock,
 } from 'lucide-react';
 import { StudentHeader, StudentProfile } from '@/components/student';
 import { AiMessageRenderer } from '@/components/student/AiMessageRenderer';
@@ -91,6 +93,10 @@ export default function StudentAiAssistantPage() {
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [examLocked, setExamLocked] = useState(false);
+  const [examLockMessage, setExamLockMessage] = useState<string>(
+    'AI Learning Assistant is temporarily locked while you have an active MCQ assignment in progress.'
+  );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -141,6 +147,21 @@ export default function StudentAiAssistantPage() {
         fetchAPI<ConversationsListResponse>('/student/ai/conversations'),
         fetchAPI<SuggestedPromptsResponse>('/student/ai/suggested-prompts'),
       ]);
+
+      if (
+        convRes.error?.code === 'AI_SUSPENDED_DURING_EXAM' ||
+        promptRes.error?.code === 'AI_SUSPENDED_DURING_EXAM'
+      ) {
+        setExamLocked(true);
+        setExamLockMessage(
+          convRes.error?.message ||
+            promptRes.error?.message ||
+            'AI Learning Assistant is temporarily locked while you have an active MCQ assignment in progress.'
+        );
+        return;
+      }
+
+      setExamLocked(false);
 
       if (promptRes.success && promptRes.data?.suggestions) {
         setSuggestedPrompts(promptRes.data.suggestions);
@@ -293,6 +314,14 @@ export default function StudentAiAssistantPage() {
           );
         }
       } else {
+        if (res.error?.code === 'AI_SUSPENDED_DURING_EXAM') {
+          setExamLocked(true);
+          setExamLockMessage(
+            res.error.message ||
+              'AI Learning Assistant is temporarily locked while you have an active MCQ assignment in progress.'
+          );
+          return;
+        }
         const errMsg = res.error?.message || 'AI Assistant could not generate a response.';
         const errorMsg: ChatMessage = {
           id: `err_${Date.now()}`,
@@ -331,6 +360,54 @@ export default function StudentAiAssistantPage() {
   };
 
   const activeConversation = conversations.find((c) => c.id === activeConvId);
+
+  if (examLocked) {
+    return (
+      <div className="flex-1 flex flex-col h-full overflow-hidden">
+        <div className="shrink-0 z-20">
+          <StudentHeader
+            student={student}
+            breadcrumbCurrent="AI Learning Assistant"
+            breadcrumbParent={{ label: 'Home', href: '/student/home' }}
+            searchPlaceholder="Locked during active MCQ..."
+          />
+        </div>
+        <div className="flex-1 flex items-center justify-center p-6 bg-[#F8F9FC]">
+          <div className="max-w-lg w-full bg-white rounded-3xl border border-rose-200 shadow-sm p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto text-rose-600">
+              <Lock size={28} />
+            </div>
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                Assessment Integrity Lock Active
+              </span>
+              <h1 className="text-xl font-bold text-gray-900">
+                AI Assistant Locked During Active MCQ
+              </h1>
+              <p className="text-sm text-gray-600 leading-relaxed">{examLockMessage}</p>
+            </div>
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+              <Link
+                href="/student/assignments"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#7655C9] hover:bg-[#603FB5] text-white text-xs font-bold transition-colors"
+              >
+                <span>Return to Assignments</span>
+                <ArrowRight size={14} />
+              </Link>
+              <button
+                type="button"
+                onClick={() => loadInitialData()}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Check Lock Status Again
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
