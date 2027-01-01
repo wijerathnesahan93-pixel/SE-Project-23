@@ -27,7 +27,8 @@ export class AiController extends BaseController {
     if (!studentId) {
       throw new UnauthorizedError();
     }
-    const result = await this.service.listConversations(studentId);
+    const role = req.user?.role || USER_ROLES.STUDENT;
+    const result = await this.service.listConversations(studentId, role);
     this.ok(res, result);
   });
 
@@ -36,8 +37,9 @@ export class AiController extends BaseController {
     if (!studentId) {
       throw new UnauthorizedError();
     }
+    const role = req.user?.role || USER_ROLES.STUDENT;
     const { subjectId, title } = req.body;
-    const conversation = await this.service.createConversation(studentId, subjectId, title);
+    const conversation = await this.service.createConversation(studentId, subjectId, title, role);
     this.ok(res, conversation);
   });
 

@@ -224,6 +224,39 @@ export class AttendanceRepository {
     alreadyMarked: boolean;
   }) {
     return withTransaction(async (client) => {
+      // Serialize concurrent check-ins for the same (student, date) pair to prevent TOCTOU races
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext($1 || ':' || COALESCE($2::date, CURRENT_DATE)::text))`,
+        [params.studentId, params.targetDate]
+      );
+
+      const existingRes = await client.query(
+        `
+          SELECT id, student_id, academic_year_id, academic_group_id, date, status, source, remarks, recorded_at
+          FROM attendance_records
+          WHERE student_id = $1 AND date = COALESCE($2::date, CURRENT_DATE)
+          LIMIT 1
+          FOR UPDATE;
+        `,
+        [params.studentId, params.targetDate]
+      );
+
+      const existing = existingRes.rows[0];
+      const isQrDuplicate =
+        params.source === 'QR_WEBCAM' &&
+        Boolean(
+          existing &&
+            (existing.status === 'PRESENT' || existing.status === 'LATE') &&
+            params.status === 'PRESENT'
+        );
+      const isDuplicatePresent =
+        isQrDuplicate ||
+        Boolean(existing && existing.status === 'PRESENT' && params.status === 'PRESENT');
+
+      if (isDuplicatePresent && existing) {
+        return { ...existing, alreadyMarked: true };
+      }
+
       const enrRes = await client.query(
         `SELECT academic_year_id, academic_group_id
          FROM student_group_assignments
@@ -277,12 +310,12 @@ export class AttendanceRepository {
             status: params.status,
             source: params.source,
             remarks: params.remarks,
-            alreadyMarked: params.alreadyMarked,
+            alreadyMarked: false,
           }),
         ]
       );
 
-      return record;
+      return { ...record, alreadyMarked: false };
     });
   }
 

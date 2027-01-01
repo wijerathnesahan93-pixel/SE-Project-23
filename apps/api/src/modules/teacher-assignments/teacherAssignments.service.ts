@@ -2,6 +2,7 @@ import { USER_ROLES } from '@lpf/shared';
 import {
   AppError,
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
 } from '../../core/AppError';
@@ -496,6 +497,19 @@ export class TeacherAssignmentsService {
     );
 
     const { title, instructions, deadline, maxMark, isPublished } = body;
+    if (
+      isPublished === false &&
+      typeof this.repository.countSubmissionsForAssignment === 'function'
+    ) {
+      const subCount = await this.repository.countSubmissionsForAssignment(id);
+      if (subCount > 0) {
+        throw new ConflictError(
+          'Cannot unpublish an assignment that already has student submissions.',
+          'ACTIVE_SUBMISSIONS_EXIST'
+        );
+      }
+    }
+
     await this.repository.updateAssignment(id, {
       title,
       instructions,
@@ -519,6 +533,16 @@ export class TeacherAssignmentsService {
       requesterRole,
       'You are not authorized to delete this assignment.'
     );
+
+    if (typeof this.repository.countSubmissionsForAssignment === 'function') {
+      const subCount = await this.repository.countSubmissionsForAssignment(id);
+      if (subCount > 0) {
+        throw new ConflictError(
+          'Cannot delete an assignment that already has student submissions.',
+          'ACTIVE_SUBMISSIONS_EXIST'
+        );
+      }
+    }
 
     await this.repository.deleteAssignment(id);
     return { message: 'Assignment deleted successfully.' };
@@ -751,7 +775,7 @@ export class TeacherAssignmentsService {
     requesterRole: string | undefined,
     body: Record<string, any>
   ) {
-    const { submissionId, awardedMark, score, feedback } = body;
+    const { submissionId, awardedMark, score, feedback, expectedUpdatedAt } = body;
     const rawMark = awardedMark !== undefined && awardedMark !== null ? awardedMark : score;
     if (!submissionId || rawMark === undefined || rawMark === null) {
       throw new BadRequestError(
@@ -787,6 +811,29 @@ export class TeacherAssignmentsService {
       );
     }
 
+    const cleanExpectedUpdatedAt =
+      expectedUpdatedAt !== undefined && expectedUpdatedAt !== null
+        ? String(expectedUpdatedAt).trim()
+        : '';
+    if (cleanExpectedUpdatedAt) {
+      const expectedTs = Date.parse(cleanExpectedUpdatedAt);
+      if (Number.isNaN(expectedTs)) {
+        throw new BadRequestError(
+          'expectedUpdatedAt must be a valid ISO timestamp.',
+          'VALIDATION_ERROR'
+        );
+      }
+      if (sub.updated_at) {
+        const currentTs = new Date(sub.updated_at).getTime();
+        if (Math.abs(currentTs - expectedTs) > 1) {
+          throw new ConflictError(
+            'This submission was modified by another grader. Please refresh and try again.',
+            'STALE_SUBMISSION_VERSION'
+          );
+        }
+      }
+    }
+
     const maxMark = parseFloat(asg.max_mark) || 100.0;
     const cleanMark = parseFloat(String(rawMark));
     if (!Number.isFinite(cleanMark) || cleanMark < 0 || cleanMark > maxMark) {
@@ -804,11 +851,17 @@ export class TeacherAssignmentsService {
       percentage,
       feedback: feedback || '',
       teacherId,
+      expectedUpdatedAt: cleanExpectedUpdatedAt || undefined,
     });
 
     if (!updated) {
       throw new NotFoundError('Submission not found for this assignment.');
     }
+
+    const updatedAt =
+      typeof updated === 'object' && updated !== null && 'updatedAt' in updated
+        ? updated.updatedAt
+        : undefined;
 
     if (sub.student_id) {
       void this.notifier?.notifyResultAvailable({
@@ -823,6 +876,7 @@ export class TeacherAssignmentsService {
       submissionId,
       awardedMark: cleanMark,
       percentage: parseFloat(percentage.toFixed(1)),
+      ...(updatedAt ? { updatedAt } : {}),
       message: 'Mark and feedback recorded successfully.',
     };
   }

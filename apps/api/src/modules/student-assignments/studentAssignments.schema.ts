@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const submitMcqBodySchema = z.object({
   studentId: z.string().trim().optional(),
   answers: z.record(z.string(), z.enum(['A', 'B', 'C', 'D'])),
+  confirmBlankSubmission: z.boolean().optional(),
 });
 
 export const submitEssayBodySchema = z.object({

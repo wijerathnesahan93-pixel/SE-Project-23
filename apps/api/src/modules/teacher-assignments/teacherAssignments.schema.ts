@@ -85,6 +85,7 @@ export const gradeSubmissionBodySchema = z
     awardedMark: strictNonNegativeNumberSchema.optional(),
     score: strictNonNegativeNumberSchema.optional(),
     feedback: z.string().nullable().optional(),
+    expectedUpdatedAt: z.string().trim().optional(),
   })
   .refine(
     (data) => data.awardedMark !== undefined || data.score !== undefined,

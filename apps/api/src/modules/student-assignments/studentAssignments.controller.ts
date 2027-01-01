@@ -25,9 +25,17 @@ export class StudentAssignmentsController extends BaseController {
   });
 
   public submitMcq = this.handle(async (req: Request, res: Response): Promise<void> => {
-    const { studentId, answers } = req.body;
+    const { studentId, answers, confirmBlankSubmission } = req.body;
     const targetStudentId = resolveTargetStudentId(req, studentId);
-    this.ok(res, await this.service.submitMcq(String(req.params.id), targetStudentId, answers));
+    this.ok(
+      res,
+      await this.service.submitMcq(
+        String(req.params.id),
+        targetStudentId,
+        answers,
+        Boolean(confirmBlankSubmission)
+      )
+    );
   });
 
   public submitEssay = this.handle(async (req: Request, res: Response): Promise<void> => {
