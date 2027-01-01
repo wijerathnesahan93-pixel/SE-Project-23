@@ -37,6 +37,7 @@ const MAX_SESSION_CACHE_ENTRIES = 2000;
 const SESSION_KEY_PREFIX = 'session:';
 const sessionCache = createCacheStoreFromEnv(MAX_SESSION_CACHE_ENTRIES);
 const userSessionHashes = new Map<string, Set<string>>();
+const userRevokedAt = new Map<string, number>();
 
 function pruneExpiredUserSessionHashes(): void {
   const now = Date.now();
@@ -49,6 +50,11 @@ function pruneExpiredUserSessionHashes(): void {
     }
     if (hashes.size === 0) {
       userSessionHashes.delete(userId);
+    }
+  }
+  for (const [userId, revokedTs] of userRevokedAt.entries()) {
+    if (now - revokedTs > SESSION_CACHE_TTL_MS * 2) {
+      userRevokedAt.delete(userId);
     }
   }
 }
@@ -67,11 +73,13 @@ export function invalidateSessionCache(token?: string) {
   } else {
     sessionCache.invalidatePrefix(SESSION_KEY_PREFIX);
     userSessionHashes.clear();
+    userRevokedAt.clear();
   }
 }
 
 export function invalidateUserSessionsCache(userId: string) {
   if (!userId) return;
+  userRevokedAt.set(userId, Date.now());
   const hashes = userSessionHashes.get(userId);
   if (hashes) {
     for (const tokenHash of hashes) {
@@ -129,11 +137,16 @@ export async function requireAuth(
     // Fast cache check (L1 memory / L2 Redis REST if configured) before PostgreSQL query
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const sessionKey = `${SESSION_KEY_PREFIX}${tokenHash}`;
-    const now = Date.now();
+    const lookupStartedAt = Date.now();
     const cached = await sessionCache.getAsync<CachedSession>(sessionKey);
+    const revokedBeforeLookup = userRevokedAt.get(decoded.id) ?? 0;
 
     let resolvedRole: UserRole = decoded.role;
-    if (cached && now - cached.cachedAt < SESSION_CACHE_TTL_MS) {
+    if (
+      cached &&
+      lookupStartedAt - cached.cachedAt < SESSION_CACHE_TTL_MS &&
+      cached.cachedAt > revokedBeforeLookup
+    ) {
       if (cached.isRevoked) {
         clearAuthCookie(res);
         res.status(401).json({
@@ -156,7 +169,7 @@ export async function requireAuth(
         });
         return;
       }
-      if (cached.expiresAt < now) {
+      if (cached.expiresAt < lookupStartedAt) {
         clearAuthCookie(res);
         res.status(401).json({
           success: false,
@@ -195,30 +208,38 @@ export async function requireAuth(
       }
 
       const session = sessionRes.rows[0];
+      const nowAfterQuery = Date.now();
       const expTime = new Date(session.expires_at).getTime();
       if (session.role) {
         resolvedRole = session.role as UserRole;
       }
 
-      sessionCache.set(
-        sessionKey,
-        {
-          userId: decoded.id,
-          role: resolvedRole,
-          isRevoked: session.is_revoked,
-          isActive: session.is_active,
-          expiresAt: expTime,
-          cachedAt: now,
-        },
-        SESSION_CACHE_TTL_MS
-      );
+      // Guard against deactivation/revocation race: if user sessions were invalidated while
+      // this DB query was in flight, never repopulate the cache with potentially pre-commit state.
+      const revokedAfterQuery = userRevokedAt.get(decoded.id) ?? 0;
+      const invalidatedMidFlight = revokedAfterQuery >= lookupStartedAt;
 
-      let hashes = userSessionHashes.get(decoded.id);
-      if (!hashes) {
-        hashes = new Set<string>();
-        userSessionHashes.set(decoded.id, hashes);
+      if (!invalidatedMidFlight) {
+        sessionCache.set(
+          sessionKey,
+          {
+            userId: decoded.id,
+            role: resolvedRole,
+            isRevoked: session.is_revoked,
+            isActive: session.is_active,
+            expiresAt: expTime,
+            cachedAt: nowAfterQuery,
+          },
+          SESSION_CACHE_TTL_MS
+        );
+
+        let hashes = userSessionHashes.get(decoded.id);
+        if (!hashes) {
+          hashes = new Set<string>();
+          userSessionHashes.set(decoded.id, hashes);
+        }
+        hashes.add(tokenHash);
       }
-      hashes.add(tokenHash);
 
       if (session.is_revoked) {
         clearAuthCookie(res);
@@ -244,7 +265,19 @@ export async function requireAuth(
         return;
       }
 
-      if (expTime < now) {
+      if (invalidatedMidFlight) {
+        clearAuthCookie(res);
+        res.status(401).json({
+          success: false,
+          error: {
+            code: 'TOKEN_REVOKED',
+            message: 'Session has been invalidated due to an account update. Please sign in again.',
+          },
+        });
+        return;
+      }
+
+      if (expTime < nowAfterQuery) {
         clearAuthCookie(res);
         res.status(401).json({
           success: false,

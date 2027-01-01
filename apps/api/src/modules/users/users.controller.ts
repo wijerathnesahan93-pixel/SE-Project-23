@@ -42,9 +42,12 @@ export class UsersController extends BaseController {
   });
 
   public toggleUserStatus = this.handle(async (req: Request, res: Response): Promise<void> => {
+    const explicitIsActive =
+      req.body && typeof req.body.isActive === 'boolean' ? req.body.isActive : undefined;
     const data = await this.service.toggleUserStatus(
       String(req.params.id),
-      this.requireUserId(req)
+      this.requireUserId(req),
+      explicitIsActive
     );
     this.ok(res, data);
   });

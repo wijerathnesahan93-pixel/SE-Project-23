@@ -28,11 +28,18 @@ export class AiService {
     }
   }
 
-  async listConversations(studentId: string) {
+  async listConversations(studentId: string, requesterRole: string = USER_ROLES.STUDENT) {
+    await this.assertNoActiveMcqAttempt(studentId, requesterRole);
     return this.repository.listConversations(studentId);
   }
 
-  async createConversation(studentId: string, subjectId?: string | null, title?: string) {
+  async createConversation(
+    studentId: string,
+    subjectId?: string | null,
+    title?: string,
+    requesterRole: string = USER_ROLES.STUDENT
+  ) {
+    await this.assertNoActiveMcqAttempt(studentId, requesterRole);
     const conversationId = `c_${crypto.randomUUID().replace(/-/g, '').slice(0, 30)}`;
     const initialTitle = title && title.trim() ? title.trim() : 'New Study Session';
     return this.repository.createConversation(
@@ -44,6 +51,7 @@ export class AiService {
   }
 
   async getConversationThread(conversationId: string, studentId: string, requesterRole: string) {
+    await this.assertNoActiveMcqAttempt(studentId, requesterRole);
     const conversation = await this.repository.findConversationById(
       conversationId,
       studentId,

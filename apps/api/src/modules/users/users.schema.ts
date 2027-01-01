@@ -51,6 +51,13 @@ export const updateUserBodySchema = z.object({
   specializationSubjectId: z.string().trim().nullable().optional(),
 });
 
+export const updateUserStatusBodySchema = z
+  .object({
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .optional();
+
 export const createParentStudentLinkBodySchema = z
   .object({
     parentId: z.string().trim().nullable().optional(),
