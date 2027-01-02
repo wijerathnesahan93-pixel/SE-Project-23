@@ -31,7 +31,7 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
     initials: 'ST',
     studentCode: 'LPF-ST',
   },
-  breadcrumbCurrent = 'Assignments',
+  breadcrumbCurrent = ' Student Assignments',
   breadcrumbParent = { label: 'Home', href: '/student/assignments' },
   searchPlaceholder = 'Search assignments by title, topic...',
   searchValue,
